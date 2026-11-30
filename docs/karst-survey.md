@@ -12,7 +12,7 @@ The launcher uses its own game directory under the build output. Set `KARST_BUIL
 
 ## What to judge
 
-From eye height, look for a distinct low entrance and reveal on one side, a climb and longer sightline on the other, and enough room to advance around the lower rock ribs. Try both routes out of staging and follow the east link between galleries. Note where the fight or supplies make you want to move, and where you lose track of extraction. The test layout and roster are fixed for seed 1. Seed changes vary the bedding spread, rise and wall variation while using the same graph.
+From eye height, look for a distinct low entrance and reveal on one side, a climb and longer sightline on the other, and enough room to advance around the lower rock ribs. Try both routes out of staging and follow the east link between galleries. Note where the fight or supplies make you want to move, and where you lose track of extraction. The default is seed 1. Launch with `KARST_SEED=20 ./tests/play-karst.sh` to try a different cave profile. Seeds 1–80 vary the bedding spread, rise and walls while using the same graph. The [seed audit](karst-seed-audit.md) has the spawn, route and visibility results.
 
 The shared integer sweep builds the base on the existing editable 16-unit field. The server chooses entity positions when it loads the map and owns mission progress. Compatible clients reconstruct the versioned base and verify its checksum before replaying terrain edits. This round uses the listen client. Remote join, cooperative respawn, save/load and encounter balance still need playtests.
 
