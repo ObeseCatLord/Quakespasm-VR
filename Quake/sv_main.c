@@ -6500,7 +6500,7 @@ void SV_SpawnServer (const char *server)
 	pr_global_struct->serverflags = svs.serverflags;
 
 	SV_Terrain_NewMap ();
-	ED_LoadFromFile (qcvm->worldmodel->entities);
+	ED_LoadFromFile (SV_Terrain_MapEntities (qcvm->worldmodel->entities));
 	SV_Terrain_PlaceEntities ();
 
 	sv.active = true;

@@ -30,7 +30,7 @@ void CL_Terrain_Clear (void)
 static void CL_Terrain_Init_f (void)
 {
 	CL_Terrain_Clear ();
-	if (Cmd_Argc () != 10)
+	if (Cmd_Argc () != 10 && Cmd_Argc () != 12)
 		return; // "none": this map has no cave
 	int32_t origin[3], size[3];
 	for (int a = 0; a < 3; ++a)
@@ -44,11 +44,26 @@ static void CL_Terrain_Init_f (void)
 		}
 	}
 	const uint32_t seed = (uint32_t)strtoul (Cmd_Argv (1), NULL, 10);
-	terrain_t	  *t = Terrain_Create (origin, size, seed);
-	Terrain_Generate (t);
+	const int	   recipe = Cmd_Argc () == 12 ? atoi (Cmd_Argv (10)) : 0;
+	if (Cmd_Argc () == 12 && recipe != TERRAIN_KARST_VERSION)
+	{
+		Con_Warning ("terrain_init: unsupported cave recipe %d\n", recipe);
+		return;
+	}
+	terrain_t *t = Terrain_Create (origin, size, seed);
+	if (recipe)
+		Terrain_GenerateKarst (t);
+	else
+		Terrain_Generate (t);
 	if (atoi (Cmd_Argv (8)))
 		Terrain_GenerateIce (t);
 	t->walk_normal = CLAMP (0.0f, (float)atof (Cmd_Argv (9)), 1.0f);
+	if (recipe && Terrain_Hash (t) != strtoull (Cmd_Argv (11), NULL, 16))
+	{
+		Con_Warning ("terrain_init: cave recipe checksum mismatch\n");
+		Terrain_Free (t);
+		return;
+	}
 	terrain_client = t;
 	++terrain_client_epoch;
 }

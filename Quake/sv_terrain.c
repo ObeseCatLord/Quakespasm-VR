@@ -13,6 +13,13 @@
 unsigned terrain_epoch; // bumped whenever terrain_active is replaced or freed
 
 static terrain_op_t *sv_terrain_ops;
+static uint64_t		 sv_terrain_base_hash;
+
+static cvar_t		 terrain_karst = {"terrain_karst", "0", CVAR_NONE};
+static int			 sv_karst_version;
+static int			 karst_targets[2], karst_beacon;
+static unsigned		 karst_finished, karst_dead;
+static int			 karst_reported[MAX_SCOREBOARD];
 static qboolean		 sv_terrain_ice_used; // whether the region was generated with ice; clients regenerate it the same way
 static int			 sv_terrain_num_ops, sv_terrain_cap_ops;
 static double		 sv_terrain_next_dig[MAX_SCOREBOARD + 1];
@@ -107,10 +114,13 @@ void SV_Terrain_SpawnAt (const float center[3], uint32_t seed, const int32_t siz
 		origin[i] = (int)floorf (center[i] / TERRAIN_CELL + 0.5f) * TERRAIN_CELL - size[i] * TERRAIN_CHUNK_UNITS / 2;
 	terrain_t	*t = Terrain_Create (origin, size, seed);
 	const double start = Sys_DoubleTime ();
-	Terrain_Generate (t);
-	const int ice = terrain_ice.value ? Terrain_GenerateIce (t) : 0;
+	if (sv_karst_version)
+		Terrain_GenerateKarst (t);
+	else
+		Terrain_Generate (t);
+	const int ice = !sv_karst_version && terrain_ice.value ? Terrain_GenerateIce (t) : 0;
 	t->walk_normal = CLAMP (0.0f, terrain_slope.value, 1.0f);
-	sv_terrain_ice_used = terrain_ice.value != 0;
+	sv_terrain_ice_used = !sv_karst_version && terrain_ice.value != 0;
 	terrain_active = t;
 	++terrain_epoch;
 	memset (sv_terrain_next_dig, 0, sizeof (sv_terrain_next_dig));
@@ -120,9 +130,10 @@ void SV_Terrain_SpawnAt (const float center[3], uint32_t seed, const int32_t siz
 	nav_ops_seen = -1;
 	memset (sv_terrain_step_stats, 0, sizeof (sv_terrain_step_stats));
 	sv_terrain_sniff_state = 0;
+	sv_terrain_base_hash = Terrain_Hash (t);
 	Con_Printf (
-		"terrain: seed %u, %dx%dx%d chunks, %d ice features, generate %.1f ms, hash %016llx\n", seed, size[0], size[1], size[2], ice, (Sys_DoubleTime () - start) * 1000.0,
-		(unsigned long long)Terrain_Hash (t));
+		"terrain: seed %u, %dx%dx%d chunks, %d ice features, generate %.1f ms, hash %016llx\n", seed, size[0], size[1], size[2], ice,
+		(Sys_DoubleTime () - start) * 1000.0, (unsigned long long)sv_terrain_base_hash);
 }
 
 // Called while a map loads, before its entities spawn. Maps named drg* are shells for a cave that
@@ -131,6 +142,10 @@ void SV_Terrain_NewMap (void)
 {
 	SV_Terrain_Clear ();
 	SV_Workshop_Clear ();
+	sv_karst_version = !strcmp (sv.name, "drgbox") && terrain_karst.value && !deathmatch.value ? TERRAIN_KARST_VERSION : 0;
+	karst_targets[0] = karst_targets[1] = karst_beacon = 0;
+	karst_finished = karst_dead = 0;
+	memset (karst_reported, 0, sizeof (karst_reported));
 	if (strncmp (sv.name, "drg", 3))
 		return;
 	// The region covers the whole map, so its outer layer (which always stays solid to keep the
@@ -1408,6 +1423,169 @@ static void CrawlerSpawnAll (uint32_t *rng, const float start[3])
 	Con_Printf ("terrain: %d crawlers\n", sv_terrain_num_crawlers);
 }
 
+typedef struct
+{
+	terrain_karst_anchor_t anchor;
+	int					   x, y;
+	const char			  *classname;
+	const char			  *target;
+	int					   flags, angle;
+} karst_spawn_t;
+
+static const karst_spawn_t karst_roster[] = {
+	{KARST_START, 0, 0, "info_player_start", NULL, 0, 0},		{KARST_START, 0, 48, "info_player_coop", NULL, 0, 0},
+	{KARST_START, 0, -48, "info_player_coop", NULL, 0, 0},		{KARST_START, -48, 0, "info_player_coop", NULL, 0, 0},
+	{KARST_START, 64, 0, "weapon_supershotgun", NULL, 0, 0},	{KARST_START, 120, 42, "item_shells", NULL, 0, 0},
+	{KARST_START, 120, -42, "item_shells", NULL, 0, 0},			{KARST_LOWER, 304, 0, "monster_ogre", "karst_lower_target", 0, 180},
+	{KARST_LOWER, -10, -124, "monster_knight", NULL, 0, 135},	{KARST_LOWER, 192, -105, "monster_knight", NULL, 0, 200},
+	{KARST_LOWER, 340, -96, "monster_army", NULL, 256, 180},	{KARST_LOWER, 140, -30, "item_health", NULL, 0, 0},
+	{KARST_LOWER, 328, 125, "item_shells", NULL, 0, 0},			{KARST_UPPER, 336, 48, "monster_hell_knight", "karst_upper_target", 0, 180},
+	{KARST_UPPER, 108, -112, "monster_army", NULL, 0, 155},		{KARST_UPPER, 216, 126, "monster_ogre", NULL, 0, 195},
+	{KARST_UPPER, 360, -116, "monster_knight", NULL, 256, 180}, {KARST_UPPER, 118, 50, "item_shells", NULL, 0, 0},
+	{KARST_UPPER, 272, -77, "item_health", NULL, 0, 0},			{KARST_SUPPLY, 0, 0, "item_armor1", NULL, 0, 0},
+	{KARST_SUPPLY, -32, 30, "item_shells", NULL, 0, 0},			{KARST_SUPPLY, 32, 30, "item_health", NULL, 0, 0}};
+
+static qboolean KarstFloor (const int anchor[3], int x, int y, qboolean actor, vec3_t out)
+{
+	// Terrain coordinates are local to the terrain lattice. Trace the collision
+	// used by the game, allowing for the slightly sloped approach floors.
+	const terrain_t *t = terrain_active;
+	const vec3_t	 mins = {actor ? -32 : -16, actor ? -32 : -16, -24};
+	const vec3_t	 maxs = {actor ? 32 : 16, actor ? 32 : 16, 64};
+	vec3_t			 from = {t->origin[0] + anchor[0] + x, t->origin[1] + anchor[1] + y, t->origin[2] + anchor[2] + 58};
+	vec3_t			 end = {from[0], from[1], from[2] - 96};
+	terrain_hit_t	 hit;
+	if (!Terrain_TraceBox (t, from, mins, maxs, end, &hit) || hit.startsolid || hit.normal[2] < 0.75f)
+		return false;
+	VectorCopy (from, out);
+	out[2] -= 96 * hit.fraction - 2;
+	return !Terrain_BoxOverlaps (t, out, mins, maxs);
+}
+
+const char *SV_Terrain_MapEntities (const char *original)
+{
+	if (!sv_karst_version)
+		return original;
+
+	static char lump[8192];
+	q_strlcpy (lump, "{\"classname\" \"worldspawn\" \"message\" \"Under the Workshop: Karst Survey\"}\n", sizeof (lump));
+	int anchors[KARST_ANCHORS][3];
+	Terrain_KarstAnchors (terrain_active, anchors);
+	for (size_t i = 0; i < sizeof (karst_roster) / sizeof (*karst_roster); ++i)
+	{
+		const karst_spawn_t *entry = &karst_roster[i];
+		const qboolean		 actor = !strncmp (entry->classname, "monster_", 8);
+		vec3_t				 spot;
+		if (!KarstFloor (anchors[entry->anchor], entry->x, entry->y, actor, spot))
+		{
+			Host_Error ("Karst placement failed: %s at anchor %d offset %d %d", entry->classname, entry->anchor, entry->x, entry->y);
+			return original;
+		}
+		char text[256];
+		q_snprintf (
+			text, sizeof (text), "{\"classname\" \"%s\" \"origin\" \"%.2f %.2f %.2f\" \"angle\" \"%d\" \"spawnflags\" \"%d\" \"targetname\" \"%s\"}\n",
+			entry->classname, spot[0], spot[1], spot[2], entry->angle, entry->flags, entry->target ? entry->target : "");
+		if (q_strlcat (lump, text, sizeof (lump)) >= sizeof (lump))
+		{
+			Host_Error ("Karst entity list overflow");
+			return original;
+		}
+	}
+	return lump;
+}
+
+static void KarstActivate (void)
+{
+	for (int i = svs.maxclients + 1; i < qcvm->num_edicts; ++i)
+	{
+		edict_t *ed = EDICT_NUM (i);
+		if (ed->free || !ed->v.targetname)
+			continue;
+		const char *name = PR_GetString (ed->v.targetname);
+		for (int target = 0; target < 2; ++target)
+			if (!strcmp (name, target ? "karst_upper_target" : "karst_lower_target"))
+			{
+				karst_targets[target] = i;
+				ed->v.effects = (int)ed->v.effects | EF_BRIGHTFIELD | EF_DIMLIGHT;
+			}
+	}
+	if (!karst_targets[0] || !karst_targets[1])
+		Host_Error ("Karst Survey requires the stock ogre and death knight");
+
+	int anchors[KARST_ANCHORS][3];
+	Terrain_KarstAnchors (terrain_active, anchors);
+	vec3_t spot;
+	if (!KarstFloor (anchors[KARST_EXIT], 0, 0, false, spot))
+		Host_Error ("Karst extraction has no floor");
+	const char *model = "progs/suit.mdl";
+	SV_Precache_Model (model);
+	edict_t *beacon = ED_Alloc ();
+	beacon->v.classname = PR_SetEngineString ("karst_extraction");
+	beacon->v.model = PR_SetEngineString (model);
+	beacon->v.modelindex = SV_ModelIndex (model);
+	beacon->v.effects = EF_DIMLIGHT;
+	spot[2] += 20;
+	VectorCopy (spot, beacon->v.origin);
+	SV_LinkEdict (beacon, false);
+	karst_beacon = NUM_FOR_EDICT (beacon);
+	Con_Printf (
+		"Karst Survey: targets %d and %d, extraction %d at %.0f %.0f %.0f\n", karst_targets[0], karst_targets[1], karst_beacon, spot[0], spot[1], spot[2]);
+}
+
+static void KarstPlayerFrame (edict_t *player, int clientNumber)
+{
+	if (!karst_beacon || !svs.clients[clientNumber - 1].spawned)
+		return;
+	for (int i = 0; i < 2; ++i)
+	{
+		edict_t *target = EDICT_NUM (karst_targets[i]);
+		if (!target->free && target->v.health <= 0)
+		{
+			karst_dead |= 1u << i;
+			target->v.effects = (int)target->v.effects & ~(EF_BRIGHTFIELD | EF_DIMLIGHT);
+		}
+	}
+
+	edict_t *beacon = EDICT_NUM (karst_beacon);
+	vec3_t	 delta;
+	VectorSubtract (player->v.origin, beacon->v.origin, delta);
+	terrain_hit_t  sight;
+	const qboolean near =
+		DotProduct (delta, delta) < 72 * 72 && !Terrain_TraceBox (terrain_active, player->v.origin, vec3_origin, vec3_origin, beacon->v.origin, &sight);
+	if (karst_dead == 3)
+	{
+		beacon->v.effects = EF_BRIGHTFIELD;
+		if (near && !karst_finished)
+		{
+			karst_finished = 1;
+			Con_Printf ("Karst Survey complete\n");
+		}
+	}
+	const int state = 1 + (int)karst_dead + 4 * !!near + 8 * !!karst_finished;
+	int		 *reported = &karst_reported[clientNumber - 1];
+	if (*reported == state)
+		return;
+	client_t   *client = &svs.clients[clientNumber - 1];
+	const char *message;
+	if (karst_finished)
+		message = "Karst Survey complete\nBoth targets defeated. Extraction reached.";
+	else if (karst_dead == 3)
+		message = "Both targets defeated\nReach the beacon beyond the lower gallery.";
+	else if (near)
+		message = "Extraction locked\nDefeat the two glowing targets first.";
+	else if (karst_dead)
+		message = karst_dead == 1 ? "Lower target defeated\nFind the glowing death knight in the upper gallery."
+								  : "Upper target defeated\nFind the glowing ogre in the lower gallery.";
+	else
+		message = "Karst Survey\nDefeat both glowing targets, then reach extraction.\nTake the shotgun. Left climbs, right descends.";
+	if (client->message.cursize + strlen (message) + 2 <= client->message.maxsize)
+	{
+		MSG_WriteByte (&client->message, svc_centerprint);
+		MSG_WriteString (&client->message, message);
+		*reported = state;
+	}
+}
+
 /*
 Called right after the map's entities spawn and before any of them think. A drg* map lists its
 monsters and items at arbitrary spots; this moves them onto the generated cave floor: the player
@@ -1422,6 +1600,12 @@ void SV_Terrain_PlaceEntities (void)
 	if (COM_FileExists (WORKSHOP_FLARE_MODEL, NULL))
 		SV_Precache_Model (WORKSHOP_FLARE_MODEL);
 	SV_Workshop_Precache ();
+	if (sv_karst_version)
+	{
+		KarstActivate ();
+		WalkNavUpdate ();
+		return;
+	}
 	uint32_t		 rng = t->seed * 747796405u + 2891336453u;
 	if (!rng)
 		rng = 1;
@@ -1523,6 +1707,9 @@ void SV_Terrain_PlayerFrame (edict_t *ent, int num)
 	const terrain_t *t = terrain_active;
 	if (!t || ent->free || ent->v.health <= 0 || num < 1 || num > MAX_SCOREBOARD)
 		return;
+
+	if (sv_karst_version)
+		KarstPlayerFrame (ent, num);
 
 	// The edict's button fields are only valid while a queued move is being run, so read the
 	// client's latest command instead.
@@ -1825,15 +2012,21 @@ void SV_Terrain_SendToClient (client_t *client)
 	{
 		sent->live = true;
 		sent->need_init = true;
+		karst_reported[slot] = 0;
 	}
 	char command[2048];
 	if (sent->need_init || sent->epoch != terrain_epoch)
 	{
 		const terrain_t *t = terrain_active;
 		if (t)
+		{
+			char recipe[48] = "";
+			if (sv_karst_version)
+				q_snprintf (recipe, sizeof (recipe), " %d %016llx", sv_karst_version, (unsigned long long)sv_terrain_base_hash);
 			q_snprintf (
-				command, sizeof (command), "//terrain_init %u %d %d %d %d %d %d %d %.4f\n", t->seed, t->origin[0], t->origin[1], t->origin[2], t->size[0],
-				t->size[1], t->size[2], sv_terrain_ice_used ? 1 : 0, t->walk_normal);
+				command, sizeof (command), "//terrain_init %u %d %d %d %d %d %d %d %.4f%s\n", t->seed, t->origin[0], t->origin[1], t->origin[2], t->size[0],
+				t->size[1], t->size[2], sv_terrain_ice_used ? 1 : 0, t->walk_normal, recipe);
+		}
 		else
 			q_strlcpy (command, "//terrain_init none\n", sizeof (command));
 		if (!SV_Terrain_Stuff (client, command))
@@ -1863,6 +2056,7 @@ void SV_Terrain_SendToClient (client_t *client)
 void SV_Terrain_Init (void)
 {
 	Cvar_RegisterVariable (&terrain_seed);
+	Cvar_RegisterVariable (&terrain_karst);
 	Cvar_RegisterVariable (&terrain_axedig);
 	Cvar_RegisterVariable (&terrain_axefx);
 	Cvar_RegisterVariable (&terrain_jetpack);

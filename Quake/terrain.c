@@ -336,6 +336,101 @@ int Terrain_ApplyOp (terrain_t *t, const terrain_op_t *op)
 	return changed;
 }
 
+void Terrain_KarstAnchors (const terrain_t *t, int anchors[KARST_ANCHORS][3])
+{
+	const int upper = 16 * (7 + (int)(t->seed % 4));
+	const int spread = 16 * (29 + (int)((t->seed >> 2) % 5));
+	const int offsets[KARST_ANCHORS][3] = {
+		{-960, 0, -144}, {32, -spread, -144}, {64, spread, -144 + upper}, {1056, -spread - 64, -144}, {16, -spread - 464, -144}};
+	for (int i = 0; i < KARST_ANCHORS; ++i)
+		for (int axis = 0; axis < 3; ++axis)
+			anchors[i][axis] = offsets[i][axis] + t->size[axis] * TERRAIN_CHUNK_UNITS / 2;
+}
+
+static int KarstMin (int a, int b)
+{
+	return a < b ? a : b;
+}
+static int KarstMax (int a, int b)
+{
+	return a > b ? a : b;
+}
+
+// Sweep a horizontal section with independently sloped floor and arched roof.
+// Integer lattice distances keep the base field identical on server and client.
+static void KarstSweep (terrain_t *t, const int a[3], const int b[3], int wa, int wb, int ha, int hb)
+{
+	const int dx = b[0] - a[0], dy = b[1] - a[1], length2 = dx * dx + dy * dy;
+	const int radius = KarstMax (wa, wb) + 32;
+	const int lo[3] = {KarstMin (a[0], b[0]) - radius, KarstMin (a[1], b[1]) - radius, KarstMin (a[2], b[2]) - 32};
+	const int hi[3] = {KarstMax (a[0], b[0]) + radius, KarstMax (a[1], b[1]) + radius, KarstMax (a[2], b[2]) + KarstMax (ha, hb) + 32};
+	for (int y = KarstMax (1, lo[1] / TERRAIN_CELL); y <= KarstMin (hi[1] / TERRAIN_CELL, t->size[1] * TERRAIN_CHUNK - 2); ++y)
+		for (int x = KarstMax (1, lo[0] / TERRAIN_CELL); x <= KarstMin (hi[0] / TERRAIN_CELL, t->size[0] * TERRAIN_CHUNK - 2); ++x)
+		{
+			const int px = x * TERRAIN_CELL - a[0], py = y * TERRAIN_CELL - a[1];
+			const int u = length2 ? Clamp ((int)(((int64_t)(px * dx + py * dy) * 1024) / length2), 0, 1024) : 0;
+			const int rx = px - dx * u / 1024, ry = py - dy * u / 1024;
+			const int d = (int)ISqrt64 ((uint64_t)(rx * rx + ry * ry));
+			const int w = wa + (wb - wa) * u / 1024;
+			const int floor = a[2] + (b[2] - a[2]) * u / 1024;
+			// Slow bedding undulation affects the walls and roof. Keep the measured walking grade.
+			const int bedding = (int)((x * 7u + y * 11u + t->seed) & 15u) / 2 - 4;
+			const int wall = w - d + bedding;
+			if (wall < -32)
+				continue;
+			const int h = ha + (hb - ha) * u / 1024;
+			const int roof = floor + h - (h / 3) * d * d / (w * w) + bedding;
+			for (int z = KarstMax (1, lo[2] / TERRAIN_CELL); z <= KarstMin (hi[2] / TERRAIN_CELL, t->size[2] * TERRAIN_CHUNK - 2); ++z)
+			{
+				const int vertical = z * TERRAIN_CELL;
+				const int field = KarstMin (wall, KarstMin (vertical - floor, roof - vertical));
+				const int sdf = Clamp (field * TERRAIN_SUB / TERRAIN_CELL, -TERRAIN_SDF_MAX, TERRAIN_SDF_MAX);
+				if (sdf > Terrain_Sample (t, x, y, z, NULL))
+					Terrain_SetSample (t, x, y, z, sdf, -1);
+			}
+		}
+}
+
+void Terrain_GenerateKarst (terrain_t *t)
+{
+	int p[KARST_ANCHORS][3];
+	Terrain_KarstAnchors (t, p);
+	const int *start = p[KARST_START], *lower = p[KARST_LOWER], *upper = p[KARST_UPPER];
+	const int  fork[3] = {start[0] + 224, start[1], start[2]};
+	const int  bed[3] = {fork[0] + 192, lower[1] + 112, lower[2]};
+	const int  fracture[3] = {fork[0] + 132, upper[1] - 128, (start[2] + upper[2]) / 2};
+	const int  lowerEast[3] = {lower[0] + 320, lower[1], lower[2]};
+	const int  upperEast[3] = {upper[0] + 352, upper[1], upper[2]};
+	const int  eastLower[3] = {lower[0] + 640, lower[1] + 48, lower[2]};
+	const int  eastUpper[3] = {lower[0] + 640, upper[1] - 32, upper[2]};
+	KarstSweep (t, start, fork, 120, 82, 168, 128);
+	KarstSweep (t, fork, bed, 72, 72, 124, 124);
+	KarstSweep (t, bed, lower, 72, 192, 124, 264);
+	KarstSweep (t, fork, fracture, 78, 82, 200, 248);
+	KarstSweep (t, fracture, upper, 82, 224, 240, 344);
+	KarstSweep (t, lower, lowerEast, 192, 200, 264, 256);
+	KarstSweep (t, upper, upperEast, 224, 240, 344, 360);
+	KarstSweep (t, lowerEast, eastLower, 128, 84, 198, 150);
+	KarstSweep (t, eastLower, eastUpper, 84, 84, 150, 196);
+	KarstSweep (t, eastUpper, upperEast, 84, 130, 196, 264);
+	const int exitBend[3] = {eastLower[0] + 150, eastLower[1] - 64, eastLower[2]};
+	KarstSweep (t, eastLower, exitBend, 78, 78, 136, 144);
+	KarstSweep (t, exitBend, p[KARST_EXIT], 78, 124, 144, 176);
+	const int spur[3] = {lower[0] - 92, lower[1] - 264, lower[2]};
+	KarstSweep (t, lower, spur, 84, 66, 144, 116);
+	KarstSweep (t, spur, p[KARST_SUPPLY], 66, 88, 116, 136);
+
+	// Split the lower arena's approach sightlines and leave room to circle both ribs.
+	for (int i = 0; i < 2; ++i)
+	{
+		terrain_op_t rib = {TERRAIN_OP_DISK, TERRAIN_MAT_GOLD, 42 * TERRAIN_SUB / TERRAIN_CELL, {0}, {0, 0, 1}, 52 * TERRAIN_SUB / TERRAIN_CELL, 0};
+		rib.center[0] = (lower[0] + 88 + i * 144) * TERRAIN_SUB / TERRAIN_CELL;
+		rib.center[1] = (lower[1] + (i ? 80 : -80)) * TERRAIN_SUB / TERRAIN_CELL;
+		rib.center[2] = (lower[2] + 46) * TERRAIN_SUB / TERRAIN_CELL;
+		Terrain_ApplyOp (t, &rib);
+	}
+}
+
 static uint32_t XorShift (uint32_t *s)
 {
 	*s ^= *s << 13;
