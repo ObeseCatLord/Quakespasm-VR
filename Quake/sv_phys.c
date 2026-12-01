@@ -687,6 +687,70 @@ static qboolean SV_CoopRespawnModOwnsLifecycle (edict_t *ent)
 	return (customflags & QBJ3_CFL_PLUNGE) != 0;
 }
 
+/* Universal respawn countdown. Every mod's death code uses the standard
+ * health/deadflag fields, so the server can tell any dead multiplayer client
+ * how long the engine's co-op respawn hold still runs, then that respawning
+ * is up to them. Sent as centerprints, which every client (and CSQC) shows. */
+static double respawn_notice_dead_since[MAX_SCOREBOARD];
+static int respawn_notice_shown[MAX_SCOREBOARD];
+
+static void SV_RespawnNoticeSend (client_t *client, const char *text)
+{
+	MSG_WriteChar (&client->message, svc_centerprint);
+	MSG_WriteString (&client->message, text);
+}
+
+static void SV_RespawnNoticeFrame (client_t *client, edict_t *ent, int num)
+{
+	const int index = num - 1;
+	qboolean dead;
+	double now, elapsed, remaining = 0.0;
+	int shown;
+
+	if (index < 0 || index >= MAX_SCOREBOARD)
+		return;
+	dead = svs.maxclients > 1 && sv_respawn_countdown.value != 0.0f && client->spawned &&
+		qcvm && isfinite (qcvm->time) && !ent->free &&
+		(ent->v.health <= 0 || ent->v.deadflag >= DEAD_DYING);
+	if (!dead)
+	{
+		if (respawn_notice_shown[index] != 0 && client->active)
+			SV_RespawnNoticeSend (client, "");
+		respawn_notice_dead_since[index] = 0.0;
+		respawn_notice_shown[index] = 0;
+		return;
+	}
+	now = qcvm->time;
+	if (!(respawn_notice_dead_since[index] > 0.0) || respawn_notice_dead_since[index] > now)
+		respawn_notice_dead_since[index] = now;
+	elapsed = now - respawn_notice_dead_since[index];
+
+	/* The engine's co-op hold suppresses respawn input for this long. */
+	if (SV_CoopRespawnDelayApplies () && !SV_CoopRespawnModOwnsLifecycle (ent))
+	{
+		double since = coop_respawn_dead_since[index];
+		if (!(since > 0.0) || !isfinite (since) || since > now)
+			since = respawn_notice_dead_since[index];
+		remaining = sv_coop_respawn_delay.value - (now - since);
+	}
+	if (remaining > 0.0)
+	{
+		shown = (int)ceil (remaining);
+		if (shown != respawn_notice_shown[index])
+			SV_RespawnNoticeSend (client, va ("Respawn in %d", shown));
+		respawn_notice_shown[index] = shown;
+		return;
+	}
+	/* Mods respawn on a button once their death animation has finished
+	 * (deadflag DEAD_DEAD or later). Repeat while the message would fade. */
+	if (ent->v.deadflag < DEAD_DEAD && elapsed < 3.0)
+		return;
+	shown = -1 - (int)(elapsed / 2.0);
+	if (shown != respawn_notice_shown[index])
+		SV_RespawnNoticeSend (client, "Press jump or fire to respawn");
+	respawn_notice_shown[index] = shown;
+}
+
 static edict_t *SV_CoopRespawnQBJ3TeleportGoal (edict_t *ent)
 {
 	eval_t *goalvalue;
@@ -12399,6 +12463,7 @@ static void SV_Physics_Client (edict_t *ent, int num)
 
 	if (!client->active)
 		return; // unconnected slot
+	SV_RespawnNoticeFrame (client, ent, num);
 	client->private_pmove_pusher_interaction = false;
 	if (ent->free || ent->v.health <= 0 || ent->v.deadflag != DEAD_NO)
 		SV_ClearRecentInstantTeleportTriggerForClientSlot (num - 1);

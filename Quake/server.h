@@ -560,6 +560,7 @@ extern cvar_t sv_coop_player_teleport_fallback;
 extern cvar_t sv_coop_shared_pickups;
 extern cvar_t sv_coop_respawn_near_player;
 extern cvar_t sv_coop_respawn_delay;
+extern cvar_t sv_respawn_countdown;
 extern cvar_t sv_coop_respawn_keep_weapons_ammo;
 extern cvar_t fraglimit;
 extern cvar_t timelimit;

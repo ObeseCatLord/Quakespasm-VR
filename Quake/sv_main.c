@@ -198,6 +198,8 @@ cvar_t sv_voice = {"sv_voice", "1", CVAR_SERVERINFO};
 cvar_t sv_coop_shared_pickups = {"sv_coop_shared_pickups", "-1", CVAR_ARCHIVE | CVAR_NOTIFY | CVAR_SERVERINFO};
 cvar_t sv_coop_respawn_near_player = {"sv_coop_respawn_near_player", "-1", CVAR_ARCHIVE | CVAR_NOTIFY | CVAR_SERVERINFO};
 cvar_t sv_coop_respawn_delay = {"sv_coop_respawn_delay", "10", CVAR_NOTIFY | CVAR_SERVERINFO};
+// Tell dead multiplayer clients when they can respawn (any mod, any client).
+cvar_t sv_respawn_countdown = {"sv_respawn_countdown", "1", CVAR_ARCHIVE};
 cvar_t sv_coop_respawn_keep_weapons_ammo = {"sv_coop_respawn_keep_weapons_ammo", "-1", CVAR_ARCHIVE | CVAR_NOTIFY | CVAR_SERVERINFO};
 cvar_t sv_coop_player_teleport_fallback = {"sv_coop_player_teleport_fallback", "-1", CVAR_ARCHIVE | CVAR_NOTIFY | CVAR_SERVERINFO};
 
@@ -3231,6 +3233,7 @@ void SV_Init (void)
 	Cvar_RegisterVariable (&sv_coop_shared_pickups);
 	Cvar_RegisterVariable (&sv_coop_respawn_near_player);
 	Cvar_RegisterVariable (&sv_coop_respawn_delay);
+	Cvar_RegisterVariable (&sv_respawn_countdown);
 	Cvar_RegisterVariable (&sv_coop_respawn_keep_weapons_ammo);
 	Cvar_RegisterVariable (&sv_coop_player_teleport_fallback);
 	Cvar_SetCallback (&sv_coop_shared_pickups, Host_Callback_Notify);
