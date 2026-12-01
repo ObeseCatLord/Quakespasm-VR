@@ -749,9 +749,11 @@ static qboolean R_VRIKRenderStageSelection (r_vrik_frame_entry_t *entry, int id)
 	qbj3_game = R_VRIKRenderQBJ3Game ();
 	if (id == PLAYER_AVATAR_RANGER)
 	{
-		/* The receiver leaves unresolved custom descriptors at Ranger. Keep the
-		 * mod's native art for those descriptors instead of inferring a body. */
-		if (entry->corpse || cl.avatar_custom_keys[entry->owner_slot][0] || !VR_InputVRIKAllowed () ||
+		/* The receiver leaves unresolved custom descriptors (a peer's avatar
+		 * package this client lacks) at Ranger. Use the generated rig for the
+		 * mod's own player model too, as id1 falls back to the Ranger body,
+		 * so the peer still has a tracked body instead of a plain model. */
+		if (entry->corpse || !VR_InputVRIKAllowed () ||
 			(!R_VRIKSampleEntityPose (entity, &pose) && !R_VRIKRenderRigUntracked ()))
 			return false;
 		/* An installed QBJ3 package keeps precedence over the built rig. */
@@ -1852,7 +1854,6 @@ static qboolean R_VRIKRenderEntryCurrent (r_vrik_frame_entry_t *entry)
 		if (entry->selection.implicit_generated)
 		{
 			if (entry->corpse || current_id != PLAYER_AVATAR_RANGER ||
-				cl.avatar_custom_keys[slot][0] ||
 				R_PlayerRigLookup (entity->model) != entry->selection.id ||
 				!R_VRIKRenderGeneratedLive (entity))
 				return false;
@@ -1860,7 +1861,6 @@ static qboolean R_VRIKRenderEntryCurrent (r_vrik_frame_entry_t *entry)
 		else if (entry->selection.implicit_qbj3)
 		{
 			if (entry->corpse || !qbj3_game || current_id != PLAYER_AVATAR_RANGER ||
-				cl.avatar_custom_keys[slot][0] ||
 				CustomAvatar_IdForKey ("qbj3") != entry->selection.id ||
 				!R_VRIKRenderQBJ3LivePlayer (entity))
 				return false;
