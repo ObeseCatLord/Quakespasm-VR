@@ -3653,7 +3653,6 @@ void COM_SwitchGame (const char *paths)
 	{
 		/* Non-archived cvars that mods' quake.rc set; the next mod gets the
 		 * engine defaults unless its own quake.rc sets them again. */
-		extern void Cvar_Reset (const char *name);
 		static const char *const mod_cvars[] = {"max_edicts", "sv_maxvelocity", "temp1",
 			"scratch1", "scratch2", "scratch3", "scratch4"};
 		for (size_t i = 0; i < countof (mod_cvars); ++i)
