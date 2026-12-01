@@ -845,16 +845,27 @@ static qboolean R_VRIKRenderStageSelection (r_vrik_frame_entry_t *entry, int id)
 	return true;
 }
 
+/* vrik_status counters: staging passes, early exits (and why), last count. */
+static unsigned vrik_stage_calls, vrik_stage_early;
+static const char *vrik_stage_early_reason = "none";
+static size_t vrik_stage_last_count;
+
 void R_VRIKRenderStageAvatars (void)
 {
 	size_t player_count, corpse_count = 0, required, count = 0;
 	int maxclients;
 
+	++vrik_stage_calls;
 	R_VRIKRenderInvalidatePublication ();
 	if (strcmp (admission_gamedir, com_gamedir))
 		R_VRIKRenderResetModelCaches ();
 	if (!cl.entities || !cl.worldmodel || con_forcedup || cl.num_entities <= 1)
+	{
+		++vrik_stage_early;
+		vrik_stage_early_reason = !cl.entities ? "no entities" : !cl.worldmodel ? "no world" :
+			con_forcedup ? "console forced up" : "no entities yet";
 		return;
+	}
 	maxclients = q_min (MAX_SCOREBOARD,
 		q_min (q_max (0, cl.maxclients), cl.num_entities - 1));
 	player_count = (size_t)maxclients;
@@ -912,6 +923,7 @@ void R_VRIKRenderStageAvatars (void)
 		}
 	}
 	frame_entries.count = count;
+	vrik_stage_last_count = count;
 }
 
 static void R_VRIKRenderReleaseDescriptorSet (uint32_t frame_slot)
@@ -2053,8 +2065,10 @@ void R_VRIKStatus_f (void)
 		Con_Printf ("vrik_status: not in a game\n");
 		return;
 	}
-	Con_Printf ("vrik_status: local sender %s; protocol %d; staged %d, prepared %d\n", VR_InputVRIKSenderStatus (),
-		cl.vrik_protocol_offered ? cl.vrik_protocol_version : 0, (int)frame_entries.count,
+	Con_Printf ("vrik_status: local sender %s; protocol %d; staged %d (last pass %d; %u passes, %u early: %s), prepared %d\n",
+		VR_InputVRIKSenderStatus (), cl.vrik_protocol_offered ? cl.vrik_protocol_version : 0,
+		(int)frame_entries.count, (int)vrik_stage_last_count, vrik_stage_calls, vrik_stage_early,
+		vrik_stage_early_reason,
 		active_frame_slot < DOUBLE_BUFFERED ? (int)frame_entries.prepared_count[active_frame_slot] : -1);
 	for (int slot = 0; slot < maxclients; ++slot)
 	{
