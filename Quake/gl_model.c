@@ -8228,8 +8228,8 @@ qmodel_t *Mod_GetAvatarBuiltinModel (int id)
 	r_avatar_rig_t rig;
 	qmodel_t *mod;
 	byte *mesh = NULL, *anim = NULL;
-	qfilesize_t mesh_size, anim_size;
-	unsigned int mesh_path_id, anim_path_id;
+	qfilesize_t mesh_size = 0, anim_size = 0;
+	unsigned int mesh_path_id = 0, anim_path_id = 0;
 	char cache_name[MAX_QPATH], anim_path[MAX_QPATH], saved_name[MAX_QPATH];
 	qboolean loaded, classic_donor = false;
 
