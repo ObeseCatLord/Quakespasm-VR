@@ -6,6 +6,19 @@ On the desktop with the Workshop build and its local game data:
 ./tests/play-karst.sh
 ```
 
+The launcher records a first-person demo automatically. Quit normally to
+finish it. For another attempt, quit and relaunch to get a separate recording.
+The launcher prints the capture directory, with `playthrough.dem`, `console.log`
+and `run.txt`. The manifest records the cave seed and hashes of the engine,
+map and data packs. The console log includes the generated cave checksum and
+mission messages. The demo captures the game state sent to the client,
+including terrain edits, and the camera angles. It does not log keystrokes
+or re-simulate the game from input.
+
+To watch a run, start the same engine with the playtest game directory as
+its base and user directory, then use
+`playdemo karst-runs/<run-directory>/playthrough` at the console.
+
 Take the super shotgun at staging. Left climbs to the upper gallery and right descends into the bedding passage. Defeat the glowing ogre and death knight in either order. Extraction is the beacon beyond the lower gallery. The east passage connects the galleries. A supply spur off the lower gallery holds armor, health and shells. Press F for a flare. The axe still digs. The console command `restart` starts the mission over.
 
 The launcher uses its own game directory under the build output. Set `KARST_BUILD_DIR` to point to a different built engine or `KARST_ASSETS` to point to another local Workshop data directory. The assets directory needs `id1/pak0.pak` and `id1/maps/drgbox.bsp` from the existing Workshop setup. Stock Quake game code provides the monsters and pickups. The launcher disables the jetpack and assisted vault so the test exercises the swept floor.
