@@ -984,8 +984,13 @@ void Host_GetConsoleCommands (void)
 {
 	const char *cmd;
 
-	if (!isDedicated)
-		return; // no stdin necessary in graphical mode
+	/* Graphical clients ignore stdin unless asked (-consoleinput): automated
+	 * tests drive a client through its console like a dedicated server. */
+	static int console_input = -1;
+	if (console_input < 0)
+		console_input = COM_CheckParm ("-consoleinput") ? 1 : 0;
+	if (!isDedicated && !console_input)
+		return;
 
 	while (1)
 	{

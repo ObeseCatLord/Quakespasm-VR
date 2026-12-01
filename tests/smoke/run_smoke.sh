@@ -177,35 +177,41 @@ run_loopback() {
 }
 
 run_transitions() {
-	local home log out pid joined=0 w
+	local home log out pid cfifo cfd joined=0 first second
 	startup "coop 1" "map e1m1"
 	start_server tr-server 26103
 	sleep 2; say_server mapname
 	if ! server_has '"mapname" is "e1m1"' 120; then stop_server; fail transitions "server did not start"; return; fi
-	# The client cannot be driven from outside, so its config runs the whole
-	# sequence, paced by frames (wait); the checks below read its log.
-	w=$(printf 'wait;%.0s' $(seq 200))
-	startup "alias w200 \"$w\"" "alias w2k \"w200;w200;w200;w200;w200;w200;w200;w200;w200;w200\"" \
-		"sv_protocol 666" "map e1m1" "w2k" "echo SMOKE_JOIN" "connect 127.0.0.1:26103" "w2k" "w2k" \
-		"echo SMOKE_LEAVE" "disconnect" "map e1m2" "w2k" "maxplayers" "coop" "echo SMOKE_DONE"
+	# The client takes console commands on stdin (-consoleinput), so the test
+	# drives it step by step and checks its log after each step.
+	startup "sv_protocol 666" "map e1m1"
 	home=$(engine_home tr-client); log=$(console_log tr-client); out=$logs/tr-client.out
-	HOME=$home "$engine" -novr -condebug -basedir "$work/base" -window -width 320 -height 240 >"$out" 2>&1 &
+	cfifo=$work/tr-client.fifo; mkfifo "$cfifo"
+	HOME=$home "$engine" -novr -consoleinput -condebug -basedir "$work/base" -window -width 320 -height 240 \
+		<"$cfifo" >"$out" 2>&1 &
 	pid=$!; pids+=($pid)
-	if wait_for "$log" "SMOKE_JOIN" 600; then
+	exec {cfd}>"$cfifo"
+	say_client() { echo "$1" >&"$cfd"; }
+	if wait_for "$log" "Slipgate" 300; then
+		first=$(grep -m1 "Using protocol" "$log")
+		say_client "echo SMOKE_JOIN"; say_client "connect 127.0.0.1:26103"
 		local end=$((SECONDS + 300))
-		while ((SECONDS < end)) && ! grep -q "SMOKE_LEAVE" "$log"; do
-			say_server status
-			server_has "players: 1 active" 5 && { joined=1; break; }
-			sleep 5
+		while ((SECONDS < end)); do
+			sleep 5; say_server status
+			if server_has "players: 1 active" 3; then joined=1; break; fi
 		done
+		sleep 5
+		say_client "echo SMOKE_LEAVE"; say_client "disconnect"; say_client "map e1m2"
+		if wait_for "$log" "Castle of the Damned" 300; then
+			say_client "maxplayers"; say_client "coop"; say_client "echo SMOKE_DONE"
+			wait_for "$log" "SMOKE_DONE" 60
+		fi
 	fi
-	wait_for "$log" "SMOKE_DONE" 900
 	kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+	exec {cfd}>&-
 	cp "$log" "$logs/tr-client.log" 2>/dev/null
 	stop_server
 	check_fatal transitions "$server_out" "$server_log" && check_fatal transitions "$out" "$log" || return
-	local first second
-	first=$(sed -n '1,/SMOKE_JOIN/p' "$log" | grep -m1 "Using protocol")
 	second=$(sed -n '/SMOKE_LEAVE/,$p' "$log" | grep -m1 "Using protocol")
 	[[ "$first" =~ 999 ]] || { fail transitions "first local game used: ${first:-no protocol line}"; return; }
 	[ "$joined" = 1 ] || { fail transitions "client never joined the co-op server"; return; }
