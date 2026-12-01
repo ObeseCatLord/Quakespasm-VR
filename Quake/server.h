@@ -512,6 +512,7 @@ typedef enum
 	EF_QEX_QUADLIGHT			= 16,	// 2021 rerelease
 	EF_QEX_PENTALIGHT			= 32,	// 2021 rerelease
 	EF_QEX_CANDLELIGHT			= 64,	// 2021 rerelease
+	EF_TERRAIN_FLARE = 128, // flare models carry remaining burn in the frame byte
 } efx_t;
 
 // spawnflags

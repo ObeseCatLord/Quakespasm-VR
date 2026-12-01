@@ -1300,6 +1300,13 @@ void R_DrawAliasModel (cb_context_t *cbx, entity_t *e, int *aliaspolys)
 	//
 	vec3_t shadevector, lightcolor;
 	R_SetupAliasLighting (e, &shadevector, &lightcolor);
+	if (CL_IsTerrainFlare (e))
+	{
+		const float glow = CL_TerrainFlareMarker (e);
+		lightcolor[0] = q_max (lightcolor[0], glow * 0.5f);
+		lightcolor[1] = q_max (lightcolor[1], glow * 0.25f);
+		lightcolor[2] = q_max (lightcolor[2], glow * 0.13f);
+	}
 	vec3_t attachment_shadevectors[R_VRIK_RENDER_MAX_ATTACHMENTS];
 	for (int i = 0; i < attachment_count; ++i)
 	{

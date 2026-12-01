@@ -30,7 +30,8 @@ void CL_Terrain_Clear (void)
 static void CL_Terrain_Init_f (void)
 {
 	CL_Terrain_Clear ();
-	if (Cmd_Argc () != 10 && Cmd_Argc () != 12)
+	const int argc = Cmd_Argc ();
+	if (argc != 10 && argc != 12 && argc != 12 + RELIEF_PARAM_COUNT)
 		return; // "none": this map has no cave
 	int32_t origin[3], size[3];
 	for (int a = 0; a < 3; ++a)
@@ -44,15 +45,31 @@ static void CL_Terrain_Init_f (void)
 		}
 	}
 	const uint32_t seed = (uint32_t)strtoul (Cmd_Argv (1), NULL, 10);
-	const int	   recipe = Cmd_Argc () == 12 ? atoi (Cmd_Argv (10)) : 0;
-	if (Cmd_Argc () == 12 && recipe != TERRAIN_KARST_VERSION && recipe != TERRAIN_KARST_CAMPAIGN_VERSION && recipe != TERRAIN_KARST_SLICES_VERSION)
+	const int recipe = argc >= 12 ? atoi (Cmd_Argv (10)) : 0;
+	const qboolean use_relief = recipe == TERRAIN_KARST_RELIEF_VERSION;
+	if ((argc >= 12 && (recipe < TERRAIN_KARST_VERSION || recipe > TERRAIN_KARST_RELIEF_VERSION)) ||
+		(use_relief != (argc == 12 + RELIEF_PARAM_COUNT)))
 	{
-		Con_Warning ("terrain_init: unsupported cave recipe %d\n", recipe);
+		Con_Warning ("terrain_init: unsupported cave recipe %d or wrong parameter count\n", recipe);
 		return;
 	}
+	int relief[RELIEF_PARAM_COUNT];
+	if (use_relief)
+		for (int i = 0; i < RELIEF_PARAM_COUNT; ++i)
+		{
+			const char *arg = Cmd_Argv (12 + i);
+			char *end;
+			const long value = strtol (arg, &end, 10);
+			if (arg == end || *end || value < 0 || value > terrain_relief_max[i])
+			{
+				Con_Warning ("terrain_init: bad relief parameter %d\n", i);
+				return;
+			}
+			relief[i] = (int)value;
+		}
 	terrain_t *t = Terrain_Create (origin, size, seed);
-	if (recipe == TERRAIN_KARST_SLICES_VERSION)
-		Terrain_GenerateKarstSlices (t);
+	if (recipe >= TERRAIN_KARST_SLICES_VERSION)
+		Terrain_GenerateKarstSlices (t, use_relief ? relief : NULL);
 	else if (recipe == TERRAIN_KARST_CAMPAIGN_VERSION)
 		Terrain_GenerateKarstCampaign (t);
 	else if (recipe == TERRAIN_KARST_VERSION)

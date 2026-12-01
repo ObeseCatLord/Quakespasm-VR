@@ -95,6 +95,7 @@ void	   Terrain_Free (terrain_t *t);
 #define TERRAIN_KARST_VERSION 1
 #define TERRAIN_KARST_CAMPAIGN_VERSION 2
 #define TERRAIN_KARST_SLICES_VERSION 3
+#define TERRAIN_KARST_RELIEF_VERSION 4
 typedef enum
 {
 	KARST_START,
@@ -114,7 +115,19 @@ void		Terrain_KarstCampaignAnchors (const terrain_t *t, int anchors[KARST_CAMPAI
 void		Terrain_GenerateKarstCampaign (terrain_t *t);
 void		Terrain_KarstSlicesPoint (const terrain_t *t, const int offset[3], int point[3]);
 void		Terrain_KarstSlicesAnchor (terrain_karst_anchor_t anchor, int out[3]);
-void		Terrain_GenerateKarstSlices (terrain_t *t);
+typedef enum
+{
+	RELIEF_WARP,
+	RELIEF_ROUGHNESS,
+	RELIEF_FIT,
+	RELIEF_FRACTURES,
+	RELIEF_ICE,
+	RELIEF_PARAM_COUNT
+} terrain_relief_param_t;
+extern const int terrain_relief_defaults[RELIEF_PARAM_COUNT];
+extern const int terrain_relief_max[RELIEF_PARAM_COUNT];
+// NULL selects the LibreQuake slice comparison.
+void Terrain_GenerateKarstSlices (terrain_t *t, const int relief[RELIEF_PARAM_COUNT]);
 const char *SV_Terrain_MapEntities (const char *original);
 
 void	   Terrain_Generate (terrain_t *t); // carves the seed's cave with ordinary dig ops
@@ -254,6 +267,7 @@ int	 SV_Terrain_Edit (int kind, const float pos[3], float radius);
 int	 SV_Terrain_Disk (const float pos[3], const float normal[3], float radius, float half_thickness); // gingerbread
 int	 SV_Terrain_OpLog (const terrain_op_t **ops);
 void SV_Terrain_PlayerFrame (struct edict_s *ent, int num);
+void SV_Terrain_UpdateFlare (struct edict_s *flare);
 int	 SV_Terrain_ThrowFlare (struct edict_s *player, const float origin[3], const float velocity[3]); // 0: no flare model on this map
 
 /* The workshop's tools (sv_workshop.c): platform gun, festive grapple, thrown flares. */

@@ -1337,6 +1337,7 @@ static void CL_EntitiesDeltaed (void)
 		else if (ent->model && ent->model->synctype == ST_FRAMETIME && ent->frame != ent->netstate.frame)
 			ent->syncbase = -cl.time;
 		ent->frame = ent->netstate.frame;
+		CL_TerrainFlareFrame (ent);
 
 		CL_EntityLerpUpdated (ent, oldframe, forcelink, snap_anim);
 
@@ -2724,6 +2725,11 @@ static void CL_ParseUpdate (int bits)
 	}
 	// johnfitz
 
+	if (ent->effects & EF_TERRAIN_FLARE)
+	{
+		ent->netstate.frame = ent->frame;
+		CL_TerrainFlareFrame (ent);
+	}
 	CL_EntityLerpUpdated (ent, oldframe, forcelink, snap_anim);
 
 	if (forcelink)

@@ -12598,6 +12598,9 @@ static void SV_Physics_Toss (edict_t *ent, qboolean think_already_ran)
 	if (!think_already_ran && !SV_RunThink (ent))
 		return;
 
+	if (qcvm == &sv.qcvm && ((int)ent->v.effects & EF_TERRAIN_FLARE))
+		SV_Terrain_UpdateFlare (ent);
+
 	// Release toss entities whose recorded support is no longer valid.
 	if ((int)ent->v.flags & FL_ONGROUND)
 	{

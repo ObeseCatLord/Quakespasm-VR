@@ -3,6 +3,7 @@
  * See terrain.h. GPL-2.0-or-later, as the rest of the engine.
  */
 #include "terrain.h"
+#include <stdbool.h>
 
 #include <math.h>
 #include <stdlib.h>
@@ -733,13 +734,175 @@ static void KarstSliceGrade (terrain_t *t, int x0, int x1, int y0, int y1, int z
 			}
 }
 
-void Terrain_GenerateKarstSlices (terrain_t *t)
+typedef struct
+{
+	int x, y, floor, width, height;
+} karst_lobe_t;
+
+const int terrain_relief_defaults[RELIEF_PARAM_COUNT] = {100, 100, 6, 1, 1};
+const int terrain_relief_max[RELIEF_PARAM_COUNT] = {150, 150, 12, 1, 1};
+
+static int KarstLobeNoise (uint32_t seed, int x, int y, int z, int shift)
+{
+	return ValueNoise (seed, x + 256, y + 256, z + 128, shift) - 128;
+}
+
+static void KarstCarveLobe (terrain_t *t, const karst_lobe_t *lobe, const int relief[RELIEF_PARAM_COUNT])
+{
+	const int reach = lobe->width + 64;
+	const int span = lobe->height * 3 / 4;
+	for (int y = (lobe->y - reach) / TERRAIN_CELL; y <= (lobe->y + reach) / TERRAIN_CELL; ++y)
+		for (int x = (lobe->x - reach) / TERRAIN_CELL; x <= (lobe->x + reach) / TERRAIN_CELL; ++x)
+		{
+			const int dx = x * TERRAIN_CELL - lobe->x, dy = y * TERRAIN_CELL - lobe->y;
+			const int radial = (int)ISqrt64 (dx * dx + dy * dy);
+			const int rise = radial * radial / (lobe->width * 10);
+			for (int z = (lobe->floor - 64) / TERRAIN_CELL; z <= (lobe->floor + span * 2 + 48) / TERRAIN_CELL; ++z)
+			{
+				const int dz = z * TERRAIN_CELL - (lobe->floor + span / 2);
+				const int vz = dz * lobe->width / span;
+				const int warp = (KarstLobeNoise (t->seed, x, y, z, 3) / 6 + KarstLobeNoise (t->seed ^ 73u, x, y, z, 1) / 20) * relief[RELIEF_WARP] / 100;
+				const int wall = lobe->width - (int)ISqrt64 (dx * dx + dy * dy + vz * vz) + warp;
+				const int bottom = z * TERRAIN_CELL - lobe->floor - (rise - warp / 4) * relief[RELIEF_ROUGHNESS] / 100;
+				const int field = KarstMin (wall, bottom);
+				int local[] = {x * TERRAIN_CELL, y * TERRAIN_CELL, z * TERRAIN_CELL}, p[3];
+				Terrain_KarstSlicesPoint (t, local, p);
+				for (int a = 0; a < 3; ++a)
+					p[a] /= TERRAIN_CELL;
+				const int sdf = Clamp (field * TERRAIN_SUB / TERRAIN_CELL, -TERRAIN_SDF_MAX, TERRAIN_SDF_MAX);
+				if (sdf > Terrain_Sample (t, p[0], p[1], p[2], NULL))
+					Terrain_SetSample (t, p[0], p[1], p[2], sdf, -1);
+			}
+		}
+}
+
+// Fit local brush bottoms to their neighbors, penalizing changes to the sampled
+// shape. The endpoints are the gallery portals. Secondary lobes are free to
+// keep steep bottoms and form hanging pockets.
+static void KarstFitLobes (terrain_t *t, karst_lobe_t *lobes, int count, const int relief[RELIEF_PARAM_COUNT])
+{
+	int original[32];
+	for (int i = 0; i < count; ++i)
+	{
+		if (i > 0 && i < count - 1)
+		{
+			const int x = lobes[i].x / TERRAIN_CELL, y = lobes[i].y / TERRAIN_CELL;
+			lobes[i].floor += (KarstLobeNoise (t->seed ^ 0xb3u, x, y, 0, 1) / 4) * relief[RELIEF_ROUGHNESS] / 100;
+			lobes[i].width += KarstLobeNoise (t->seed ^ 0x47u, x, y, 0, 2) / 7;
+		}
+		original[i] = lobes[i].floor;
+	}
+	for (int pass = 0; pass < relief[RELIEF_FIT]; ++pass)
+		for (int i = 1; i < count - 1; ++i)
+		{
+			int best = lobes[i].floor, best_cost = 10000;
+			for (int change = -24; change <= 24; change += 4)
+			{
+				const int trial = original[i] + change;
+				const int before = abs (trial - lobes[i - 1].floor);
+				const int after = abs (trial - lobes[i + 1].floor);
+				const int cost = abs (change) + 4 * KarstMax (0, before - 15) + 4 * KarstMax (0, after - 15);
+				if (cost < best_cost || (cost == best_cost && abs (trial - original[i]) < abs (best - original[i])))
+				{
+					best = trial;
+					best_cost = cost;
+				}
+			}
+			lobes[i].floor = best;
+		}
+	for (int i = 0; i < count; ++i)
+		KarstCarveLobe (t, &lobes[i], relief);
+}
+
+// Rounded blocks bounded by a shallow bedding plane and two oblique joints.
+// These small stamps intersect the rock at their roots; the flat faces yield
+// distinct silhouettes without a fracture simulation at map load.
+static void KarstJointStamp (terrain_t *t, int cx, int cy, int base, int width, int height, int slope, bool cut)
+{
+	const int reach = ((width + 47) / TERRAIN_CELL) * TERRAIN_CELL;
+	for (int z = base - TERRAIN_CELL; z <= base + height + 32; z += TERRAIN_CELL)
+		for (int y = cy - reach; y <= cy + reach; y += TERRAIN_CELL)
+			for (int x = cx - reach; x <= cx + reach; x += TERRAIN_CELL)
+			{
+				const int dx = x - cx, dy = y - cy, dz = z - base;
+				const int bed = KarstMax (-dz, dz - height + dx * slope / 4);
+				const int side = KarstMax (abs (dx + dy / 3), abs (dy - dx / 4) * 5 / 4) - width + dz / 5;
+				const int sdf = Clamp (2 * (KarstMax (bed, side) + 3), -TERRAIN_SDF_MAX, TERRAIN_SDF_MAX);
+				int offset[] = {x, y, z}, p[3];
+				Terrain_KarstSlicesPoint (t, offset, p);
+				for (int a = 0; a < 3; ++a)
+					p[a] /= TERRAIN_CELL;
+				const int previous = Terrain_Sample (t, p[0], p[1], p[2], NULL);
+				if (cut ? -sdf > previous : sdf < previous)
+					Terrain_SetSample (t, p[0], p[1], p[2], cut ? -sdf : sdf, TERRAIN_MAT_GOLD);
+			}
+}
+
+static void KarstReliefIce (terrain_t *t);
+
+static void KarstReliefWorks (terrain_t *t, const int relief[RELIEF_PARAM_COUNT])
+{
+	// Two sides of the bowl pass around a rock web. Larger lobes broaden
+	// the bowl at its ends; the east shoulder climbs around the web.
+	karst_lobe_t approach[] = {
+		{-1170,-366,-256,96,138}, {-1180,-470,-256,87,149},
+		{-1195,-580,-256,96,172}, {-1240,-693,-256,92,155},
+		{-1225,-800,-256,88,145}, {-1140,-871,-256,92,172},
+		{-1020,-888,-256,95,165},
+		{-950,-920,-256,105,154}, {-850,-1010,-256,98,175},
+		{-740,-1038,-256,112,176}, {-625,-1095,-256,147,203},
+		{-512,-1184,-256,145,199}, {-419,-1248,-256,132,160},
+	};
+	karst_lobe_t low[] = {
+		{-625,-1095,-256,147,203}, {-632,-961,-256,156,203},
+		{-649,-830,-253,148,223}, {-635,-715,-248,155,219},
+		{-580,-610,-248,167,246}, {-460,-511,-256,174,234},
+		{-405,-400,-256,155,185}, {-510,-295,-256,142,176},
+	};
+	karst_lobe_t high[] = {
+		{-512,-1184,-256,143,189}, {-350,-1120,-253,146,195},
+		{-258,-1020,-237,138,174}, {-220,-890,-215,111,184},
+		{-175,-780,-192,130,208}, {-175,-640,-192,130,181},
+		{-205,-537,-208,145,184}, {-240,-445,-235,141,173},
+		{-155,-388,-249,130,164}, {-64,-368,-256,97,161},
+	};
+	KarstFitLobes (t, approach, sizeof (approach) / sizeof (*approach), relief);
+	KarstFitLobes (t, low, sizeof (low) / sizeof (*low), relief);
+	KarstFitLobes (t, high, sizeof (high) / sizeof (*high), relief);
+	const karst_lobe_t pockets[] = {
+		{-1216,-208,-258,142,165},
+		{-1115,-640,-204,67,98}, {-1305,-812,-224,84,166},
+		{-483,-957,-256,135,204}, {-321,-850,-234,110,179},
+		{-321,-749,-226,122,185}, {-317,-545,-256,173,236},
+		{-491,-783,-256,110,131},
+		{-343,-666,-192,61,186}, {-81,-517,-256,138,171},
+		{-742,-534,-164,100,124}, {-445,-700,-143,67,119},
+	};
+	for (size_t i = 0; i < sizeof (pockets) / sizeof (*pockets); ++i)
+		KarstCarveLobe (t, &pockets[i], relief);
+	KarstJointStamp (t, -576, -1008, -288, 48, 104, 1, false);
+	KarstJointStamp (t, -576, -992, -288, 32, 125, -1, false);
+	KarstJointStamp (t, -720, -576, -272, 40, 88, 2, false);
+	KarstJointStamp (t, -928, -896, -272, 32, 85, -2, false);
+	if (relief[RELIEF_FRACTURES])
+	{
+		// Shallow joints cut into exposed upper walls, well above the walking floor.
+		KarstJointStamp (t, -736, -912, -112, 56, 34, 1, true);
+		KarstJointStamp (t, -736, -848, -96, 48, 42, 1, true);
+		KarstJointStamp (t, -1280, -656, -112, 43, 36, -2, true);
+	}
+	if (relief[RELIEF_ICE])
+		KarstReliefIce (t);
+}
+
+void Terrain_GenerateKarstSlices (terrain_t *t, const int relief[RELIEF_PARAM_COUNT])
 {
 	// The carved approaches cut into the original rooms at deliberately chosen
 	// landing points rather than cutting the full face of the crop away.
 	static const int origins[][3] = {{-432,-784,-256}, {-352,816,-32}, {896,256,-128}};
 	for (size_t i = 0; i < sizeof (karst_slices) / sizeof (*karst_slices); ++i)
-		KarstStampSlice (t, &karst_slices[i], origins[i]);
+		if (!relief || i != 0)
+			KarstStampSlice (t, &karst_slices[i], origins[i]);
 
 	const int bend = ((int)((t->seed - 1u) / 4u % 5u) - 2) * 32;
 	const karst_section_t approach[] = {
@@ -781,7 +944,10 @@ void Terrain_GenerateKarstSlices (terrain_t *t)
 		{{1350,-36,-128}, 91, 150},
 	};
 	KarstSliceSweep (t, approach, sizeof (approach) / sizeof (*approach));
-	KarstSliceSweep (t, works, sizeof (works) / sizeof (*works));
+	if (relief)
+		KarstReliefWorks (t, relief);
+	else
+		KarstSliceSweep (t, works, sizeof (works) / sizeof (*works));
 	KarstSliceSweep (t, court, sizeof (court) / sizeof (*court));
 	KarstSliceSweep (t, supply, sizeof (supply) / sizeof (*supply));
 	KarstSliceSweep (t, high, sizeof (high) / sizeof (*high));
@@ -874,6 +1040,29 @@ static void FillColumn (terrain_t *t, int x, int y, int z0, int z1, int r0, int 
 		op.center[2] = z0 * TERRAIN_SUB + d;
 		Terrain_ApplyOp (t, &op);
 		d += dir * (r / 2 > 4 ? r / 2 : 4);
+	}
+}
+
+static void KarstReliefIce (terrain_t *t)
+{
+	const int sites[][3] = {{-672,-960,-128}, {-704,-960,-128}, {-672,-928,-128}, {-752,-608,-136}};
+	for (size_t i = 0; i < sizeof (sites) / sizeof (*sites); ++i)
+	{
+		int p[3];
+		Terrain_KarstSlicesPoint (t, sites[i], p);
+		for (int a = 0; a < 3; ++a)
+			p[a] /= TERRAIN_CELL;
+		if (Terrain_Sample (t, p[0], p[1], p[2], NULL) <= 0)
+			continue;
+		const int ceiling = SolidAlong (t, p[0], p[1], p[2], 1, 20);
+		if (ceiling >= p[2] + 3)
+			FillColumn (t, p[0], p[1], ceiling + 1, ceiling - 4 - (int)(t->seed % 3), 48, 10, 0);
+		if (i == 3)
+		{
+			const int floor = SolidAlong (t, p[0], p[1], p[2], -1, 20);
+			if (floor >= 0 && floor <= p[2] - 4)
+				FillColumn (t, p[0], p[1], floor - 1, floor + 3, 54, 10, 0);
+		}
 	}
 }
 

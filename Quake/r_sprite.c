@@ -111,6 +111,8 @@ static void R_CreateSpriteVertices (entity_t *e, mspriteframe_t *frame, basicver
 	float	  *s_up, *s_right;
 	float	   angle, sr, cr;
 	float	   scale = ENTSCALE_DECODE (e->netstate.scale);
+	if (CL_IsTerrainFlare (e))
+		scale *= CL_TerrainFlareMarker (e);
 	vec3_t    entity_angles;
 	R_GetEntityAngles (e, entity_angles);
 

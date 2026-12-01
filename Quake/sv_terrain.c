@@ -17,6 +17,14 @@ static uint64_t		 sv_terrain_base_hash;
 
 static cvar_t		 terrain_karst = {"terrain_karst", "0", CVAR_NONE};
 static int			 sv_karst_version;
+static cvar_t sv_relief_cvars[RELIEF_PARAM_COUNT] = {
+	[RELIEF_WARP] = {"terrain_relief_warp", "100", CVAR_NONE},
+	[RELIEF_ROUGHNESS] = {"terrain_relief_roughness", "100", CVAR_NONE},
+	[RELIEF_FIT] = {"terrain_relief_fit", "6", CVAR_NONE},
+	[RELIEF_FRACTURES] = {"terrain_relief_fractures", "1", CVAR_NONE},
+	[RELIEF_ICE] = {"terrain_relief_ice", "1", CVAR_NONE},
+};
+static int sv_relief[RELIEF_PARAM_COUNT];
 static int			 karst_targets[2], karst_beacon;
 static unsigned		 karst_finished, karst_dead;
 static int			 karst_reported[MAX_SCOREBOARD];
@@ -51,8 +59,9 @@ static cvar_t terrain_ice = {"terrain_ice", "1", CVAR_NONE}; // grow ice pillars
 
 #define FLARE_MODEL "progs/s_light.spr"
 #define WORKSHOP_FLARE_MODEL "progs/workshop/flare.mdl" // the hand flare, when the engine pak has it
-#define MAX_FLARES	8
-static edict_t *sv_terrain_flares[MAX_FLARES];
+#define MAX_FLARE_LIGHTS 8
+#define MAX_FLARE_ENTITIES 64
+static cvar_t terrain_flare_burn = {"terrain_flare_burn", "75", CVAR_NONE};
 
 static struct
 {
@@ -81,7 +90,6 @@ typedef struct
 static terrain_crawler_t sv_terrain_crawlers[MAX_CRAWLERS];
 static int				 sv_terrain_num_crawlers;
 static int				 nav_ops_seen = -1; // op count the crawler flow field was built for
-static int		sv_terrain_next_flare;
 static int		sv_terrain_sniff_state, sv_terrain_sniff_count;
 static float	sv_terrain_sniff_pos[3];
 
@@ -114,8 +122,19 @@ void SV_Terrain_SpawnAt (const float center[3], uint32_t seed, const int32_t siz
 		origin[i] = (int)floorf (center[i] / TERRAIN_CELL + 0.5f) * TERRAIN_CELL - size[i] * TERRAIN_CHUNK_UNITS / 2;
 	terrain_t	*t = Terrain_Create (origin, size, seed);
 	const double start = Sys_DoubleTime ();
-	if (sv_karst_version == TERRAIN_KARST_SLICES_VERSION)
-		Terrain_GenerateKarstSlices (t);
+	if (sv_karst_version == TERRAIN_KARST_RELIEF_VERSION)
+	{
+		for (int i = 0; i < RELIEF_PARAM_COUNT; ++i)
+		{
+			const float value = sv_relief_cvars[i].value;
+			sv_relief[i] = isfinite (value) ? (int)CLAMP (0.0f, value, (float)terrain_relief_max[i]) : terrain_relief_defaults[i];
+		}
+		Con_Printf ("Karst relief: warp %d, roughness %d, fit %d, fractures %d, ice %d\n",
+			sv_relief[RELIEF_WARP], sv_relief[RELIEF_ROUGHNESS], sv_relief[RELIEF_FIT], sv_relief[RELIEF_FRACTURES], sv_relief[RELIEF_ICE]);
+		Terrain_GenerateKarstSlices (t, sv_relief);
+	}
+	else if (sv_karst_version == TERRAIN_KARST_SLICES_VERSION)
+		Terrain_GenerateKarstSlices (t, NULL);
 	else if (sv_karst_version == TERRAIN_KARST_CAMPAIGN_VERSION)
 		Terrain_GenerateKarstCampaign (t);
 	else if (sv_karst_version == TERRAIN_KARST_VERSION)
@@ -128,7 +147,6 @@ void SV_Terrain_SpawnAt (const float center[3], uint32_t seed, const int32_t siz
 	terrain_active = t;
 	++terrain_epoch;
 	memset (sv_terrain_next_dig, 0, sizeof (sv_terrain_next_dig));
-	memset (sv_terrain_flares, 0, sizeof (sv_terrain_flares));
 	memset (sv_terrain_vaults, 0, sizeof (sv_terrain_vaults));
 	sv_terrain_num_crawlers = 0;
 	nav_ops_seen = -1;
@@ -148,7 +166,8 @@ void SV_Terrain_NewMap (void)
 	SV_Workshop_Clear ();
 	sv_karst_version = 0;
 	if (!strcmp (sv.name, "drgbox") && terrain_karst.value && !deathmatch.value)
-		sv_karst_version = terrain_karst.value >= 3 ? TERRAIN_KARST_SLICES_VERSION :
+		sv_karst_version = terrain_karst.value >= 4 ? TERRAIN_KARST_RELIEF_VERSION :
+			terrain_karst.value >= 3 ? TERRAIN_KARST_SLICES_VERSION :
 			terrain_karst.value >= 2 ? TERRAIN_KARST_CAMPAIGN_VERSION : TERRAIN_KARST_VERSION;
 	karst_targets[0] = karst_targets[1] = karst_beacon = 0;
 	karst_finished = karst_dead = 0;
@@ -1625,14 +1644,31 @@ static const karst_spawn_t karst_slices_roster[] = {
 	{KARST_EXIT, 18, 85, "item_shells", NULL, 0, 0},
 };
 
+// The generated Works has different usable floor from the sliced gallery.
+static void KarstReliefSpawnOffset (int x, int y, int offset[3])
+{
+	const int relocated[][5] = {
+		{44,-208,-463,-957,-256}, {8,-64,-635,-854,-256}, {66,90,-317,-575,-256},
+		{336,-3,-182,-780,-192}, {360,117,-149,-660,-192}, {68,-246,-291,-1052,-248},
+	};
+	for (size_t i = 0; i < sizeof (relocated) / sizeof (*relocated); ++i)
+		if (x == relocated[i][0] && y == relocated[i][1])
+		{
+			memcpy (offset, relocated[i] + 2, sizeof (int) * 3);
+			break;
+		}
+}
+
 static void KarstSpawnPoint (terrain_karst_anchor_t anchor, int x, int y, const int anchors[KARST_CAMPAIGN_ANCHORS][3], int point[3])
 {
-	if (sv_karst_version == TERRAIN_KARST_SLICES_VERSION)
+	if (sv_karst_version >= TERRAIN_KARST_SLICES_VERSION)
 	{
 		int offset[3];
 		Terrain_KarstSlicesAnchor (anchor, offset);
 		offset[0] += x;
 		offset[1] += y;
+		if (sv_karst_version == TERRAIN_KARST_RELIEF_VERSION && anchor == KARST_LOWER)
+			KarstReliefSpawnOffset (x, y, offset);
 		Terrain_KarstSlicesPoint (terrain_active, offset, point);
 	}
 	else
@@ -1660,6 +1696,35 @@ static qboolean KarstFloor (const int point[3], qboolean actor, vec3_t out)
 	return !Terrain_BoxOverlaps (t, out, mins, maxs);
 }
 
+static qboolean KarstNearbyFloor (const int preferred[3], qboolean actor, const vec3_t *occupied, size_t count, vec3_t out)
+{
+	// Rough variants can take away a preferred foothold. Try nearby ground
+	// on the same level and leave space around already placed actors.
+	for (int radius = 16; radius <= (actor ? 64 : 96); radius += 16)
+		for (int y = -radius; y <= radius; y += 16)
+			for (int x = -radius; x <= radius; x += 16)
+			{
+				if (abs (x) != radius && abs (y) != radius)
+					continue;
+				const int point[] = {preferred[0] + x, preferred[1] + y, preferred[2]};
+				if (!KarstFloor (point, actor, out))
+					continue;
+				size_t i = 0;
+				while (i < count)
+				{
+					vec3_t delta;
+					VectorSubtract (out, occupied[i], delta);
+					const float gap = actor ? 58 : 30;
+					if (fabsf (delta[0]) < gap && fabsf (delta[1]) < gap && fabsf (delta[2]) < 72)
+						break;
+					++i;
+				}
+				if (i == count)
+					return true;
+			}
+	return false;
+}
+
 const char *SV_Terrain_MapEntities (const char *original)
 {
 	if (!sv_karst_version)
@@ -1670,7 +1735,7 @@ const char *SV_Terrain_MapEntities (const char *original)
 	const karst_spawn_t *roster = karst_roster;
 	size_t count = sizeof (karst_roster) / sizeof (*karst_roster);
 	int anchors[KARST_CAMPAIGN_ANCHORS][3];
-	if (sv_karst_version == TERRAIN_KARST_SLICES_VERSION)
+	if (sv_karst_version >= TERRAIN_KARST_SLICES_VERSION)
 	{
 		roster = karst_slices_roster;
 		count = sizeof (karst_slices_roster) / sizeof (*karst_slices_roster);
@@ -1683,6 +1748,8 @@ const char *SV_Terrain_MapEntities (const char *original)
 	}
 	else
 		Terrain_KarstAnchors (terrain_active, anchors);
+	vec3_t occupied[sizeof (karst_slices_roster) / sizeof (*karst_slices_roster)];
+	size_t occupied_count = 0;
 	for (size_t i = 0; i < count; ++i)
 	{
 		const karst_spawn_t *entry = &roster[i];
@@ -1690,13 +1757,20 @@ const char *SV_Terrain_MapEntities (const char *original)
 		int point[3];
 		vec3_t spot;
 		int angle = entry->angle;
-		if (sv_karst_version == TERRAIN_KARST_SLICES_VERSION)
+		if (sv_karst_version >= TERRAIN_KARST_SLICES_VERSION)
 			angle = (angle + 90 * ((terrain_active->seed - 1u) & 3)) % 360;
 		KarstSpawnPoint (entry->anchor, entry->x, entry->y, anchors, point);
-		if (!KarstFloor (point, actor, spot))
+		if (!KarstFloor (point, actor, spot) &&
+			(sv_karst_version != TERRAIN_KARST_RELIEF_VERSION || entry->anchor != KARST_LOWER ||
+			 !KarstNearbyFloor (point, actor, occupied, occupied_count, spot)))
 		{
 			Host_Error ("Karst placement failed: %s at anchor %d offset %d %d", entry->classname, entry->anchor, entry->x, entry->y);
 			return original;
+		}
+		if (actor && occupied_count < sizeof (occupied) / sizeof (*occupied))
+		{
+			VectorCopy (spot, occupied[occupied_count]);
+			++occupied_count;
 		}
 		char text[256];
 		q_snprintf (
@@ -1792,7 +1866,7 @@ static void KarstPlayerFrame (edict_t *player, int clientNumber)
 	if (karst_finished)
 		message = "Karst Survey complete\nBoth targets defeated. Extraction reached.";
 	else if (karst_dead == 3)
-		message = sv_karst_version == TERRAIN_KARST_SLICES_VERSION ?
+		message = sv_karst_version >= TERRAIN_KARST_SLICES_VERSION ?
 			"Both targets defeated\nFollow the ring gallery to extraction." :
 			sv_karst_version == TERRAIN_KARST_CAMPAIGN_VERSION ?
 			"Both targets defeated\nFind the extraction beacon beyond the east junction." :
@@ -2062,15 +2136,42 @@ void SV_Terrain_SniffWrite (int dest, int kind, float value)
 		sv_terrain_sniff_state = 0;
 }
 
-/*
-terrain_flare
-The local player throws a light that bounces and stays where it lands. The oldest goes out when
-there are more than MAX_FLARES.
-*/
-/*
-Throws a flare from origin at velocity for player. The oldest goes out when there are more than
-MAX_FLARES. Used by the terrain_flare command and by a VR hand throwing one off the wrist.
-*/
+// The burn fraction and settled origin travel in ordinary entity snapshots, so
+// late observers and demo playback see the same state as the original thrower.
+void SV_Terrain_UpdateFlare (edict_t *flare)
+{
+	if (flare->v.frame <= 0 || strcmp (PR_GetString (flare->v.classname), "terrain_flare"))
+		return;
+	const double duration = CLAMP (0.0, terrain_flare_burn.value, 3600.0);
+	const double age = q_max (0.0, qcvm->time - flare->v.ltime);
+	flare->v.frame = duration > 0 && age < duration ? ceil (255.0 * (1.0 - age / duration)) : 0;
+}
+
+static void SV_Terrain_MakeFlareRoom (void)
+{
+	edict_t *oldest = NULL, *oldest_lit = NULL;
+	int count = 0, lit = 0;
+	for (int i = svs.maxclients + 1; i < qcvm->num_edicts; ++i)
+	{
+		edict_t *e = EDICT_NUM (i);
+		if (e->free || !((int)e->v.effects & EF_TERRAIN_FLARE) || strcmp (PR_GetString (e->v.classname), "terrain_flare"))
+			continue;
+		++count;
+		if (!oldest || e->v.ltime < oldest->v.ltime)
+			oldest = e;
+		if (e->v.frame > 0)
+		{
+			++lit;
+			if (!oldest_lit || e->v.ltime < oldest_lit->v.ltime)
+				oldest_lit = e;
+		}
+	}
+	if (lit >= MAX_FLARE_LIGHTS)
+		oldest_lit->v.frame = 0;
+	if (count >= MAX_FLARE_ENTITIES)
+		ED_Free (oldest);
+}
+
 static qboolean SV_Terrain_Precached (const char *model)
 {
 	for (int i = 1; i < MAX_MODELS && sv.model_precache[i]; ++i)
@@ -2087,17 +2188,16 @@ int SV_Terrain_ThrowFlare (edict_t *player, const float origin[3], const float v
 		Con_Printf ("terrain_flare: the flare model is not precached on this map\n");
 		return 0;
 	}
-	edict_t **slot = &sv_terrain_flares[sv_terrain_next_flare];
-	sv_terrain_next_flare = (sv_terrain_next_flare + 1) % MAX_FLARES;
-	if (*slot && !(*slot)->free && !strcmp (PR_GetString ((*slot)->v.classname), "terrain_flare"))
-		ED_Free (*slot);
-	edict_t *flare = *slot = ED_Alloc ();
+	SV_Terrain_MakeFlareRoom ();
+	edict_t *flare = ED_Alloc ();
 	flare->v.classname = PR_SetEngineString ("terrain_flare");
 	flare->v.movetype = MOVETYPE_BOUNCE;
 	flare->v.solid = SOLID_NOT;
 	flare->v.model = PR_SetEngineString (model);
 	flare->v.modelindex = SV_ModelIndex (model);
-	flare->v.effects = EF_BRIGHTLIGHT;
+	flare->v.effects = EF_TERRAIN_FLARE;
+	flare->v.ltime = qcvm->time;
+	flare->v.frame = terrain_flare_burn.value > 0 ? 255 : 0;
 	flare->v.owner = EDICT_TO_PROG (player);
 	VectorCopy (origin, flare->v.origin);
 	VectorCopy (velocity, flare->v.velocity);
@@ -2248,8 +2348,11 @@ void SV_Terrain_SendToClient (client_t *client)
 		const terrain_t *t = terrain_active;
 		if (t)
 		{
-			char recipe[48] = "";
-			if (sv_karst_version)
+			char recipe[80] = "";
+			if (sv_karst_version == TERRAIN_KARST_RELIEF_VERSION)
+				q_snprintf (recipe, sizeof (recipe), " %d %016llx %d %d %d %d %d", sv_karst_version, (unsigned long long)sv_terrain_base_hash,
+					sv_relief[RELIEF_WARP], sv_relief[RELIEF_ROUGHNESS], sv_relief[RELIEF_FIT], sv_relief[RELIEF_FRACTURES], sv_relief[RELIEF_ICE]);
+			else if (sv_karst_version)
 				q_snprintf (recipe, sizeof (recipe), " %d %016llx", sv_karst_version, (unsigned long long)sv_terrain_base_hash);
 			q_snprintf (
 				command, sizeof (command), "//terrain_init %u %d %d %d %d %d %d %d %.4f%s\n", t->seed, t->origin[0], t->origin[1], t->origin[2], t->size[0],
@@ -2285,12 +2388,15 @@ void SV_Terrain_Init (void)
 {
 	Cvar_RegisterVariable (&terrain_seed);
 	Cvar_RegisterVariable (&terrain_karst);
+	for (int i = 0; i < RELIEF_PARAM_COUNT; ++i)
+		Cvar_RegisterVariable (&sv_relief_cvars[i]);
 	Cvar_RegisterVariable (&terrain_axedig);
 	Cvar_RegisterVariable (&terrain_axefx);
 	Cvar_RegisterVariable (&terrain_jetpack);
 	Cvar_RegisterVariable (&terrain_jetpack_thrust);
 	Cvar_RegisterVariable (&terrain_jetpack_speed);
 	Cvar_RegisterVariable (&terrain_ice);
+	Cvar_RegisterVariable (&terrain_flare_burn);
 	Cvar_RegisterVariable (&terrain_blast);
 	Cvar_RegisterVariable (&terrain_slope);
 	Cvar_RegisterVariable (&terrain_vault);

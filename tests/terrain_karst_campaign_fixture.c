@@ -4,6 +4,19 @@
 #include <stdlib.h>
 #include <string.h>
 
+static int relief_blocks_view (const terrain_t *terrain, const int a[3], const int b[3])
+{
+	int from[3], to[3];
+	Terrain_KarstSlicesPoint (terrain, a, from);
+	Terrain_KarstSlicesPoint (terrain, b, to);
+	const float start[3] = {terrain->origin[0] + from[0], terrain->origin[1] + from[1], terrain->origin[2] + from[2]};
+	const float end[3] = {terrain->origin[0] + to[0], terrain->origin[1] + to[1], terrain->origin[2] + to[2]};
+	const float point[3] = {0};
+	terrain_hit_t hit;
+	return Terrain_TraceBox (terrain, start, point, point, end, &hit) && !hit.startsolid &&
+		hit.fraction > 0.01f && hit.fraction < 0.99f;
+}
+
 static int verify_campaign (unsigned seed, int slices)
 {
 	const int32_t origin[3] = {-1792, -1792, -1024}, size[3] = {7, 7, 4};
@@ -11,7 +24,7 @@ static int verify_campaign (unsigned seed, int slices)
 	int anchors[KARST_CAMPAIGN_ANCHORS][3], stand[KARST_CAMPAIGN_ANCHORS];
 	if (slices)
 	{
-		Terrain_GenerateKarstSlices (terrain);
+		Terrain_GenerateKarstSlices (terrain, slices == 2 ? terrain_relief_defaults : NULL);
 		for (int i = 0; i < KARST_CAMPAIGN_ANCHORS; ++i)
 		{
 			int offset[3];
@@ -50,6 +63,16 @@ static int verify_campaign (unsigned seed, int slices)
 				goto done;
 			}
 	}
+	if (slices == 2)
+	{
+		const int approach[] = {-1195,-580,-190}, around_bend[] = {-950,-920,-190};
+		const int behind_block[] = {-600,-1030,-194}, enemy[] = {-463,-957,-194};
+		if (!relief_blocks_view (terrain, approach, around_bend) || !relief_blocks_view (terrain, behind_block, enemy))
+		{
+			fprintf (stderr, "seed %u: open sightline across the bend or ice block\n", seed);
+			goto done;
+		}
+	}
 	printf ("seed %u: all %d anchors connected, hash %016" PRIx64 "\n", seed, KARST_CAMPAIGN_ANCHORS, Terrain_Hash (terrain));
 	result = 0;
 
@@ -62,7 +85,7 @@ done:
 
 int main (int argc, char **argv)
 {
-	const int slices = argc > 1 && !strcmp (argv[1], "--slices");
+	const int slices = argc > 1 && !strcmp (argv[1], "--relief") ? 2 : argc > 1 && !strcmp (argv[1], "--slices");
 	const int first = slices ? 2 : 1;
 	if (argc == first)
 		return verify_campaign (1, slices);

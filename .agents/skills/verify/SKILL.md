@@ -28,6 +28,10 @@ state. The fixture alone does not exercise the launcher or networking.
 Pass `--slices` before the campaign fixture's seed arguments to check the
 LibreQuake room recipe. Use seeds 1 through 4 to exercise every rotation.
 
+For recipe 4, run the same fixture with `--relief 1 2 3 4 9 20 53 80`.
+Check that the server and listen client agree on the flare's remaining burn
+while it is lit and that a model remains after the light expires.
+
 For changes to floor removal or monster grounding, run
 `tests/terrain_karst_support.gdb` against a dedicated engine with the Workshop
 shell and `+terrain_karst 2 +terrain_seed 1 +skill 1 +map drgbox`.

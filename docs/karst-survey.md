@@ -19,17 +19,58 @@ To watch a run, start the same engine with the playtest game directory as
 its base and user directory, then use
 `playdemo karst-runs/<run-directory>/playthrough` at the console.
 
-The default recipe uses sections of three LibreQuake maps as destructible
-rooms. Press F for a flare. The axe digs. On default desktop binds, 9 equips
-the Workshop grapple. The mission prompts explain the targets and extraction.
-Set `KARST_RECIPE=2` for the swept campaign and `KARST_RECIPE=1` for the
-original two-gallery survey.
+Recipe 4 is the default. It uses a generated ice gallery and winding approach
+for the Works, followed by the LibreQuake court and ring. Press F for a flare.
+The axe digs. On default desktop binds, 9 equips the Workshop grapple. The
+mission prompts explain the targets and extraction. Use `KARST_RECIPE=3` for
+the all-slice comparison, 2 for the swept campaign, or 1 for the original survey.
 
-The launcher uses its own game directory under the build output. Set `KARST_BUILD_DIR` to point to a different built engine or `KARST_ASSETS` to point to another local Workshop data directory. The assets directory needs `id1/pak0.pak` and `id1/maps/drgbox.bsp` from the existing Workshop setup. Stock Quake game code provides the monsters and pickups. The launcher disables the jetpack and assisted vault so the test exercises the swept floor.
+Use the same seed with different settings to compare the same portals and
+encounter layout.
+
+```sh
+KARST_SEED=20 KARST_WARP=125 KARST_ROUGHNESS=120 KARST_FIT=8 ./tests/play-karst.sh
+KARST_SEED=20 KARST_FIT=0 KARST_FRACTURES=0 KARST_ICE=0 ./tests/play-karst.sh
+```
+
+| Launch variable | Default | Range | Controls |
+|---|---:|---:|---|
+| `KARST_WARP` | 100 | 0–150 | Wall and ceiling displacement, in percent |
+| `KARST_ROUGHNESS` | 100 | 0–150 | Bottom curvature and initial height variation, in percent |
+| `KARST_FIT` | 6 | 0–12 | Local fitting passes on the primary walking runs |
+| `KARST_FRACTURES` | 1 | 0–1 | Upper-wall joint cuts |
+| `KARST_ICE` | 1 | 0–1 | Stalactites and stalagmites |
+
+The server reads the matching `terrain_relief_*` cvars at map load and sends
+the effective values with the seed and checksum. Changes at the console take
+effect on the next map load. Compare passes with the same seed, starting with
+the defaults, and expect some rough presets to need the grapple or digging.
+
+Tune lighting at the Quake console during the run.
+
+| Console variable | Starting value | Controls |
+|---|---:|---|
+| `r_terrain_ambient` | `0.045` in the recipe 4 launcher | Light level without a flare or lamp |
+| `r_terrain_lamp` | `150` in the recipe 4 launcher | Reach of the eye lamp in Quake units |
+| `terrain_flare_burn` | `75` | Bright and fading time in server seconds |
+| `r_terrain_flare_radius` | `410` | Fresh flare light radius |
+| `r_terrain_flare_strength` | `1` | Fresh flare light intensity |
+| `r_terrain_flare_marker` | `0.23` | Minimum visibility of a spent flare |
+
+Up to eight flares light the cave at once. The oldest lit flare becomes a marker
+when that budget is full. The oldest marker is recycled after 64 throws. Co-op
+desktop players can bind `workshop_flare` to use the shared Workshop flare stock.
+
+The launcher uses its own game directory under the build output. Set `KARST_BUILD_DIR` to point to a different built engine or `KARST_ASSETS` to point to another local Workshop data directory. The assets directory needs `id1/pak0.pak` and `id1/maps/drgbox.bsp` from the existing Workshop setup. Stock Quake game code provides the monsters and pickups. The launcher disables the jetpack and assisted vault so the test exercises the walking routes.
 
 ## What to judge
 
-The map slices are a pillared works loop from `lq_e1m1`, a stepped court
+In the generated Works, try entering behind the first ice blocks and taking
+either side of the central rib. The east side climbs above the lower pockets.
+Check whether you can read the floor without a flare, then revisit after one
+burns down and see whether the marker helps distinguish the return route.
+
+The comparison recipe uses a pillared works loop from `lq_e1m1`, a stepped court
 from `lq_e1m2`, and a split ring from `lq_e1m3`. Swept rock tunnels cut
 into their entrances, with graded approaches where the crop interrupts a
 floor route. The recipe has 41 stock Quake monsters at normal skill. Most

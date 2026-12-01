@@ -484,6 +484,9 @@ void	  CL_DecayLights (void);
 void CL_RelinkEntities (void);
 qboolean CL_ReplayPlayerMovement (entity_t *ent, vec3_t origin);
 
+qboolean CL_IsTerrainFlare (const entity_t *ent);
+void CL_TerrainFlareFrame (entity_t *ent);
+float CL_TerrainFlareMarker (const entity_t *ent);
 void CL_Init (void);
 
 void CL_EstablishConnection (const char *host, unsigned int legacy_qsvr);

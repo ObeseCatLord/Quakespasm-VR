@@ -3266,6 +3266,29 @@ static void CL_RocketTrail (entity_t *ent, int type)
 CL_RelinkEntities
 ===============
 */
+static cvar_t r_terrain_flare_radius = {"r_terrain_flare_radius", "410", CVAR_NONE};
+static cvar_t r_terrain_flare_strength = {"r_terrain_flare_strength", "1.0", CVAR_NONE};
+static cvar_t r_terrain_flare_marker = {"r_terrain_flare_marker", "0.23", CVAR_NONE};
+
+qboolean CL_IsTerrainFlare (const entity_t *ent)
+{
+	return (ent->effects & EF_TERRAIN_FLARE) && ent->model &&
+		(!strcmp (ent->model->name, "progs/workshop/flare.mdl") || !strcmp (ent->model->name, "progs/s_light.spr"));
+}
+
+void CL_TerrainFlareFrame (entity_t *ent)
+{
+	if (CL_IsTerrainFlare (ent))
+		ent->frame = 0;
+}
+
+float CL_TerrainFlareMarker (const entity_t *ent)
+{
+	const float minimum = CLAMP (0.0f, r_terrain_flare_marker.value, 1.0f);
+	const float burn = CLAMP (0.0f, ent->netstate.frame / 255.0f, 1.0f);
+	return minimum + (1.0f - minimum) * burn;
+}
+
 void CL_RelinkEntities (void)
 {
 	entity_t *ent;
@@ -3445,7 +3468,29 @@ void CL_RelinkEntities (void)
 			}
 			// johnfitz
 		}
-		if (ent->effects & EF_BRIGHTLIGHT)
+		if (CL_IsTerrainFlare (ent))
+		{
+			const float burn = CLAMP (0.0f, ent->netstate.frame / 204.0f, 1.0f);
+			if (ent->model->type == mod_alias)
+			{
+				const float marker = CL_TerrainFlareMarker (ent);
+				ent->alpha = marker > 0.0f ? ENTALPHA_ENCODE (marker) : ENTALPHA_ZERO;
+			}
+			const float radius = CLAMP (0.0f, r_terrain_flare_radius.value, 2048.0f);
+			const float strength = CLAMP (0.0f, r_terrain_flare_strength.value, 4.0f);
+			if (burn > 0.0f && radius > 0.0f && strength > 0.0f)
+			{
+				dl = CL_AllocDlight (i);
+				VectorCopy (ent->origin, dl->origin);
+				dl->origin[2] += 12;
+				dl->radius = radius * burn;
+				dl->color[0] = strength * burn * burn;
+				dl->color[1] = dl->color[0] * 0.53f;
+				dl->color[2] = dl->color[0] * 0.24f;
+				dl->die = cl.time + 0.001;
+			}
+		}
+		else if (ent->effects & EF_BRIGHTLIGHT)
 		{
 			dl = CL_AllocDlight (i);
 			VectorCopy (ent->origin, dl->origin);
@@ -4348,6 +4393,9 @@ CL_Init
 void CL_Init (void)
 {
 	CL_Terrain_Init ();
+	Cvar_RegisterVariable (&r_terrain_flare_radius);
+	Cvar_RegisterVariable (&r_terrain_flare_strength);
+	Cvar_RegisterVariable (&r_terrain_flare_marker);
 	SZ_Alloc (&cls.message, NET_MAXMESSAGE);
 	cls.message.maxsize = 1024;
 
