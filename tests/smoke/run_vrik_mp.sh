@@ -102,12 +102,13 @@ done
 [ "$joined" = 1 ] || { echo "FAIL both clients did not join"; exit 1; }
 # Idle players must not be killed by the map's monsters during the samples.
 echo "sv_god all 1" >&"$sfd"
-sleep 20
+# Large maps take a while to settle on software rendering (SMOKE_SETTLE).
+sleep "${SMOKE_SETTLE:-20}"
 echo vr_player_rigs >&"$afd"
 for round in 1 2; do
 	echo "echo VRIK_ROUND_$round" >&"$afd"; echo vrik_status >&"$afd"
 	echo "echo VRIK_ROUND_$round" >&"$bfd"; echo vrik_status >&"$bfd"
-	sleep 10
+	sleep "${SMOKE_ROUND:-10}"
 done
 sleep 5
 failed=0

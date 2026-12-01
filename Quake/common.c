@@ -3232,7 +3232,7 @@ done:
 	return valid;
 }
 
-static void COM_AddRereleaseModelPack (const char *root)
+static void COM_AddRereleaseModelPack (const char *root, qboolean quiet)
 {
 	char filename[MAX_OSPATH];
 	int handle;
@@ -3250,12 +3250,14 @@ static void COM_AddRereleaseModelPack (const char *root)
 	filesize = Sys_FileOpenRead (filename, &handle);
 	if (filesize < 0)
 	{
-		Con_Warning ("-rerelease: cannot open %s\n", filename);
+		if (!quiet)
+			Con_Warning ("-rerelease: cannot open %s\n", filename);
 		return;
 	}
 	if (!COM_VerifyRereleaseModelPack (handle, filesize))
 	{
-		Con_Warning ("-rerelease: %s is not the verified model pack\n", filename);
+		if (!quiet)
+			Con_Warning ("-rerelease: %s is not the verified model pack\n", filename);
 		Sys_FileClose (handle);
 		return;
 	}
@@ -4621,7 +4623,12 @@ void COM_InitFilesystem (void) // johnfitz -- modified based on topaz's tutorial
 	 * companions. It must not replace maps, progs.dat or the active id1 pack. */
 	i = COM_CheckParm ("-rerelease");
 	if (i && i < com_argc - 1)
-		COM_AddRereleaseModelPack (com_argv[i + 1]);
+		COM_AddRereleaseModelPack (com_argv[i + 1], false);
+	else
+		/* An install whose own id1 is the rerelease (Steam/GOG 2021 data)
+		 * already has the Ranger skeleton that VR bodies are built from; use it
+		 * without -rerelease. Other installs are not verified and are skipped. */
+		COM_AddRereleaseModelPack (com_basedir, true);
 
 	/* this is the end of our base searchpath:
 	 * any set gamedirs, such as those from -game command line
