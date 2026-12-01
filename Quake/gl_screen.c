@@ -628,7 +628,9 @@ static qboolean SCR_VRHUDFrameEligible (const vrxr_frame_t *frame)
 {
 	const qboolean disconnected_loading = scr_drawstartuploading && cls.state == ca_disconnected;
 	const qboolean in_game_menu = key_dest == key_menu && m_state != m_none;
-	const qboolean live_game = key_dest == key_game && m_state == m_none && !scr_drawdialog;
+	/* m_state is stale outside the menu (a game started from a menu can leave
+	 * it set); only key_dest says whether a menu is open. */
+	const qboolean live_game = key_dest == key_game && !scr_drawdialog;
 	vec3_t angles;
 	int dominant;
 
@@ -2087,7 +2089,7 @@ static void SCR_VRTextPopupPrepare (void)
 	vr_text_popup_panel.notify_valid = false;
 	if (!vulkan_globals.stereo_active || !frame || !frame->should_render || !frame->focused ||
 		!frame->devices[0].valid || !frame->devices[0].tracked || frame->devices[0].kind != VRXR_DEVICE_HEAD ||
-		frame->devices[0].hand != -1 || key_dest != key_game || m_state != m_none ||
+		frame->devices[0].hand != -1 || key_dest != key_game ||
 		scr_drawdialog || scr_drawloading || scr_con_current > 0.0f || con_forcedup ||
 		glwidth <= 0 || glheight <= 0)
 		return;

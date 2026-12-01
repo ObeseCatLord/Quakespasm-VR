@@ -1657,6 +1657,7 @@ static void Host_Map_f (void)
 	{
 		IN_Activate ();
 		key_dest = key_game; // remove console or menu
+		m_state = m_none;
 		SCR_BeginLoadingPlaque ();
 	}
 
@@ -1768,6 +1769,7 @@ static void Host_Changelevel_f (void)
 	if (cls.state != ca_dedicated)
 		IN_Activate ();	 // -- S.A.
 	key_dest = key_game; // remove console or menu
+	m_state = m_none;
 	PR_SwitchQCVM (&sv.qcvm);
 	SV_SaveSpawnparms ();
 	q_strlcpy (level, Cmd_Argv (1), sizeof (level));

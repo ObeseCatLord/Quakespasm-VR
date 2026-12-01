@@ -1142,6 +1142,7 @@ static void M_SinglePlayer_Key (int key)
 			SCR_BeginLoadingPlaque ();
 			IN_Activate ();
 			key_dest = key_game;
+			m_state = m_none;
 			if (sv.active)
 				Cbuf_AddText ("disconnect\n");
 			Cbuf_AddText ("maxplayers 1\n");
