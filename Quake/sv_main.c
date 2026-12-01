@@ -173,6 +173,18 @@ int sv_protocol = PROTOCOL_RMQ; // spike -- enough maps need this now that we ca
 								// (vanilla was already broken) -- PROTOCOL_FITZQUAKE; //johnfitz
 unsigned int sv_protocol_pext1 = PEXT1_SUPPORTED_SERVER; // spike
 unsigned int sv_protocol_pext2 = PEXT2_SUPPORTED_SERVER; // spike
+/* Startup protocol (default or -protocol), restored on each game switch so
+ * one mod's quake.rc sv_protocol does not carry into the next mod. */
+static int sv_protocol_startup = PROTOCOL_RMQ;
+static unsigned int sv_protocol_pext1_startup = PEXT1_SUPPORTED_SERVER;
+static unsigned int sv_protocol_pext2_startup = PEXT2_SUPPORTED_SERVER;
+
+void SV_ResetProtocolDefaults (void)
+{
+	sv_protocol = sv_protocol_startup;
+	sv_protocol_pext1 = sv_protocol_pext1_startup;
+	sv_protocol_pext2 = sv_protocol_pext2_startup;
+}
 
 static cvar_t sv_netsort = {"sv_netsort", "1", CVAR_NONE};
 /* Rendering skyrooms is deferred; do not expand entity visibility by default. */
@@ -3262,6 +3274,9 @@ void SV_Init (void)
 	i = COM_CheckParm ("-protocol");
 	if (i && i < com_argc - 1)
 		sv_protocol = atoi (com_argv[i + 1]);
+	sv_protocol_startup = sv_protocol;
+	sv_protocol_pext1_startup = sv_protocol_pext1;
+	sv_protocol_pext2_startup = sv_protocol_pext2;
 	switch (sv_protocol)
 	{
 	case PROTOCOL_NETQUAKE:
@@ -6444,6 +6459,11 @@ void SV_SpawnServer (const char *server)
 		sv.mapchecks.active = true;
 
 	sv.protocol = sv_protocol; // johnfitz
+	/* Some mods' quake.rc request 666 for older engines. A local game needs
+	 * 999 for the private VR protocol, which fires from the VR hand; 999
+	 * carries everything 666 does. Dedicated servers keep the mod's choice. */
+	if (!isDedicated && sv_qsvr_private.value && sv.protocol == PROTOCOL_FITZQUAKE)
+		sv.protocol = PROTOCOL_RMQ;
 
 	if (sv.protocol == PROTOCOL_RMQ)
 	{

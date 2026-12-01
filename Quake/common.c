@@ -3649,6 +3649,7 @@ void COM_SwitchGame (const char *paths)
 
 	LOC_Load ();
 	VID_Lock ();
+	SV_ResetProtocolDefaults ();
 	Cbuf_AddText ("exec quake.rc\n");
 	Cbuf_AddText ("vid_unlock\n");
 	Cmd_QueuePostConfigAfterGameChange ();

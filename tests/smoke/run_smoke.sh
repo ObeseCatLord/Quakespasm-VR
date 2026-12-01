@@ -9,7 +9,9 @@
 #   loopback   desktop client joins a co-op dedicated server over UDP and is listed;
 #              the server saves and reloads, and the client must rejoin by itself
 #   vr         client attaches an OpenXR stereo session to a simulated Monado
-#              headset (null compositor) and loads e1m1; needs MONADO_PREFIX
+#              headset (null compositor) and loads e1m1; needs MONADO_PREFIX.
+#              The game asks for protocol 666 (as some mods' quake.rc do); a
+#              local VR game must still run 999 so shots leave the VR hand
 # Graphics use whatever Vulkan driver is present; CI uses Mesa lavapipe on Xvfb.
 # The shareware game ignores +commands (the engine only honours them for the
 # registered game), so start-up commands go in id1/autoexec.cfg instead.
@@ -180,7 +182,7 @@ run_vr() {
 		LD_LIBRARY_PATH=$monado/lib "$monado/bin/monado-service" >"$logs/monado.log" 2>&1 &
 	mpid=$!; pids+=($mpid)
 	if ! wait_for "$logs/monado.log" "service has started" 30; then fail vr "Monado did not start"; return; fi
-	startup "map e1m1"
+	startup "sv_protocol 666" "map e1m1"
 	home=$(engine_home vr); log=$(console_log vr); out=$logs/vr.out
 	XDG_RUNTIME_DIR=$run XR_RUNTIME_JSON=$json HOME=$home "$engine" -vr -condebug -basedir "$work/base" \
 		-window -width 320 -height 240 >"$out" 2>&1 &
@@ -191,7 +193,11 @@ run_vr() {
 		else
 			kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
 			cp "$log" "$logs/vr.log"
-			check_fatal vr "$out" "$log" && pass vr
+			if ! grep -qE "Using protocol (fte)?999" "$log"; then
+				fail vr "local game did not use protocol 999: $(grep -m1 "Using protocol" "$log")"
+			else
+				check_fatal vr "$out" "$log" && pass vr
+			fi
 		fi
 	else
 		cp "$log" "$logs/vr.log" 2>/dev/null
