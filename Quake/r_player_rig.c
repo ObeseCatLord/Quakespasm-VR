@@ -1095,62 +1095,90 @@ static void PR_DonorOrient (const float (*ref)[3], int i, float o[9])
 	o[6] = x[2]; o[7] = y[2]; o[8] = z[2];
 }
 
-/* Rotation factor of a polar decomposition (Newton iteration). Fails on a
- * reflection or a point set too thin to orient. */
-static qboolean PR_Polar (const double h[9], float r[9])
+/* Best rotation for a cross-covariance h[i * 3 + j] = sum q_i p_j (Horn's
+ * quaternion method: the top eigenvector of a symmetric 4x4, by Jacobi
+ * sweeps). Unlike a polar decomposition it handles flat point sets. */
+static qboolean PR_FitRotation (const double h[9], float r[9])
 {
-	double x[9], scale = 0.0;
-	for (int i = 0; i < 9; ++i)
-		scale += h[i] * h[i];
-	scale = sqrt (scale);
-	if (!(scale > 1e-12))
-		return false;
-	for (int i = 0; i < 9; ++i)
-		x[i] = h[i] / scale;
-	for (int iter = 0; iter < 64; ++iter)
+	double n[4][4], v[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}, q[4], len;
+	/* S_ab = sum p_a q_b */
+	const double sxx = h[0], syx = h[1], szx = h[2], sxy = h[3], syy = h[4], szy = h[5],
+		sxz = h[6], syz = h[7], szz = h[8];
+	int best = 0;
+	n[0][0] = sxx + syy + szz; n[0][1] = syz - szy; n[0][2] = szx - sxz; n[0][3] = sxy - syx;
+	n[1][1] = sxx - syy - szz; n[1][2] = sxy + syx; n[1][3] = szx + sxz;
+	n[2][2] = -sxx + syy - szz; n[2][3] = syz + szy;
+	n[3][3] = -sxx - syy + szz;
+	for (int a = 0; a < 4; ++a)
+		for (int b = 0; b < a; ++b)
+			n[a][b] = n[b][a];
+	for (int sweep = 0; sweep < 32; ++sweep)
 	{
-		const double a = x[0], b = x[1], c = x[2], d = x[3], e = x[4], f = x[5], g = x[6], hh = x[7], k = x[8];
-		const double cof[9] = {
-			e * k - f * hh, -(d * k - f * g), d * hh - e * g,
-			-(b * k - c * hh), a * k - c * g, -(a * hh - b * g),
-			b * f - c * e, -(a * f - c * d), a * e - b * d};
-		const double det = a * cof[0] + b * cof[1] + c * cof[2];
-		double change = 0.0;
-		if (!(det > (iter ? 1e-9 : 2e-5)))
-			return false;
-		for (int i = 0; i < 9; ++i)
-		{
-			const double next = 0.5 * (x[i] + cof[i] / det);
-			change += fabs (next - x[i]);
-			x[i] = next;
-		}
-		if (change < 1e-10)
+		double off = 0.0;
+		for (int a = 0; a < 4; ++a)
+			for (int b = a + 1; b < 4; ++b)
+				off += n[a][b] * n[a][b];
+		if (off < 1e-24)
 			break;
+		for (int a = 0; a < 4; ++a)
+			for (int b = a + 1; b < 4; ++b)
+			{
+				double theta, t, c, sn;
+				if (fabs (n[a][b]) < 1e-300)
+					continue;
+				theta = (n[b][b] - n[a][a]) / (2.0 * n[a][b]);
+				t = (theta >= 0.0 ? 1.0 : -1.0) / (fabs (theta) + sqrt (theta * theta + 1.0));
+				c = 1.0 / sqrt (t * t + 1.0);
+				sn = t * c;
+				for (int k = 0; k < 4; ++k)
+				{
+					const double ka = n[k][a], kb = n[k][b];
+					n[k][a] = c * ka - sn * kb;
+					n[k][b] = sn * ka + c * kb;
+				}
+				for (int k = 0; k < 4; ++k)
+				{
+					const double ak = n[a][k], bk = n[b][k];
+					n[a][k] = c * ak - sn * bk;
+					n[b][k] = sn * ak + c * bk;
+				}
+				for (int k = 0; k < 4; ++k)
+				{
+					const double ka = v[k][a], kb = v[k][b];
+					v[k][a] = c * ka - sn * kb;
+					v[k][b] = sn * ka + c * kb;
+				}
+			}
 	}
-	for (int i = 0; i < 9; ++i)
-		r[i] = (float)x[i];
+	for (int a = 1; a < 4; ++a)
+		if (n[a][a] > n[best][best])
+			best = a;
+	for (int k = 0; k < 4; ++k)
+		q[k] = v[k][best];
+	len = sqrt (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+	if (!(len > 1e-9) || !isfinite (len))
+		return false;
+	for (int k = 0; k < 4; ++k)
+		q[k] /= len;
+	{
+		const double w = q[0], x = q[1], y = q[2], z = q[3];
+		r[0] = (float)(1 - 2 * (y * y + z * z)); r[1] = (float)(2 * (x * y - w * z)); r[2] = (float)(2 * (x * z + w * y));
+		r[3] = (float)(2 * (x * y + w * z)); r[4] = (float)(1 - 2 * (x * x + z * z)); r[5] = (float)(2 * (y * z - w * x));
+		r[6] = (float)(2 * (x * z - w * y)); r[7] = (float)(2 * (y * z + w * x)); r[8] = (float)(1 - 2 * (x * x + y * y));
+	}
 	return true;
 }
 
-static float PR_BoneWeight (const pr_influence_t *influence, int bone)
-{
-	float w = 0.0f;
-	for (int k = 0; k < 2; ++k)
-		if (influence->bone[k] == bone)
-			w += influence->weight[k];
-	return w;
-}
-
-/* Rigid motion of one bone's vertices from the reference frame to a frame. */
-static qboolean PR_FitBone (const pr_mdl_t *m, int frame, const float (*ref)[3],
-	const pr_influence_t *influence, const byte *rigid, int bone, float r[9], float t[3])
+/* Rigid fit of the vertices with keep[v] set; false below 4. */
+static qboolean PR_FitSet (const pr_mdl_t *m, int frame, const float (*ref)[3],
+	const byte *keep, float r[9], float t[3])
 {
 	double total = 0.0, pc[3] = {0.0, 0.0, 0.0}, qc[3] = {0.0, 0.0, 0.0}, h[9] = {0.0};
 	float q[3];
 	int count = 0;
 	for (int v = 0; v < m->numverts; ++v)
 	{
-		const float w = rigid[v] ? 0.0f : PR_BoneWeight (&influence[v], bone);
+		const float w = keep[v] ? 1.0f : 0.0f;
 		if (w <= 0.0f)
 			continue;
 		PR_FrameVertex (m, frame, v, q);
@@ -1168,19 +1196,143 @@ static qboolean PR_FitBone (const pr_mdl_t *m, int frame, const float (*ref)[3],
 		pc[k] /= total, qc[k] /= total;
 	for (int v = 0; v < m->numverts; ++v)
 	{
-		const float w = rigid[v] ? 0.0f : PR_BoneWeight (&influence[v], bone);
+		const float w = keep[v] ? 1.0f : 0.0f;
 		if (w <= 0.0f)
 			continue;
 		PR_FrameVertex (m, frame, v, q);
-		for (int i = 0; i < 3; ++i)
-			for (int j = 0; j < 3; ++j)
-				h[i * 3 + j] += w * (q[i] - qc[i]) * (ref[v][j] - pc[j]);
+		for (int a = 0; a < 3; ++a)
+			for (int b = 0; b < 3; ++b)
+				h[a * 3 + b] += w * (q[a] - qc[a]) * (ref[v][b] - pc[b]);
 	}
-	if (!PR_Polar (h, r))
+	if (!PR_FitRotation (h, r))
 		return false;
-	for (int i = 0; i < 3; ++i)
-		t[i] = (float)qc[i] - (r[i * 3] * (float)pc[0] + r[i * 3 + 1] * (float)pc[1] + r[i * 3 + 2] * (float)pc[2]);
+	for (int a = 0; a < 3; ++a)
+		t[a] = (float)qc[a] - (r[a * 3] * (float)pc[0] + r[a * 3 + 1] * (float)pc[1] + r[a * 3 + 2] * (float)pc[2]);
 	return true;
+}
+
+static int PR_CompareFloat (const void *a, const void *b)
+{
+	const float x = *(const float *)a, y = *(const float *)b;
+	return x < y ? -1 : x > y;
+}
+
+/* Rigid motion of one bone's vertices from the reference frame to a frame.
+ * Distance weighting in the reference pose puts some vertices on the wrong
+ * bone (a hand resting on the hip); vertices that do not follow the first fit
+ * are dropped and the bone is fitted again. scratch holds numverts bytes and
+ * numverts floats. */
+static qboolean PR_FitBone (const pr_mdl_t *m, int frame, const float (*ref)[3],
+	const signed char *owner, int bone, float r[9], float t[3], byte *keep, float *residual)
+{
+	int count = 0;
+	for (int v = 0; v < m->numverts; ++v)
+		keep[v] = owner[v] == bone;
+	for (int pass = 0; pass < 2; ++pass)
+	{
+		float limit;
+		if (!PR_FitSet (m, frame, ref, keep, r, t))
+			return pass > 0;
+		count = 0;
+		for (int v = 0; v < m->numverts; ++v)
+		{
+			float q[3], g[3];
+			if (!keep[v])
+				continue;
+			PR_FrameVertex (m, frame, v, q);
+			PR_MatVec (r, ref[v], g);
+			for (int k = 0; k < 3; ++k)
+				g[k] += t[k] - q[k];
+			residual[count++] = sqrtf (PR_Dot (g, g));
+		}
+		qsort (residual, (size_t)count, sizeof (*residual), PR_CompareFloat);
+		limit = q_max (0.75f, 2.0f * residual[count / 2]);
+		count = 0;
+		for (int v = 0; v < m->numverts; ++v)
+		{
+			float q[3], g[3];
+			if (!keep[v])
+				continue;
+			PR_FrameVertex (m, frame, v, q);
+			PR_MatVec (r, ref[v], g);
+			for (int k = 0; k < 3; ++k)
+				g[k] += t[k] - q[k];
+			if (sqrtf (PR_Dot (g, g)) > limit)
+				keep[v] = 0;
+			else
+				++count;
+		}
+		if (count < 4)
+			return true; /* keep the first fit */
+	}
+	return true;
+}
+
+/* The stock model's weapon pieces are separate parts that morph between the
+ * axe (reference frame) and the guns, so they jump across the body between the
+ * axe stance and the gun stance (stand1, frame 12). Marks every part other
+ * than the largest whose vertices move that far. */
+static qboolean PR_DonorWeapons (const pr_mdl_t *m, int ref_frame, float height, byte *rigid)
+{
+	const int gun_frame = 12;
+	int *parent = (int *)malloc ((size_t)m->numverts * sizeof (*parent));
+	int *size = (int *)calloc ((size_t)m->numverts, sizeof (*size));
+	float *moved = (float *)malloc ((size_t)m->numverts * sizeof (*moved));
+	int largest = -1;
+	if (!parent || !size || !moved || gun_frame >= m->numframes)
+	{
+		free (parent);
+		free (size);
+		free (moved);
+		return false;
+	}
+	for (int i = 0; i < m->numverts; ++i)
+		parent[i] = i;
+	for (int i = 0; i < m->numtris; ++i)
+	{
+		const byte *tri = m->tris + 16 * i;
+		const int a = PR_Root (parent, PR_I32 (tri + 4));
+		parent[PR_Root (parent, PR_I32 (tri + 8))] = a;
+		parent[PR_Root (parent, PR_I32 (tri + 12))] = a;
+	}
+	for (int i = 0; i < m->numverts; ++i)
+	{
+		const int root = PR_Root (parent, i);
+		++size[root];
+		if (largest < 0 || size[root] > size[largest])
+			largest = root;
+	}
+	for (int root = 0; root < m->numverts; ++root)
+	{
+		int count = 0;
+		if (!size[root] || root == largest)
+			continue;
+		for (int i = 0; i < m->numverts; ++i)
+			if (PR_Root (parent, i) == root)
+			{
+				float a[3], b[3], d[3];
+				PR_FrameVertex (m, ref_frame, i, a);
+				PR_FrameVertex (m, gun_frame, i, b);
+				for (int k = 0; k < 3; ++k)
+					d[k] = a[k] - b[k];
+				moved[count++] = sqrtf (PR_Dot (d, d));
+			}
+		qsort (moved, (size_t)count, sizeof (*moved), PR_CompareFloat);
+		if (moved[count / 2] > 0.25f * height)
+			for (int i = 0; i < m->numverts; ++i)
+				if (PR_Root (parent, i) == root)
+					rigid[i] = 1;
+	}
+	free (parent);
+	free (size);
+	free (moved);
+	return true;
+}
+
+static qboolean PR_DonorTorso (int bone)
+{
+	return bone == MD5_VRIK_HIP || bone == MD5_VRIK_SPINE1 || bone == MD5_VRIK_SPINE2 ||
+		bone == MD5_VRIK_NECK || bone == MD5_VRIK_SHOULDER_L || bone == MD5_VRIK_SHOULDER_R;
 }
 
 /* Emits one MD5 joint (absolute MD5-axes rotation and origin) relative to its parent. */
@@ -1214,7 +1366,11 @@ qboolean R_PlayerRigBuildClassicDonor (byte **mesh, size_t *mesh_size, byte **an
 	vec3_t sig_origin;
 	float (*ref)[3] = NULL, orient[PR_BODY][9], zmin = FLT_MAX, zmax = -FLT_MAX;
 	pr_influence_t *influence = NULL;
-	byte *rigid = NULL, *file;
+	byte *rigid = NULL, *keep = NULL, *file;
+	signed char *owner = NULL, *torso_owner = NULL, *near_owner = NULL;
+	float torso_r[9], torso_t[3];
+	float (*fit_r)[PR_BODY][9] = NULL, (*fit_t)[PR_BODY][3] = NULL;
+	float *residual = NULL;
 	size_t length = 0;
 	double error_sum = 0.0;
 	int error_count = 0;
@@ -1233,7 +1389,9 @@ qboolean R_PlayerRigBuildClassicDonor (byte **mesh, size_t *mesh_size, byte **an
 	ref = (float (*)[3])malloc ((size_t)mdl.numverts * sizeof (*ref));
 	influence = (pr_influence_t *)malloc ((size_t)mdl.numverts * sizeof (*influence));
 	rigid = (byte *)calloc ((size_t)mdl.numverts, 1);
-	if (!ref || !influence || !rigid || rig->ref_frame >= mdl.numframes)
+	keep = (byte *)malloc ((size_t)mdl.numverts);
+	residual = (float *)malloc ((size_t)mdl.numverts * sizeof (*residual));
+	if (!ref || !influence || !rigid || !keep || !residual || rig->ref_frame >= mdl.numframes)
 		goto done;
 
 	/* Bind: the stock rig's joints with the donor orientations, in MD5 axes. */
@@ -1277,7 +1435,7 @@ qboolean R_PlayerRigBuildClassicDonor (byte **mesh, size_t *mesh_size, byte **an
 		goto done;
 	for (int v = 0; v < mdl.numverts; ++v)
 		PR_Weigh (&s, ref[v], &influence[v]);
-	if (!PR_RigidPieces (&mdl, influence, rigid))
+	if (!PR_RigidPieces (&mdl, influence, rigid) || !PR_DonorWeapons (&mdl, rig->ref_frame, s.height, rigid))
 		goto done;
 
 	PR_Append (&anim_text, "MD5Version 10\ncommandline \"classic VR body donor\"\n");
@@ -1304,57 +1462,128 @@ qboolean R_PlayerRigBuildClassicDonor (byte **mesh, size_t *mesh_size, byte **an
 	}
 	PR_Append (&anim_text, "}\n");
 
+	/* Joints are tracked from the vertices around them (a fit there barely
+	 * extrapolates), bones are fitted to their own vertices, and each bone is
+	 * then turned to point at its child joint. */
+	fit_r = (float (*)[PR_BODY][9])malloc ((size_t)mdl.numframes * sizeof (*fit_r));
+	fit_t = (float (*)[PR_BODY][3])malloc ((size_t)mdl.numframes * sizeof (*fit_t));
+	owner = (signed char *)malloc ((size_t)mdl.numverts);
+	torso_owner = (signed char *)malloc ((size_t)mdl.numverts);
+	near_owner = (signed char *)malloc ((size_t)mdl.numverts * PR_BODY);
+	if (!fit_r || !fit_t || !owner || !torso_owner || !near_owner)
+		goto done;
+	for (int v = 0; v < mdl.numverts; ++v)
+	{
+		owner[v] = rigid[v] ? -1 : (signed char)influence[v].bone[0];
+		/* Shoulder vertices follow the arms; the torso is fitted without them. */
+		torso_owner[v] = owner[v] >= 0 && PR_DonorTorso (owner[v]) &&
+			owner[v] != MD5_VRIK_SHOULDER_L && owner[v] != MD5_VRIK_SHOULDER_R ? 0 : -1;
+	}
+	for (int i = 0; i < PR_BODY; ++i)
+	{
+		/* The joint's neighbourhood: at least 10 vertices of the bones that
+		 * meet there, on its own side. */
+		signed char *mine = near_owner + (size_t)i * mdl.numverts;
+		const float centre = s.ref[MD5_VRIK_HIP][1], side = 0.02f * s.height;
+		float radius = 0.08f * s.height;
+		for (int grow = 0; grow < 8; ++grow, radius *= 1.2f)
+		{
+			int count = 0;
+			for (int v = 0; v < mdl.numverts; ++v)
+			{
+				const int o = owner[v];
+				float d[3];
+				for (int k = 0; k < 3; ++k)
+					d[k] = ref[v][k] - s.ref[i][k];
+				mine[v] = (signed char)(o >= 0 && (o == i || o == pr_parent[i] || pr_parent[o] == i) &&
+					PR_Dot (d, d) < radius * radius &&
+					!(PR_LeftLimb (i) && ref[v][1] < centre - side) &&
+					!(PR_RightLimb (i) && ref[v][1] > centre + side) ? i : -1);
+				count += mine[v] >= 0;
+			}
+			if (count >= 10)
+				break;
+		}
+	}
 	pr_donor_fallbacks = 0;
 	pr_donor_error_max = 0.0f;
 	for (int f = 0; f < mdl.numframes; ++f)
 	{
-		float r[PR_BODY][9], p[PR_BODY][3], rot[PR_JOINTS][9], pos[PR_JOINTS][3];
+		float (*r)[9] = fit_r[f], p[PR_BODY][3], rot[PR_JOINTS][9], pos[PR_JOINTS][3];
 		double frame_error = 0.0;
 		int frame_count = 0;
+		/* The torso (hips to neck and shoulders) moves as one piece: the
+		 * classic model barely bends it, and its small hollow joints have
+		 * arm vertices nearby. */
+		if (!PR_FitBone (&mdl, f, (const float (*)[3])ref, torso_owner, 0, torso_r, torso_t, keep, residual))
+		{
+			PR_Identity (torso_r);
+			torso_t[0] = torso_t[1] = torso_t[2] = 0.0f;
+		}
 		for (int i = 0; i < PR_BODY; ++i) /* parents precede children */
 		{
-			const int parent = pr_parent[i];
-			float t[3] = {0.0f, 0.0f, 0.0f}, d[3];
-			if (!PR_FitBone (&mdl, f, (const float (*)[3])ref, influence, rigid, i, r[i], t))
+			float jr[9], jt[3];
+			if (PR_DonorTorso (i))
 			{
-				++pr_donor_fallbacks;
-				if (parent < 0)
-					PR_Identity (r[i]);
-				else
-					memcpy (r[i], r[parent], sizeof (r[i]));
-				t[0] = t[1] = t[2] = 0.0f;
-			}
-			if (parent < 0)
-			{
-				PR_MatVec (r[i], s.ref[i], p[i]);
+				memcpy (r[i], torso_r, sizeof (r[i]));
+				memcpy (jr, torso_r, sizeof (jr));
+				PR_MatVec (torso_r, s.ref[i], p[i]);
 				for (int k = 0; k < 3; ++k)
-					p[i][k] += t[k];
+					p[i][k] += torso_t[k];
 				continue;
 			}
-			/* Bone lengths stay fixed; the 8-bit frame vertices would make
-			 * fitted joint positions jitter. */
-			for (int k = 0; k < 3; ++k)
-				d[k] = s.ref[i][k] - s.ref[parent][k];
-			PR_MatVec (r[parent], d, p[i]);
-			for (int k = 0; k < 3; ++k)
-				p[i][k] += p[parent][k];
+			if (PR_FitBone (&mdl, f, (const float (*)[3])ref, near_owner + (size_t)i * mdl.numverts, i, jr, jt, keep, residual))
+			{
+				PR_MatVec (jr, s.ref[i], p[i]);
+				for (int k = 0; k < 3; ++k)
+					p[i][k] += jt[k];
+			}
+			else
+				memcpy (p[i], s.ref[i], sizeof (p[i]));
+			if (!PR_FitBone (&mdl, f, (const float (*)[3])ref, owner, i, r[i], fit_t[f][i], keep, residual))
+			{
+				/* Too few vertices: turn with the parent. */
+				++pr_donor_fallbacks;
+				if (pr_parent[i] >= 0)
+					memcpy (r[i], r[pr_parent[i]], sizeof (r[i]));
+				else
+					memcpy (r[i], jr, sizeof (r[i]));
+			}
 		}
-		/* Fit check: skin the reference frame with the fitted skeleton. */
+		for (int i = 0; i < PR_BODY; ++i)
+		{
+			const int child = pr_child[i];
+			float from[3], to[3], arc[9], turned[9], bone_ref[3];
+			if (child < 0 || (PR_DonorTorso (i) && PR_DonorTorso (child)))
+				continue;
+			for (int k = 0; k < 3; ++k)
+			{
+				bone_ref[k] = s.ref[child][k] - s.ref[i][k];
+				to[k] = p[child][k] - p[i][k];
+			}
+			PR_MatVec (r[i], bone_ref, from);
+			if (PR_Arc (from, to, arc))
+			{
+				PR_MatMul (arc, r[i], turned);
+				memcpy (r[i], turned, sizeof (turned));
+			}
+		}
+		/* Fit check: skin the reference frame with the fitted skeleton and
+		 * compare with this frame. */
 		for (int v = 0; v < mdl.numverts; ++v)
 		{
 			float want[3], got[3] = {0.0f, 0.0f, 0.0f}, e[3];
-			if (rigid[v])
+			if (owner[v] < 0)
 				continue;
 			PR_FrameVertex (&mdl, f, v, want);
-			for (int k = 0; k < 2 && influence[v].bone[k] >= 0; ++k)
 			{
-				const int b = influence[v].bone[k];
+				const int b = owner[v];
 				float local[3], turned[3];
 				for (int c = 0; c < 3; ++c)
 					local[c] = ref[v][c] - s.ref[b][c];
 				PR_MatVec (r[b], local, turned);
 				for (int c = 0; c < 3; ++c)
-					got[c] += influence[v].weight[k] * (p[b][c] + turned[c]);
+					got[c] = p[b][c] + turned[c];
 			}
 			for (int c = 0; c < 3; ++c)
 				e[c] = got[c] - want[c];
@@ -1408,6 +1637,13 @@ done:
 	free (ref);
 	free (influence);
 	free (rigid);
+	free (keep);
+	free (residual);
+	free (owner);
+	free (near_owner);
+	free (torso_owner);
+	free (fit_r);
+	free (fit_t);
 	PR_FreeMDL (&mdl);
 	free (file);
 	return ok;
