@@ -51,7 +51,7 @@ enum ActionId {
 	ACT_GRIP_POSE, ACT_HAPTIC, ACT_TRIGGER, ACT_GRIP, ACT_STICK, ACT_PAD,
 	ACT_TRIGGER_CLICK, ACT_GRIP_CLICK, ACT_STICK_CLICK, ACT_PAD_CLICK,
 	ACT_PRIMARY, ACT_SECONDARY, ACT_MENU, ACT_TRIGGER_TOUCH, ACT_GRIP_TOUCH,
-	ACT_STICK_TOUCH, ACT_PAD_TOUCH, ACT_BUMPER, ACT_COUNT
+	ACT_STICK_TOUCH, ACT_PAD_TOUCH, ACT_BUMPER, ACT_AIM_POSE, ACT_COUNT
 };
 
 struct Api {
@@ -315,6 +315,11 @@ struct State {
 	XrSystemId system;
 	XrSession session;
 	XrSpace appSpace, viewSpace, handSpace[kHands], gazeSpace;
+	/* Aim pose next to every grip pose: a "controller" whose grip is ~90
+	 * degrees from its aim ray is really a tracked hand (WiVRn can deliver
+	 * controller-driven hand tracking under a controller profile). */
+	XrSpace aimSpace[kHands];
+	bool aimHandGrip[kHands], aimLogPending[kHands];
 	XrActionSet actions, gazeActions;
 	XrAction action[ACT_COUNT];
 	XrAction gazeAction, trackerAction;
@@ -519,7 +524,39 @@ static void log_hand_profiles() {
 		if (state.interactionProfile==XR_NULL_PATH) std::strcpy(text,"none");
 		else if (!ok("xrPathToString",g.xr.PathToString(g.instance,state.interactionProfile,sizeof(text),&size,text))) continue;
 		char line[XR_MAX_PATH_LENGTH+64]; std::snprintf(line,sizeof(line),"OpenXR: %s controller profile %s",names[hand],text); say(line);
+		g.aimLogPending[hand]=true;
 	}
+}
+/* A controller's grip axis is within ~45 degrees of its aim ray; a tracked
+ * bare hand's grip runs little finger to thumb, ~90 degrees off. When a
+ * controller profile delivers a hand-like grip, use the aim ray converted as
+ * for tracked hands, so the weapon follows where the hand points. */
+static void check_hand_grip(vrxr_frame_t *frame, int hand) {
+	static const char *const names[2]={"left","right"};
+	vrxr_device_t *grip=&frame->devices[hand+1];
+	if (!g.aimSpace[hand] || !grip->valid) return;
+	XrActionStateGetInfo info={XR_TYPE_ACTION_STATE_GET_INFO}; info.action=g.action[ACT_AIM_POSE]; info.subactionPath=g.handPath[hand];
+	XrActionStatePose state={XR_TYPE_ACTION_STATE_POSE};
+	if (XR_FAILED(g.xr.PoseState(g.session,&info,&state)) || !state.isActive) return;
+	vrxr_device_t aim; device_from_space(&aim,g.aimSpace[hand],VRXR_DEVICE_HAND,hand);
+	if (!aim.valid) return;
+	float dot=0.0f;
+	for (int i=0;i<3;++i) dot+=grip->matrix[i][2]*aim.matrix[i][2];
+	if (!std::isfinite(dot)) return;
+	const float degrees=std::acos(std::fmax(-1.0f,std::fmin(1.0f,dot)))*57.2957795f;
+	const bool was=g.aimHandGrip[hand];
+	if (!was && degrees>78.0f) g.aimHandGrip[hand]=true;
+	else if (was && degrees<65.0f) g.aimHandGrip[hand]=false;
+	if (g.aimLogPending[hand] || was!=g.aimHandGrip[hand]) {
+		char line[160]; std::snprintf(line,sizeof(line),"OpenXR: %s grip is %.0f degrees from aim; weapon follows the %s",
+			names[hand],degrees,g.aimHandGrip[hand]?"aim ray (hand-like grip)":"grip");
+		say(line); g.aimLogPending[hand]=false;
+	}
+	if (!g.aimHandGrip[hand]) return;
+	aim.connected=grip->connected;
+	std::memcpy(aim.serial,grip->serial,sizeof(aim.serial));
+	*grip=aim;
+	VRXR_HandAimToGrip(grip);
 }
 static int profile_for_hand(int hand) {
 	XrInteractionProfileState profile = { XR_TYPE_INTERACTION_PROFILE_STATE };
@@ -555,10 +592,23 @@ struct Binding { ActionId action; const char *path; };
 static bool suggest(const char *profile, const Binding *bindings, size_t count) {
 	XrPath profilePath;
 	if (!path(profile, &profilePath)) return false;
-	std::vector<XrActionSuggestedBinding> suggested; suggested.reserve(count);
+	std::vector<XrActionSuggestedBinding> suggested, withAim; suggested.reserve(count);
 	for (size_t i=0; i<count; ++i) { XrPath binding; if (path(bindings[i].path, &binding)) { XrActionSuggestedBinding b={g.action[bindings[i].action],binding}; suggested.push_back(b); } }
+	/* Each grip/pose binding gets the matching aim/pose for ACT_AIM_POSE. */
+	withAim=suggested;
+	for (size_t i=0; i<count; ++i) {
+		const char *grip=std::strstr(bindings[i].path,"/input/grip/pose");
+		if (bindings[i].action!=ACT_GRIP_POSE || !grip || !g.action[ACT_AIM_POSE]) continue;
+		std::string aim(bindings[i].path, (size_t)(grip-bindings[i].path)); aim+="/input/aim/pose";
+		XrPath binding; if (path(aim.c_str(), &binding)) { XrActionSuggestedBinding b={g.action[ACT_AIM_POSE],binding}; withAim.push_back(b); }
+	}
 	XrInteractionProfileSuggestedBinding info = { XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING };
-	info.interactionProfile=profilePath; info.countSuggestedBindings=(uint32_t)suggested.size(); info.suggestedBindings=suggested.data();
+	info.interactionProfile=profilePath;
+	if (withAim.size()>suggested.size()) {
+		info.countSuggestedBindings=(uint32_t)withAim.size(); info.suggestedBindings=withAim.data();
+		if (XR_SUCCEEDED(g.xr.SuggestBindings(g.instance, &info))) return true;
+	}
+	info.countSuggestedBindings=(uint32_t)suggested.size(); info.suggestedBindings=suggested.data();
 	return !suggested.empty() && ok("xrSuggestInteractionProfileBindings", g.xr.SuggestBindings(g.instance, &info));
 }
 static bool create_action(ActionId id, XrActionType type, const char *name, bool handScoped) {
@@ -763,7 +813,7 @@ static bool create_actions() {
 		{ACT_PRIMARY,XR_ACTION_TYPE_BOOLEAN_INPUT,"primary"},{ACT_SECONDARY,XR_ACTION_TYPE_BOOLEAN_INPUT,"secondary"},{ACT_MENU,XR_ACTION_TYPE_BOOLEAN_INPUT,"menu"},
 		{ACT_TRIGGER_TOUCH,XR_ACTION_TYPE_BOOLEAN_INPUT,"trigger_touch"},{ACT_GRIP_TOUCH,XR_ACTION_TYPE_BOOLEAN_INPUT,"grip_touch"},
 		{ACT_STICK_TOUCH,XR_ACTION_TYPE_BOOLEAN_INPUT,"stick_touch"},{ACT_PAD_TOUCH,XR_ACTION_TYPE_BOOLEAN_INPUT,"pad_touch"},
-		{ACT_BUMPER,XR_ACTION_TYPE_BOOLEAN_INPUT,"bumper"}
+		{ACT_BUMPER,XR_ACTION_TYPE_BOOLEAN_INPUT,"bumper"},{ACT_AIM_POSE,XR_ACTION_TYPE_POSE_INPUT,"aim_pose"}
 	};
 	for (size_t i=0;i<sizeof(defs)/sizeof(defs[0]);++i) if (!create_action(defs[i].id,defs[i].type,defs[i].name,true)) return false;
 	Binding simple[]={{ACT_GRIP_POSE,"/user/hand/left/input/grip/pose"},{ACT_GRIP_POSE,"/user/hand/right/input/grip/pose"},{ACT_HAPTIC,"/user/hand/left/output/haptic"},{ACT_HAPTIC,"/user/hand/right/output/haptic"},{ACT_TRIGGER_CLICK,"/user/hand/left/input/select/click"},{ACT_TRIGGER_CLICK,"/user/hand/right/input/select/click"},{ACT_MENU,"/user/hand/left/input/menu/click"},{ACT_MENU,"/user/hand/right/input/menu/click"}};
@@ -837,6 +887,7 @@ static bool create_actions() {
 	XrSessionActionSetsAttachInfo attach={XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO}; attach.countActionSets=g.gazeActions ? 2 : 1; attach.actionSets=sets;
 	if (!ok("xrAttachSessionActionSets",g.xr.AttachActionSets(g.session,&attach))) return false;
 	for(int hand=0;hand<kHands;++hand) { XrActionSpaceCreateInfo info={XR_TYPE_ACTION_SPACE_CREATE_INFO}; info.action=g.action[ACT_GRIP_POSE]; info.subactionPath=g.handPath[hand]; info.poseInActionSpace=identity_pose(); if(!ok("xrCreateActionSpace",g.xr.CreateActionSpace(g.session,&info,&g.handSpace[hand]))) return false; }
+	for(int hand=0;hand<kHands;++hand) { XrActionSpaceCreateInfo info={XR_TYPE_ACTION_SPACE_CREATE_INFO}; info.action=g.action[ACT_AIM_POSE]; info.subactionPath=g.handPath[hand]; info.poseInActionSpace=identity_pose(); if(!ok("xrCreateActionSpace aim",g.xr.CreateActionSpace(g.session,&info,&g.aimSpace[hand]))) g.aimSpace[hand]=XR_NULL_HANDLE; g.aimHandGrip[hand]=false; g.aimLogPending[hand]=true; }
 	if(g.htcxSupported) {
 		for(size_t i=0;i<g.trackerSources.size();++i) {
 			XrActionSpaceCreateInfo info={XR_TYPE_ACTION_SPACE_CREATE_INFO}; info.action=g.trackerAction;
@@ -1114,6 +1165,7 @@ static bool locate_frame(vrxr_frame_t *frame) {
 		else { std::memset(&frame->devices[hand+1],0,sizeof(frame->devices[hand+1])); frame->devices[hand+1].kind=VRXR_DEVICE_HAND; frame->devices[hand+1].hand=hand; }
 		input_for_hand(&frame->hands[hand],hand);
 		if (frame->hands[hand].profile==VRXR_PROFILE_HAND) VRXR_HandAimToGrip(&frame->devices[hand+1]);
+		else check_hand_grip(frame,hand);
 		frame->devices[hand+1].connected |= frame->hands[hand].active;
 	}
 	locate_trackers(frame,focused);
@@ -1258,6 +1310,7 @@ static bool destroy_session_resources() {
 	g.trackerSources.clear();
 	g.trackers.clear();
 	for(int hand=0;hand<kHands;++hand) if(g.handSpace[hand] && g.xr.DestroySpace) g.xr.DestroySpace(g.handSpace[hand]);
+	for(int hand=0;hand<kHands;++hand) { if(g.aimSpace[hand] && g.xr.DestroySpace) g.xr.DestroySpace(g.aimSpace[hand]); g.aimSpace[hand]=XR_NULL_HANDLE; }
 	if(g.gazeSpace && g.xr.DestroySpace) g.xr.DestroySpace(g.gazeSpace);
 	if(g.viewSpace && g.xr.DestroySpace) g.xr.DestroySpace(g.viewSpace);
 	if(g.appSpace && g.xr.DestroySpace) g.xr.DestroySpace(g.appSpace);
