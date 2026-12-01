@@ -31,7 +31,7 @@ static void CL_Terrain_Init_f (void)
 {
 	CL_Terrain_Clear ();
 	const int argc = Cmd_Argc ();
-	if (argc != 10 && argc != 12 && argc != 12 + RELIEF_PARAM_COUNT && argc != 13 + RELIEF_PARAM_COUNT)
+	if (argc != 10 && argc != 12 && argc != 12 + RELIEF_PARAM_COUNT && argc != 13 + RELIEF_PARAM_COUNT && argc != 13 + RELIEF_PARAM_COUNT + VAULT_PARAM_COUNT)
 		return; // "none": this map has no cave
 	int32_t origin[3], size[3];
 	for (int a = 0; a < 3; ++a)
@@ -46,10 +46,11 @@ static void CL_Terrain_Init_f (void)
 	}
 	const uint32_t seed = (uint32_t)strtoul (Cmd_Argv (1), NULL, 10);
 	const int recipe = argc >= 12 ? atoi (Cmd_Argv (10)) : 0;
-	const qboolean full = recipe == TERRAIN_KARST_FULL_VERSION;
+	const qboolean vault = recipe == TERRAIN_KARST_VAULT_VERSION;
+	const qboolean full = recipe >= TERRAIN_KARST_FULL_VERSION;
 	const qboolean use_relief = recipe >= TERRAIN_KARST_RELIEF_VERSION;
-	if ((argc >= 12 && (recipe < TERRAIN_KARST_VERSION || recipe > TERRAIN_KARST_FULL_VERSION)) ||
-		(use_relief != (argc == (full ? 13 : 12) + RELIEF_PARAM_COUNT)))
+	if ((argc >= 12 && (recipe < TERRAIN_KARST_VERSION || recipe > TERRAIN_KARST_VAULT_VERSION)) ||
+		(use_relief != (argc == (full ? 13 : 12) + RELIEF_PARAM_COUNT + (vault ? VAULT_PARAM_COUNT : 0))))
 	{
 		Con_Warning ("terrain_init: unsupported cave recipe %d or wrong parameter count\n", recipe);
 		return;
@@ -81,9 +82,23 @@ static void CL_Terrain_Init_f (void)
 		}
 		features = (unsigned)value;
 	}
+	int vault_options[VAULT_PARAM_COUNT];
+	if (vault)
+		for (int i = 0; i < VAULT_PARAM_COUNT; ++i)
+		{
+			const char *arg = Cmd_Argv (13 + RELIEF_PARAM_COUNT + i);
+			char *end;
+			const long value = strtol (arg, &end, 10);
+			if (arg == end || *end || value < 0 || value > VAULT_PARAM_MAX)
+			{
+				Con_Warning ("terrain_init: bad vault parameter %d\n", i);
+				return;
+			}
+			vault_options[i] = (int)value;
+		}
 	terrain_t *t = Terrain_Create (origin, size, seed);
 	if (full)
-		Terrain_GenerateKarstFull (t, relief, features);
+		Terrain_GenerateKarstVaults (t, relief, features, vault ? vault_options : NULL);
 	else if (recipe >= TERRAIN_KARST_SLICES_VERSION)
 		Terrain_GenerateKarstSlices (t, use_relief ? relief : NULL);
 	else if (recipe == TERRAIN_KARST_CAMPAIGN_VERSION)
@@ -210,9 +225,29 @@ static void CL_Terrain_Hash_f (void)
 		cl_terrain_ops_applied, terrain_active ? (unsigned long long)Terrain_Hash (terrain_active) : 0ull);
 }
 
+static void CL_Karst_Result_f (void)
+{
+	if (Cmd_Argc () != 4 || cl.intermission != 1 || !terrain_client)
+		return;
+	int result[3];
+	for (int i = 0; i < 3; ++i)
+	{
+		const char *arg = Cmd_Argv (1 + i);
+		char *end;
+		const long value = strtol (arg, &end, 10);
+		if (arg == end || *end || value < 0 || value > 86400)
+			return;
+		result[i] = (int)value;
+	}
+	cl.completed_time = result[0];
+	cl.stats[STAT_MONSTERS] = cl.statsf[STAT_MONSTERS] = result[1];
+	cl.stats[STAT_TOTALMONSTERS] = cl.statsf[STAT_TOTALMONSTERS] = result[2];
+}
+
 void CL_Terrain_Init (void)
 {
 	Cmd_AddCommand_ServerCommand ("terrain_init", CL_Terrain_Init_f);
+	Cmd_AddCommand_ServerCommand ("karst_result", CL_Karst_Result_f);
 	Cmd_AddCommand_ServerCommand ("terrain_ops", CL_Terrain_Ops_f);
 	Cmd_AddCommand ("terrain_clhash", CL_Terrain_Hash_f);
 	CL_Workshop_Init ();

@@ -29,6 +29,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "vr_fbt_storage.h"
 #include "vr_weapon_calibration.h"
 #include "view.h"
+#include "terrain.h"
 #include "addon_catalog.h"
 #include "menu_layout.h"
 #include "custom_avatar.h"
@@ -1054,8 +1055,10 @@ static void M_PrintScroll (cb_context_t *cbx, int x, int y, int maxwidth, const 
 /* SINGLE PLAYER MENU */
 
 int				m_singleplayer_cursor;
-static qboolean m_singleplayer_showlevels;
-#define SINGLEPLAYER_ITEMS (3 + (m_singleplayer_showlevels ? 1 : 0))
+static qboolean m_singleplayer_showlevels, m_singleplayer_showkarst;
+static void M_Menu_Karst_f (void);
+#define SINGLEPLAYER_KARST (3 + !!m_singleplayer_showlevels)
+#define SINGLEPLAYER_ITEMS (SINGLEPLAYER_KARST + !!m_singleplayer_showkarst)
 
 static void M_Menu_SinglePlayer_f (void)
 {
@@ -1063,6 +1066,7 @@ static void M_Menu_SinglePlayer_f (void)
 	IN_DeactivateForMenu ();
 	key_dest = key_menu;
 	m_state = m_singleplayer;
+	m_singleplayer_showkarst = COM_FileExists ("maps/drgbox.bsp", NULL);
 	if (m_singleplayer_cursor >= SINGLEPLAYER_ITEMS)
 		m_singleplayer_cursor = 0;
 }
@@ -1078,6 +1082,8 @@ static void M_SinglePlayer_Draw (cb_context_t *cbx)
 	M_DrawTransPic (cbx, 72, 32, Draw_CachePic ("gfx/sp_menu.lmp"));
 	if (m_singleplayer_showlevels)
 		M_DrawTransPic (cbx, 72, 92, Draw_CachePic ("gfx/sp_maps.lmp"));
+	if (m_singleplayer_showkarst)
+		M_PrintWhite (cbx, 74, 36 + SINGLEPLAYER_KARST * 20, "New Karst Cave");
 
 	f = (int)(realtime * 10) % 6;
 
@@ -1113,6 +1119,11 @@ static void M_SinglePlayer_Key (int key)
 	case K_ABUTTON:
 		m_entersound = true;
 
+		if (m_singleplayer_showkarst && m_singleplayer_cursor == SINGLEPLAYER_KARST)
+		{
+			M_Menu_Karst_f ();
+			break;
+		}
 		switch (m_singleplayer_cursor)
 		{
 		case 0:
@@ -1144,6 +1155,277 @@ static void M_SinglePlayer_Key (int key)
 		}
 	}
 }
+
+//=============================================================================
+enum
+{
+	KM_START, KM_SEED, KM_RANDOM, KM_SKILL, KM_PLAYERS, KM_FIENDS, KM_SHAPE, KM_ICE, KM_RESET, KM_BACK,
+	KM_VAULTS, KM_ARCHES, KM_BRIDGES, KM_GRAPH, KM_GALLERIES, KM_BENDS, KM_POCKETS, KM_COVER, KM_BYPASSES,
+	KM_JOINTS, KM_WARP, KM_ROUGHNESS, KM_FIT, KM_CUTS, KM_FORMATIONS, KM_NUM
+};
+
+static const struct { const char *label, *cvar; int min, max, step, initial; unsigned bit; } karst_rows[KM_NUM] = {
+	[KM_START] = {"Start expedition"},
+	[KM_SEED] = {"Seed", "terrain_seed", 1, 80, 1, 1},
+	[KM_RANDOM] = {"Randomize seed"},
+	[KM_SKILL] = {"Difficulty", "skill", 0, 3, 1, 1},
+	[KM_PLAYERS] = {"Players", NULL, 1, 4, 1, 1},
+	[KM_FIENDS] = {"Crawling fiends", "terrain_karst_fiends", 0, 24, 1, 12},
+	[KM_SHAPE] = {"Cave shape >"},
+	[KM_ICE] = {"Ice and floors >"},
+	[KM_RESET] = {"Restore defaults"},
+	[KM_BACK] = {"Back"},
+	[KM_VAULTS] = {"Vault height", "terrain_karst_vaults", 0, VAULT_PARAM_MAX, 10, 100},
+	[KM_ARCHES] = {"Rock arches", "terrain_karst_arches", 0, VAULT_PARAM_MAX, 10, 100},
+	[KM_BRIDGES] = {"High bridges", "terrain_karst_bridges", 0, VAULT_PARAM_MAX, 10, 100},
+	[KM_GRAPH] = {"Vary gallery links", NULL, 0, 1, 1, 1, KARST_FULL_GRAPH},
+	[KM_GALLERIES] = {"Vary gallery forms", NULL, 0, 1, 1, 1, KARST_FULL_GALLERIES},
+	[KM_BENDS] = {"Tunnel bends", NULL, 0, 1, 1, 1, KARST_FULL_BENDS},
+	[KM_POCKETS] = {"Side pockets", NULL, 0, 1, 1, 1, KARST_FULL_POCKETS},
+	[KM_COVER] = {"Ice block cover", NULL, 0, 1, 1, 1, KARST_FULL_COVER},
+	[KM_BYPASSES] = {"Tunnel bypasses", NULL, 0, 1, 1, 1, KARST_FULL_BYPASSES},
+	[KM_JOINTS] = {"Ice joint strength", "terrain_karst_ice_joints", 0, VAULT_PARAM_MAX, 10, 100},
+	[KM_WARP] = {"Wall warp", "terrain_relief_warp", 0, 150, 10, 100},
+	[KM_ROUGHNESS] = {"Floor roughness", "terrain_relief_roughness", 0, 150, 10, 100},
+	[KM_FIT] = {"Floor fit passes", "terrain_relief_fit", 0, 12, 1, 6},
+	[KM_CUTS] = {"Wall clefts", "terrain_relief_fractures", 0, 1, 1, 1},
+	[KM_FORMATIONS] = {"Ice formations", "terrain_relief_ice", 0, 1, 1, 1},
+};
+
+static const int karst_page_main[] = {KM_START, KM_SEED, KM_RANDOM, KM_SKILL, KM_PLAYERS, KM_FIENDS, KM_SHAPE, KM_ICE, KM_RESET, KM_BACK};
+static const int karst_page_shape[] = {KM_VAULTS, KM_ARCHES, KM_BRIDGES, KM_GRAPH, KM_GALLERIES, KM_BENDS, KM_POCKETS, KM_COVER, KM_BYPASSES, KM_BACK};
+static const int karst_page_ice[] = {KM_JOINTS, KM_WARP, KM_ROUGHNESS, KM_FIT, KM_CUTS, KM_FORMATIONS, KM_BACK};
+static const struct { const char *title; const int *rows; int count; } karst_pages[] = {
+	{"NEW KARST CAVE", karst_page_main, countof (karst_page_main)},
+	{"CAVE SHAPE", karst_page_shape, countof (karst_page_shape)},
+	{"ICE AND FLOORS", karst_page_ice, countof (karst_page_ice)},
+};
+
+static int m_karst_page, m_karst_cursor, m_karst_values[KM_NUM], m_karst_players = 1, m_karst_demo_count, m_karst_seed_digits;
+static cvar_t karst_menu_demo = {"karst_menu_demo", "", CVAR_NONE};
+
+static int M_KarstRow (void)
+{
+	return karst_pages[m_karst_page].rows[m_karst_cursor];
+}
+
+static void M_KarstSettings (qboolean defaults)
+{
+	const double raw_mask = Cvar_VariableValue ("terrain_karst_features");
+	const unsigned mask = isfinite (raw_mask) ? (unsigned)CLAMP (0.0, raw_mask, (double)KARST_FULL_ALL) : KARST_FULL_ALL;
+	for (int row = 0; row < KM_NUM; ++row)
+	{
+		const __typeof__ (karst_rows[0]) *item = &karst_rows[row];
+		double value = item->initial;
+		if (!defaults)
+		{
+			if (item->cvar)
+				value = Cvar_VariableValue (item->cvar);
+			else if (item->bit)
+				value = (mask & item->bit) != 0;
+			else if (row == KM_PLAYERS)
+				value = m_karst_players;
+		}
+		m_karst_values[row] = isfinite (value) ? (int)CLAMP ((double)item->min, value, (double)item->max) : item->initial;
+	}
+}
+
+static void M_Menu_Karst_f (void)
+{
+	if (!COM_FileExists ("maps/drgbox.bsp", NULL))
+	{
+		Con_Printf ("New Karst Cave requires maps/drgbox.bsp in the game data.\n");
+		return;
+	}
+	M_MenuChanged ();
+	IN_DeactivateForMenu ();
+	key_dest = key_menu;
+	m_state = m_karst;
+	m_karst_page = m_karst_cursor = m_karst_seed_digits = 0;
+	M_KarstSettings (false);
+}
+
+static void M_KarstDraw (cb_context_t *cbx)
+{
+	const int top = 40, row_height = 13;
+	const __typeof__ (karst_pages[0]) *page = &karst_pages[m_karst_page];
+	M_PrintWhite (cbx, 24, 15, page->title);
+	M_Mouse_UpdateListCursor (&m_karst_cursor, 16, 306, top, row_height, page->count, 0);
+	if (M_KarstRow () != KM_SEED)
+		m_karst_seed_digits = 0;
+	for (int i = 0; i < page->count; ++i)
+	{
+		const int row = page->rows[i], y = top + i * row_height, value = m_karst_values[row];
+		const __typeof__ (karst_rows[0]) *item = &karst_rows[row];
+		if (i == m_karst_cursor)
+		{
+			Draw_Character (cbx, 12, y, 12 + ((int)(realtime * 4) & 1));
+			M_PrintWhite (cbx, 27, y, item->label);
+		}
+		else
+			M_Print (cbx, 27, y, item->label);
+		if (!item->step)
+			continue;
+		char label[24];
+		static const char *skills[] = {"Easy", "Normal", "Hard", "Nightmare"};
+		if (row == KM_SKILL)
+			q_strlcpy (label, skills[value], sizeof (label));
+		else if (item->max == 1)
+			q_strlcpy (label, value ? "On" : "Off", sizeof (label));
+		else if (item->max == 150)
+			q_snprintf (label, sizeof (label), "%d%%", value);
+		else
+			q_snprintf (label, sizeof (label), "%d", value);
+		M_PrintWhite (cbx, 206, y, "<");
+		M_PrintWhite (cbx, 256 - (int)strlen (label) * 4, y, label);
+		M_PrintWhite (cbx, 298, y, ">");
+	}
+	if (M_KarstRow () == KM_SEED)
+		M_Print (cbx, 24, 180, "Type a seed from 1 to 80");
+	else
+		M_Print (cbx, 24, 180, "Arrows change values");
+}
+
+static void M_KarstLaunch (void)
+{
+	if (sv.active && !cl.intermission && !SCR_ModalMessage ("Leave this run and start a\nnew Karst cave? (y/n)\n", 0.0f))
+		return;
+	if (!COM_FileExists ("maps/drgbox.bsp", NULL))
+	{
+		Con_Printf ("New Karst Cave requires maps/drgbox.bsp in the game data.\n");
+		return;
+	}
+	unsigned mask = 0;
+	for (int row = 0; row < KM_NUM; ++row)
+	{
+		if (karst_rows[row].cvar)
+			Cvar_SetValue (karst_rows[row].cvar, m_karst_values[row]);
+		if (m_karst_values[row])
+			mask |= karst_rows[row].bit;
+	}
+	m_karst_players = m_karst_values[KM_PLAYERS];
+	Cvar_SetValue ("terrain_karst", TERRAIN_KARST_VAULT_VERSION);
+	Cvar_SetValue ("terrain_karst_features", (float)mask);
+
+	SCR_BeginLoadingPlaque ();
+	IN_Activate ();
+	key_dest = key_game;
+	m_state = m_none;
+	Cbuf_AddText (va ("disconnect\nmaxplayers %d\ndeathmatch 0\ncoop %d\n", m_karst_players, m_karst_players > 1));
+	const char *demo = karst_menu_demo.string;
+	if (*demo && demo[0] != '/' && strlen (demo) < MAX_QPATH - 9 &&
+		strspn (demo, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/_-") == strlen (demo))
+	{
+		++m_karst_demo_count;
+		if (m_karst_demo_count == 1)
+			Cbuf_AddText (va ("record %s drgbox\n", demo));
+		else
+			Cbuf_AddText (va ("record %s-%d drgbox\n", demo, m_karst_demo_count));
+	}
+	else
+		Cbuf_AddText ("map drgbox\n");
+}
+
+static void M_KarstAdjust (int row, int direction)
+{
+	m_karst_seed_digits = 0;
+	const __typeof__ (karst_rows[0]) *item = &karst_rows[row];
+	if (item->max == 1 && item->min == 0)
+		m_karst_values[row] = !m_karst_values[row];
+	else if (item->step)
+		m_karst_values[row] = CLAMP (item->min, m_karst_values[row] + direction * item->step, item->max);
+}
+
+static void M_KarstBack (void)
+{
+	if (m_karst_page)
+	{
+		m_karst_cursor = m_karst_page == 1 ? 6 : 7;
+		m_karst_page = 0;
+	}
+	else
+		M_Menu_SinglePlayer_f ();
+}
+
+static void M_KarstKey (int key)
+{
+	const int row = M_KarstRow (), count = karst_pages[m_karst_page].count;
+	switch (key)
+	{
+	case K_ESCAPE:
+	case K_BBUTTON:
+	case K_MOUSE2:
+		M_KarstBack ();
+		return;
+	case K_UPARROW:
+	case K_DOWNARROW:
+		m_karst_seed_digits = 0;
+		m_karst_cursor = (m_karst_cursor + (key == K_DOWNARROW ? 1 : count - 1)) % count;
+		S_LocalSound ("misc/menu1.wav");
+		return;
+	case K_LEFTARROW:
+	case K_RIGHTARROW:
+		M_KarstAdjust (row, key == K_LEFTARROW ? -1 : 1);
+		return;
+	case K_BACKSPACE:
+		if (row == KM_SEED)
+			m_karst_values[KM_SEED] = 1;
+		m_karst_seed_digits = 0;
+		return;
+	case K_MOUSE1:
+	case K_ENTER:
+	case K_KP_ENTER:
+	case K_ABUTTON:
+		break;
+	default:
+		return;
+	}
+
+	m_entersound = true;
+	switch (row)
+	{
+	case KM_START:
+		M_KarstLaunch ();
+		break;
+	case KM_RANDOM:
+		m_karst_values[KM_SEED] = 1 + COM_Rand () % 80;
+		break;
+	case KM_SHAPE:
+	case KM_ICE:
+		m_karst_page = row == KM_SHAPE ? 1 : 2;
+		m_karst_cursor = 0;
+		break;
+	case KM_RESET:
+		M_KarstSettings (true);
+		break;
+	case KM_BACK:
+		M_KarstBack ();
+		break;
+	default:
+		M_KarstAdjust (row, key == K_MOUSE1 && m_mouse_x >= 194 && m_mouse_x < 250 ? -1 : 1);
+		break;
+	}
+}
+
+static void M_KarstChar (int key)
+{
+	if (M_KarstRow () != KM_SEED || key < '0' || key > '9')
+		return;
+	const int digit = key - '0';
+	if (!m_karst_seed_digits || m_karst_seed_digits == 2)
+	{
+		m_karst_values[KM_SEED] = q_max (1, digit);
+		m_karst_seed_digits = digit ? 1 : 0;
+	}
+	else
+	{
+		const int combined = m_karst_values[KM_SEED] * 10 + digit;
+		if (combined <= 80)
+			m_karst_values[KM_SEED] = combined;
+		m_karst_seed_digits = 2;
+	}
+}
+
 
 //=============================================================================
 /* LOAD/SAVE MENU */
@@ -8822,6 +9104,8 @@ void M_Init (void)
 
 	Cmd_AddCommand ("menu_main", M_Menu_Main_f);
 	Cmd_AddCommand ("menu_singleplayer", M_Menu_SinglePlayer_f);
+	Cmd_AddCommand ("menu_karst", M_Menu_Karst_f);
+	Cvar_RegisterVariable (&karst_menu_demo);
 	Cmd_AddCommand ("menu_load", M_Menu_Load_f);
 	Cmd_AddCommand ("menu_save", M_Menu_Save_f);
 	Cmd_AddCommand ("menu_maps", M_Menu_Maps_Cmd_f);
@@ -9019,6 +9303,10 @@ void M_Draw (cb_context_t *cbx)
 		M_SinglePlayer_Draw (cbx);
 		break;
 
+	case m_karst:
+		M_KarstDraw (cbx);
+		break;
+
 	case m_load:
 		M_Load_Draw (cbx);
 		break;
@@ -9211,6 +9499,10 @@ void M_Keydown (int key, qboolean repeat)
 		M_SinglePlayer_Key (key);
 		return;
 
+	case m_karst:
+		M_KarstKey (key);
+		return;
+
 	case m_load:
 		M_Load_Key (key);
 		return;
@@ -9313,6 +9605,9 @@ void M_Charinput (int key)
 {
 	switch (m_state)
 	{
+	case m_karst:
+		M_KarstChar (key);
+		return;
 	case m_keys:
 		M_Keys_CommandChar (key);
 		return;
@@ -9340,6 +9635,8 @@ qboolean M_TextEntry (void)
 {
 	switch (m_state)
 	{
+	case m_karst:
+		return key_dest == key_menu && M_KarstRow () == KM_SEED;
 	case m_keys:
 		return key_dest == key_menu && keys_command_editor;
 	case m_setup:

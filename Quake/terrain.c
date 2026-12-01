@@ -1164,7 +1164,129 @@ static void KarstFullConnect (terrain_t *t, const terrain_karst_layout_t *layout
 	KarstFullLink (t, entry, exit, features, &rng, relief);
 }
 
-void Terrain_GenerateKarstFull (terrain_t *t, const int relief[RELIEF_PARAM_COUNT], unsigned features)
+const int terrain_vault_defaults[VAULT_PARAM_COUNT] = {100, 100, 100, 100};
+
+// Two joint families cross a staggered bedding pattern. Each bench has a
+// consistent offset across neighboring samples, so the edges come from planes
+// rather than the individual carving brushes.
+static int KarstJointPhase (int value, int spacing)
+{
+	return ((value % spacing) + spacing) % spacing;
+}
+
+static void KarstFractureWalls (terrain_t *t, const int c[3], int strength)
+{
+	enum { SIDE = 53, LEVELS = 39 };
+	int8_t *patch = (int8_t *)calloc (SIDE * SIDE * LEVELS, 1);
+	if (!patch)
+		return;
+	for (int z = 0; z < LEVELS; ++z)
+		for (int y = 0; y < SIDE; ++y)
+			for (int x = 0; x < SIDE; ++x)
+			{
+				const int dx = (x - SIDE / 2) * TERRAIN_CELL, dy = (y - SIDE / 2) * TERRAIN_CELL;
+				const int dz = z * TERRAIN_CELL + 64;
+				const int local[] = {c[0] + dx, c[1] + dy, c[2] + dz};
+				int p[3];
+				Terrain_KarstSlicesPoint (t, local, p);
+				for (int a = 0; a < 3; ++a)
+					p[a] /= TERRAIN_CELL;
+				const int field = Terrain_Sample (t, p[0], p[1], p[2], NULL);
+				if (abs (field) > 48)
+					continue;
+				const int vertical = Terrain_Sample (t, p[0], p[1], p[2] + 1, NULL) - Terrain_Sample (t, p[0], p[1], p[2] - 1, NULL);
+				if (vertical > 12)
+					continue; // preserve regular walking surfaces, including existing ledges
+				const int band = (dz + dx / 5 + dy / 11) / 52;
+				const int seed = (int)(t->seed % 97);
+				const int joint = KarstJointPhase (dx + dy / 3 + dz / 4 + band * 19 + seed, 108);
+				const int cross = KarstJointPhase (dy - dx / 4 + dz / 7 - band * 11 - seed, 144);
+				const int shelf = (band & 1) ? -9 : 13;
+				int offset = shelf + KarstMax (0, 23 - joint) - KarstMax (0, 26 - cross);
+				offset = offset * strength / 100;
+				patch[(z * SIDE + y) * SIDE + x] = (int8_t)offset;
+			}
+	for (int z = 0; z < LEVELS; ++z)
+		for (int y = 0; y < SIDE; ++y)
+			for (int x = 0; x < SIDE; ++x)
+			{
+				const int offset = patch[(z * SIDE + y) * SIDE + x];
+				if (!offset)
+					continue;
+				const int relative[] = {c[0] + (x - SIDE / 2) * TERRAIN_CELL, c[1] + (y - SIDE / 2) * TERRAIN_CELL,
+					c[2] + z * TERRAIN_CELL + 64};
+				int p[3];
+				Terrain_KarstSlicesPoint (t, relative, p);
+				for (int a = 0; a < 3; ++a)
+					p[a] /= TERRAIN_CELL;
+				const int field = Terrain_Sample (t, p[0], p[1], p[2], NULL);
+				Terrain_SetSample (t, p[0], p[1], p[2], Clamp (field + offset, -TERRAIN_SDF_MAX, TERRAIN_SDF_MAX),
+					abs (offset) >= 18 ? TERRAIN_MAT_GOLD : -1);
+			}
+	free (patch);
+}
+
+// An elevated crossing with integral ramps. Subtracting the curved underside
+// from the span leaves rock at both ends and air under the deck.
+static void KarstVaultCrossing (terrain_t *t, const int c[3], int turn, bool arch, int strength, uint32_t *rng,
+	const int relief[RELIEF_PARAM_COUNT])
+{
+	const int *axis = karst_full_axes[turn];
+	const int u = axis[0], v = axis[1];
+	const int span = arch ? 160 : 176;
+	const int rise = 104 + strength * 48 / 100;
+	const int run = 176, half_width = arch ? 53 : 38;
+	const int approach[][3] = {
+		{c[0] - u * (span + run), c[1] - v * (span + run), c[2]},
+		{c[0] - u * span, c[1] - v * span, c[2] + rise},
+		{c[0] + u * span, c[1] + v * span, c[2] + rise},
+		{c[0] + u * (span + run), c[1] + v * (span + run), c[2]},
+	};
+	KarstFullRun (t, approach, 4, 83, 157, rng, relief);
+	for (int along = -span - run - 16; along <= span + run + 16; along += TERRAIN_CELL)
+		for (int across = -80; across <= 80; across += TERRAIN_CELL)
+		{
+			const int distance = abs (along), edge = distance - span;
+			const int top = rise - rise * Clamp (edge, 0, run) / run;
+			const int taper = distance > span - 42 ? 12 : 0;
+			const int under = distance > span - 20 ? -24 : arch ?
+				top - 42 - distance * distance * 112 / (span * span) : top - 32;
+			for (int z = -32; z <= rise + 32; z += TERRAIN_CELL)
+			{
+				const int local[] = {c[0] + u * along - v * across, c[1] + v * along + u * across, c[2] + z};
+				int p[3];
+				Terrain_KarstSlicesPoint (t, local, p);
+				for (int a = 0; a < 3; ++a)
+					p[a] /= TERRAIN_CELL;
+				const int extent = KarstMax (abs (across) - half_width - taper, distance - span - run);
+				const int field = 2 * KarstMax (extent, KarstMax (z - top, under - z));
+				if (field < Terrain_Sample (t, p[0], p[1], p[2], NULL))
+					Terrain_SetSample (t, p[0], p[1], p[2], Clamp (field, -TERRAIN_SDF_MAX, TERRAIN_SDF_MAX), TERRAIN_MAT_GOLD);
+			}
+		}
+}
+
+static void KarstVaultGallery (terrain_t *t, const int c[3], int index, const int options[VAULT_PARAM_COUNT],
+	uint32_t rng, const int relief[RELIEF_PARAM_COUNT])
+{
+	const int turn = (int)(XorShift (&rng) % 4), *axis = karst_full_axes[turn];
+	if (options[VAULT_HEIGHT])
+	{
+		const int height = 285 + 2 * options[VAULT_HEIGHT];
+		const karst_lobe_t main = {c[0], c[1], c[2] + 104, 225 + index * 25, height};
+		const karst_lobe_t cleft = {c[0] + axis[0] * 152, c[1] + axis[1] * 152, c[2] + 144, 144, height + 68};
+		KarstCarveLobe (t, &main, relief);
+		KarstCarveLobe (t, &cleft, relief);
+	}
+	if (options[VAULT_FRACTURE])
+		KarstFractureWalls (t, c, options[VAULT_FRACTURE]);
+	const bool arch = index == 0 || (index == 2 && (t->seed & 1u));
+	const int strength = options[arch ? VAULT_ARCHES : VAULT_BRIDGES];
+	if (strength)
+		KarstVaultCrossing (t, c, turn, arch, strength, &rng, relief);
+}
+
+void Terrain_GenerateKarstVaults (terrain_t *t, const int relief[RELIEF_PARAM_COUNT], unsigned features, const int vault[VAULT_PARAM_COUNT])
 {
 	static const terrain_karst_anchor_t graphs[4][4][2] = {
 		{{KARST_APPROACH,KARST_LOWER},{KARST_APPROACH,KARST_UPPER},{KARST_LOWER,KARST_JUNCTION},{KARST_UPPER,KARST_JUNCTION}},
@@ -1194,6 +1316,8 @@ void Terrain_GenerateKarstFull (terrain_t *t, const int relief[RELIEF_PARAM_COUN
 	{
 		uint32_t rng = KarstFullGallerySeed (t, i);
 		KarstFullGallery (t, p[chambers[i]], i, features, &rng, relief);
+		if (vault)
+			KarstVaultGallery (t, p[chambers[i]], i, vault, KarstFullGallerySeed (t, i) ^ 0x891be7f1u, relief);
 	}
 	static const int posts[] = {KARST_START, KARST_APPROACH, KARST_SUPPLY, KARST_EXIT};
 	for (size_t i = 0; i < sizeof (posts) / sizeof (*posts); ++i)
@@ -1202,6 +1326,11 @@ void Terrain_GenerateKarstFull (terrain_t *t, const int relief[RELIEF_PARAM_COUN
 		const karst_lobe_t room = {q[0], q[1], q[2], i < 2 ? 169 : 133, i < 2 ? 175 : 198};
 		KarstCarveLobe (t, &room, relief);
 	}
+}
+
+void Terrain_GenerateKarstFull (terrain_t *t, const int relief[RELIEF_PARAM_COUNT], unsigned features)
+{
+	Terrain_GenerateKarstVaults (t, relief, features, NULL);
 }
 
 static uint32_t XorShift (uint32_t *s)

@@ -97,6 +97,7 @@ void	   Terrain_Free (terrain_t *t);
 #define TERRAIN_KARST_SLICES_VERSION 3
 #define TERRAIN_KARST_RELIEF_VERSION 4
 #define TERRAIN_KARST_FULL_VERSION 5
+#define TERRAIN_KARST_VAULT_VERSION 6
 typedef enum
 {
 	KARST_START,
@@ -146,6 +147,18 @@ typedef struct
 } terrain_karst_layout_t;
 void Terrain_KarstFullLayout (const terrain_t *t, unsigned features, terrain_karst_layout_t *layout);
 void Terrain_GenerateKarstFull (terrain_t *t, const int relief[RELIEF_PARAM_COUNT], unsigned features);
+enum
+{
+	VAULT_HEIGHT,
+	VAULT_ARCHES,
+	VAULT_BRIDGES,
+	VAULT_FRACTURE,
+	VAULT_PARAM_COUNT,
+	VAULT_PARAM_MAX = 150
+};
+extern const int terrain_vault_defaults[VAULT_PARAM_COUNT];
+void Terrain_GenerateKarstVaults (terrain_t *t, const int relief[RELIEF_PARAM_COUNT], unsigned features, const int vault[VAULT_PARAM_COUNT]);
+int SV_Terrain_KarstComplete (void);
 const char *SV_Terrain_MapEntities (const char *original);
 
 void	   Terrain_Generate (terrain_t *t); // carves the seed's cave with ordinary dig ops

@@ -32,6 +32,16 @@ static cvar_t karst_fiend_speed = {"terrain_karst_fiend_speed", "0.42", CVAR_NON
 static cvar_t karst_ground_normal = {"terrain_karst_ground_normal", "0.74", CVAR_NONE};
 static cvar_t karst_ground_climb = {"terrain_karst_ground_climb", "0", CVAR_NONE};
 static unsigned sv_karst_features;
+static cvar_t sv_vault_cvars[VAULT_PARAM_COUNT] = {
+	[VAULT_HEIGHT] = {"terrain_karst_vaults", "100", CVAR_NONE},
+	[VAULT_ARCHES] = {"terrain_karst_arches", "100", CVAR_NONE},
+	[VAULT_BRIDGES] = {"terrain_karst_bridges", "100", CVAR_NONE},
+	[VAULT_FRACTURE] = {"terrain_karst_ice_joints", "100", CVAR_NONE},
+};
+static int sv_vault[VAULT_PARAM_COUNT];
+static double karst_started;
+static int karst_result_seconds, karst_result_kills, karst_result_total;
+
 static int			 karst_targets[2], karst_beacon;
 static unsigned		 karst_finished, karst_dead;
 static int			 karst_reported[MAX_SCOREBOARD];
@@ -144,10 +154,22 @@ void SV_Terrain_SpawnAt (const float center[3], uint32_t seed, const int32_t siz
 		}
 		Con_Printf ("Karst relief: warp %d, roughness %d, fit %d, fractures %d, ice %d\n",
 			sv_relief[RELIEF_WARP], sv_relief[RELIEF_ROUGHNESS], sv_relief[RELIEF_FIT], sv_relief[RELIEF_FRACTURES], sv_relief[RELIEF_ICE]);
-		if (sv_karst_version == TERRAIN_KARST_FULL_VERSION)
+		if (sv_karst_version >= TERRAIN_KARST_FULL_VERSION)
 		{
 			sv_karst_features = KarstFeatureMask ();
-			Terrain_GenerateKarstFull (t, sv_relief, sv_karst_features);
+			if (sv_karst_version == TERRAIN_KARST_VAULT_VERSION)
+			{
+				for (int i = 0; i < VAULT_PARAM_COUNT; ++i)
+				{
+					const float value = sv_vault_cvars[i].value;
+					sv_vault[i] = isfinite (value) ? (int)CLAMP (0.0f, value, (float)VAULT_PARAM_MAX) : terrain_vault_defaults[i];
+				}
+				Con_Printf ("Karst vaults: height %d, arches %d, bridges %d, ice joints %d\n",
+					sv_vault[VAULT_HEIGHT], sv_vault[VAULT_ARCHES], sv_vault[VAULT_BRIDGES], sv_vault[VAULT_FRACTURE]);
+				Terrain_GenerateKarstVaults (t, sv_relief, sv_karst_features, sv_vault);
+			}
+			else
+				Terrain_GenerateKarstFull (t, sv_relief, sv_karst_features);
 		}
 		else
 			Terrain_GenerateKarstSlices (t, sv_relief);
@@ -185,12 +207,15 @@ void SV_Terrain_NewMap (void)
 	SV_Workshop_Clear ();
 	sv_karst_version = 0;
 	if (!strcmp (sv.name, "drgbox") && terrain_karst.value && !deathmatch.value)
-		sv_karst_version = terrain_karst.value >= 5 ? TERRAIN_KARST_FULL_VERSION :
+		sv_karst_version = terrain_karst.value >= 6 ? TERRAIN_KARST_VAULT_VERSION :
+			terrain_karst.value >= 5 ? TERRAIN_KARST_FULL_VERSION :
 			terrain_karst.value >= 4 ? TERRAIN_KARST_RELIEF_VERSION :
 			terrain_karst.value >= 3 ? TERRAIN_KARST_SLICES_VERSION :
 			terrain_karst.value >= 2 ? TERRAIN_KARST_CAMPAIGN_VERSION : TERRAIN_KARST_VERSION;
 	karst_targets[0] = karst_targets[1] = karst_beacon = 0;
 	karst_finished = karst_dead = 0;
+	karst_started = 0;
+	karst_result_seconds = karst_result_kills = karst_result_total = 0;
 	memset (karst_reported, 0, sizeof (karst_reported));
 	if (strncmp (sv.name, "drg", 3))
 		return;
@@ -528,7 +553,7 @@ static qboolean WalkNavUpdate (void)
 		++walk_nav_version;
 		Con_DPrintf ("terrain: walking grid %dx%dx%d, %d cells inside brushes\n", walk_nav.dim[0], walk_nav.dim[1], walk_nav.dim[2], blocked);
 	}
-	const float climb_setting = sv_karst_version == TERRAIN_KARST_FULL_VERSION ? karst_ground_climb.value : terrain_monsterclimb.value;
+	const float climb_setting = sv_karst_version >= TERRAIN_KARST_FULL_VERSION ? karst_ground_climb.value : terrain_monsterclimb.value;
 	const int climb = CLAMP (0, (int)climb_setting, TERRAIN_NAV_MAX_CLIMB);
 	if (walk_nav.max_climb != climb)
 	{
@@ -759,7 +784,7 @@ static qboolean WalkFace (edict_t *ent, float yaw)
 
 float SV_Terrain_MonsterFloorNormal (void)
 {
-	return sv_karst_version == TERRAIN_KARST_FULL_VERSION ? CLAMP (0.0f, karst_ground_normal.value, 1.0f) : 0.0f;
+	return sv_karst_version >= TERRAIN_KARST_FULL_VERSION ? CLAMP (0.0f, karst_ground_normal.value, 1.0f) : 0.0f;
 }
 
 static qboolean WalkBackOut (edict_t *ent, float distance)
@@ -819,7 +844,7 @@ int SV_Terrain_MoveToGoal (edict_t *ent, edict_t *goal, float dist)
 	{
 		wp->stock_until = qcvm->time + 1.0;
 		wp->since = qcvm->time + 1.0;
-		wp->retreat = sv_karst_version == TERRAIN_KARST_FULL_VERSION && WalkBackOut (ent, dist);
+		wp->retreat = sv_karst_version >= TERRAIN_KARST_FULL_VERSION && WalkBackOut (ent, dist);
 		wp->retreat_yaw = ent->v.ideal_yaw;
 		return wp->retreat;
 	}
@@ -1710,7 +1735,7 @@ static void KarstReliefSpawnOffset (int x, int y, int offset[3])
 
 static void KarstSpawnPoint (terrain_karst_anchor_t anchor, int x, int y, const int anchors[KARST_CAMPAIGN_ANCHORS][3], int point[3])
 {
-	if (sv_karst_version == TERRAIN_KARST_FULL_VERSION)
+	if (sv_karst_version >= TERRAIN_KARST_FULL_VERSION)
 	{
 		terrain_karst_layout_t layout;
 		Terrain_KarstFullLayout (terrain_active, sv_karst_features, &layout);
@@ -1827,6 +1852,90 @@ static qboolean KarstFullEncounterSpot (const int center[3], vec3_t occupied[], 
 	return best >= 0;
 }
 
+typedef struct
+{
+	vec3_t origin;
+	qboolean ground_route;
+	unsigned tie;
+} karst_vault_spot_t;
+
+#define KARST_VAULT_SPOTS 1024
+
+static int KarstVaultSpawnSites (const int center[3], const vec3_t start, const terrain_nav_t *nav, const uint16_t *dist,
+	karst_vault_spot_t sites[KARST_VAULT_SPOTS])
+{
+	static const int heights[] = {-20, 0, 72, 128, 176, 216};
+	int count = 0;
+	for (int y = -384; y <= 384; y += 48)
+		for (int x = -384; x <= 384; x += 48)
+		{
+			if (x * x + y * y > 384 * 384)
+				continue;
+			float last_z = -65536.0f;
+			for (size_t k = 0; k < sizeof (heights) / sizeof (*heights); ++k)
+			{
+				const int local[] = {center[0], center[1], center[2] + heights[k]};
+				vec3_t spot;
+				if (!KarstFullGround (local, x, y, true, spot) || fabsf (spot[2] - last_z) < 32.0f)
+					continue;
+				last_z = spot[2];
+				const float dx = spot[0] - start[0], dy = spot[1] - start[1];
+				if (dx * dx + dy * dy < 640.0f * 640.0f)
+					continue;
+				const vec3_t feet = {spot[0], spot[1], spot[2] - 16.0f};
+				const int cell = Terrain_NavFindStand (nav, 1, feet, 1, 2);
+				karst_vault_spot_t *site = &sites[count++];
+				VectorCopy (spot, site->origin);
+				site->ground_route = cell >= 0 && dist[cell] != TERRAIN_NAV_FAR;
+				site->tie = (unsigned)(x + 400) * 2654435761u ^ (unsigned)(y + 400) * 40503u ^ (unsigned)k * 65599u;
+				if (count == KARST_VAULT_SPOTS)
+					return count;
+			}
+		}
+	return count;
+}
+
+static qboolean KarstVaultEncounterSpot (const karst_vault_spot_t *sites, int site_count, vec3_t occupied[], int occupied_count,
+	unsigned salt, qboolean crawler, vec3_t out)
+{
+	int best = -1;
+	for (int i = 0; i < site_count; ++i)
+	{
+		const karst_vault_spot_t *site = &sites[i];
+		if (!crawler && !site->ground_route)
+			continue;
+		int spacing = 320 * 320;
+		for (int j = 0; j < occupied_count; ++j)
+		{
+			vec3_t d;
+			VectorSubtract (site->origin, occupied[j], d);
+			spacing = q_min (spacing, (int)DotProduct (d, d));
+		}
+		if (spacing < 72 * 72)
+			continue;
+		const unsigned tie = site->tie ^ salt;
+		const int score = spacing + (int)((tie ^ (tie >> 13)) & 2047);
+		if (score > best)
+		{
+			VectorCopy (site->origin, out);
+			best = score;
+		}
+	}
+	return best >= 0;
+}
+
+static qboolean KarstVaultPickups (const int center[3], int dx, int dy, vec3_t out)
+{
+	static const int heights[] = {-20, 0, 72, 128, 176};
+	for (size_t i = 0; i < sizeof (heights) / sizeof (*heights); ++i)
+	{
+		const int local[] = {center[0], center[1], center[2] + heights[i]};
+		if (KarstFullGround (local, dx, dy, false, out))
+			return true;
+	}
+	return false;
+}
+
 static qboolean KarstFullEntities (char *lump, size_t size)
 {
 	terrain_karst_layout_t layout;
@@ -1850,7 +1959,10 @@ static qboolean KarstFullEntities (char *lump, size_t size)
 	{
 		const int *center = layout.point[supplies[i].where];
 		vec3_t spot = {0};
-		if (!KarstFullGround (center, supplies[i].x, supplies[i].y, false, spot))
+		const qboolean found = sv_karst_version == TERRAIN_KARST_VAULT_VERSION ?
+			KarstVaultPickups (center, supplies[i].x, supplies[i].y, spot) :
+			KarstFullGround (center, supplies[i].x, supplies[i].y, false, spot);
+		if (!found)
 		{
 			int point[3], local[] = {center[0] + supplies[i].x, center[1] + supplies[i].y, center[2]};
 			Terrain_KarstSlicesPoint (terrain_active, local, point);
@@ -1862,6 +1974,32 @@ static qboolean KarstFullEntities (char *lump, size_t size)
 	}
 	static const char *regular[] = {"monster_knight", "monster_army", "monster_dog", "monster_ogre", "monster_army", "monster_knight"};
 	static const int galleries[] = {KARST_LOWER, KARST_UPPER, KARST_JUNCTION};
+	karst_vault_spot_t sites[3][KARST_VAULT_SPOTS];
+	int site_counts[3] = {0};
+	if (sv_karst_version == TERRAIN_KARST_VAULT_VERSION)
+	{
+		terrain_nav_t nav;
+		Terrain_NavInit (&nav, terrain_active);
+		Terrain_NavRefreshAll (&nav, terrain_active);
+		uint16_t *dist = (uint16_t *)malloc ((size_t)nav.count * sizeof (*dist));
+		int p[3], entry[3];
+		Terrain_KarstSlicesPoint (terrain_active, layout.point[KARST_APPROACH], p);
+		Terrain_KarstSlicesPoint (terrain_active, layout.point[KARST_START], entry);
+		const vec3_t hub = {terrain_active->origin[0] + p[0], terrain_active->origin[1] + p[1], terrain_active->origin[2] + p[2] + 8};
+		const vec3_t start = {terrain_active->origin[0] + entry[0], terrain_active->origin[1] + entry[1], terrain_active->origin[2] + entry[2]};
+		const int hub_cell = Terrain_NavFindStand (&nav, 1, hub, 1, 1);
+		if (!dist || hub_cell < 0)
+		{
+			free (dist);
+			Terrain_NavFree (&nav);
+			return false;
+		}
+		Terrain_NavFlood (&nav, 1, &hub_cell, 1, dist);
+		for (int room = 0; room < 3; ++room)
+			site_counts[room] = KarstVaultSpawnSites (layout.point[galleries[room]], start, &nav, dist, sites[room]);
+		free (dist);
+		Terrain_NavFree (&nav);
+	}
 	vec3_t occupied[41];
 	int ordinary = 0, emitted = 0;
 	const int fiends = isfinite (karst_fiends.value) ? (int)CLAMP (0.0f, karst_fiends.value, 24.0f) : 12;
@@ -1872,14 +2010,26 @@ static qboolean KarstFullEntities (char *lump, size_t size)
 		const unsigned salt = terrain_active->seed * 1812433253u + (unsigned)i * 2246822519u;
 		const char *target = i == 0 ? "karst_lower_target" : i == 1 ? "karst_upper_target" : NULL;
 		const char *kind = i == 0 ? "monster_ogre" : i == 1 ? "monster_hell_knight" : regular[(salt >> 16) % (sizeof (regular) / sizeof (*regular))];
+		const qboolean crawler = !target && (ordinary + 1) * fiends / 39 != ordinary * fiends / 39;
+		if (crawler)
+			kind = "monster_demon1";
 		if (!target)
-		{
-			if ((ordinary + 1) * fiends / 39 != ordinary * fiends / 39)
-				kind = "monster_demon1";
 			++ordinary;
-		}
 		vec3_t spot = {0};
-		if (!KarstFullEncounterSpot (center, occupied, emitted, salt, spot))
+		qboolean found = false;
+		if (sv_karst_version == TERRAIN_KARST_VAULT_VERSION)
+		{
+			// Keep the marked targets in their own galleries. An ordinary
+			// enemy can join another encounter if its gallery has no room.
+			for (int attempt = 0; attempt < (target ? 1 : 3) && !found; ++attempt)
+			{
+				const int gallery = (room + attempt) % 3;
+				found = KarstVaultEncounterSpot (sites[gallery], site_counts[gallery], occupied, emitted, salt, crawler, spot);
+			}
+		}
+		else
+			found = KarstFullEncounterSpot (center, occupied, emitted, salt, spot);
+		if (!found)
 			return false;
 		if (!KarstAppendEntity (lump, size, kind, spot, ((int)(salt % 4) * 90 + turn) % 360, 1, target))
 			return false;
@@ -1897,7 +2047,7 @@ const char *SV_Terrain_MapEntities (const char *original)
 
 	static char lump[16384];
 	q_strlcpy (lump, "{\"classname\" \"worldspawn\" \"message\" \"Under the Workshop: Karst Survey\"}\n", sizeof (lump));
-	if (sv_karst_version == TERRAIN_KARST_FULL_VERSION)
+	if (sv_karst_version >= TERRAIN_KARST_FULL_VERSION)
 	{
 		if (!KarstFullEntities (lump, sizeof (lump)))
 			Host_Error ("Karst galleries: failed to fit the encounter roster");
@@ -1961,7 +2111,7 @@ static void KarstActivate (void)
 	for (int i = svs.maxclients + 1; i < qcvm->num_edicts; ++i)
 	{
 		edict_t *ed = EDICT_NUM (i);
-		if (!ed->free && sv_karst_version == TERRAIN_KARST_FULL_VERSION &&
+		if (!ed->free && sv_karst_version >= TERRAIN_KARST_FULL_VERSION &&
 			!strcmp (PR_GetString (ed->v.classname), "monster_demon1"))
 			CrawlerRegister (ed, 1.0f, CLAMP (1.0f, karst_fiend_health.value, 300.0f), CLAMP (0.1f, karst_fiend_speed.value, 2.0f));
 		if (ed->free || !ed->v.targetname)
@@ -2002,10 +2152,17 @@ static void KarstActivate (void)
 		"Karst Survey: targets %d and %d, extraction %d at %.0f %.0f %.0f\n", karst_targets[0], karst_targets[1], karst_beacon, spot[0], spot[1], spot[2]);
 }
 
+int SV_Terrain_KarstComplete (void)
+{
+	return sv_karst_version && karst_finished;
+}
+
 static void KarstPlayerFrame (edict_t *player, int clientNumber)
 {
-	if (!karst_beacon || !svs.clients[clientNumber - 1].spawned)
+	if (!karst_beacon || karst_finished || !svs.clients[clientNumber - 1].spawned)
 		return;
+	if (!karst_started)
+		karst_started = qcvm->time;
 	for (int i = 0; i < 2; ++i)
 	{
 		edict_t *target = EDICT_NUM (karst_targets[i]);
@@ -2027,19 +2184,22 @@ static void KarstPlayerFrame (edict_t *player, int clientNumber)
 		beacon->v.effects = EF_BRIGHTFIELD;
 		if (near && !karst_finished)
 		{
+			karst_result_seconds = (int)CLAMP (0.0, qcvm->time - karst_started, 86400.0);
+			karst_result_total = (int)pr_global_struct->total_monsters;
+			karst_result_kills = (int)pr_global_struct->killed_monsters;
 			karst_finished = 1;
-			Con_Printf ("Karst Survey complete\n");
+			Con_Printf ("Karst Survey complete in %d:%02d, %d/%d enemies defeated\n",
+				karst_result_seconds / 60, karst_result_seconds % 60, karst_result_kills, karst_result_total);
+			return;
 		}
 	}
-	const int state = 1 + (int)karst_dead + 4 * !!near + 8 * !!karst_finished;
+	const int state = 1 + (int)karst_dead + 4 * !!near;
 	int		 *reported = &karst_reported[clientNumber - 1];
 	if (*reported == state)
 		return;
 	client_t   *client = &svs.clients[clientNumber - 1];
 	const char *message;
-	if (karst_finished)
-		message = "Karst Survey complete\nBoth targets defeated. Extraction reached.";
-	else if (karst_dead == 3 && sv_karst_version == TERRAIN_KARST_FULL_VERSION)
+	if (karst_dead == 3 && sv_karst_version >= TERRAIN_KARST_FULL_VERSION)
 		message = "Both targets defeated\nFind the beacon beyond the third gallery.";
 	else if (karst_dead == 3)
 		message = sv_karst_version >= TERRAIN_KARST_SLICES_VERSION ?
@@ -2052,7 +2212,7 @@ static void KarstPlayerFrame (edict_t *player, int clientNumber)
 	else if (karst_dead)
 		message = karst_dead == 1 ? "Lower target defeated\nFind the glowing death knight in the upper gallery."
 								  : "Upper target defeated\nFind the glowing ogre in the lower gallery.";
-	else if (sv_karst_version == TERRAIN_KARST_FULL_VERSION)
+	else if (sv_karst_version >= TERRAIN_KARST_FULL_VERSION)
 		message = "Karst Survey\nTake the shotgun and follow the tunnel.\nDefeat both glowing targets, then reach extraction.";
 	else
 		message = sv_karst_version >= TERRAIN_KARST_CAMPAIGN_VERSION ?
@@ -2487,7 +2647,7 @@ so a client can tell when it has missed or repeated one.
 #define TERRAIN_OPS_PER_COMMAND ((2047 - 64) / (2 * TERRAIN_OP_BYTES))
 static struct
 {
-	qboolean live, need_init;
+	qboolean live, need_init, result_sent;
 	unsigned epoch;
 	int		 ops;
 } sv_terrain_sent[MAX_SCOREBOARD];
@@ -2526,8 +2686,12 @@ void SV_Terrain_SendToClient (client_t *client)
 		const terrain_t *t = terrain_active;
 		if (t)
 		{
-			char recipe[80] = "";
-			if (sv_karst_version == TERRAIN_KARST_FULL_VERSION)
+			char recipe[104] = "";
+			if (sv_karst_version == TERRAIN_KARST_VAULT_VERSION)
+				q_snprintf (recipe, sizeof (recipe), " %d %016llx %d %d %d %d %d %u %d %d %d %d", sv_karst_version, (unsigned long long)sv_terrain_base_hash,
+					sv_relief[RELIEF_WARP], sv_relief[RELIEF_ROUGHNESS], sv_relief[RELIEF_FIT], sv_relief[RELIEF_FRACTURES], sv_relief[RELIEF_ICE], sv_karst_features,
+					sv_vault[VAULT_HEIGHT], sv_vault[VAULT_ARCHES], sv_vault[VAULT_BRIDGES], sv_vault[VAULT_FRACTURE]);
+			else if (sv_karst_version >= TERRAIN_KARST_FULL_VERSION)
 				q_snprintf (recipe, sizeof (recipe), " %d %016llx %d %d %d %d %d %u", sv_karst_version, (unsigned long long)sv_terrain_base_hash,
 					sv_relief[RELIEF_WARP], sv_relief[RELIEF_ROUGHNESS], sv_relief[RELIEF_FIT], sv_relief[RELIEF_FRACTURES], sv_relief[RELIEF_ICE], sv_karst_features);
 			else if (sv_karst_version == TERRAIN_KARST_RELIEF_VERSION)
@@ -2546,6 +2710,7 @@ void SV_Terrain_SendToClient (client_t *client)
 		sent->need_init = false;
 		sent->epoch = terrain_epoch;
 		sent->ops = 0;
+		sent->result_sent = false;
 	}
 	while (terrain_active && sent->ops < sv_terrain_num_ops)
 	{
@@ -2562,6 +2727,15 @@ void SV_Terrain_SendToClient (client_t *client)
 		if (!SV_Terrain_Stuff (client, command))
 			return; // the rest goes in a later frame
 		sent->ops += count;
+	}
+	if (SV_Terrain_KarstComplete () && !sent->result_sent)
+	{
+		q_snprintf (command, sizeof (command), "//karst_result %d %d %d\n", karst_result_seconds, karst_result_kills, karst_result_total);
+		if (client->message.cursize + strlen (command) + 3 > client->message.maxsize / 2)
+			return;
+		MSG_WriteByte (&client->message, svc_intermission);
+		if (SV_Terrain_Stuff (client, command))
+			sent->result_sent = true;
 	}
 }
 
@@ -2605,13 +2779,13 @@ static void SV_Karst_Features_f (void)
 
 static void SV_Karst_Rebuild_f (void)
 {
-	if (sv.active && terrain_active && sv_karst_version == TERRAIN_KARST_FULL_VERSION)
+	if (sv.active && terrain_active && sv_karst_version >= TERRAIN_KARST_FULL_VERSION)
 		Cbuf_AddText ("restart noload\n");
 }
 
 static void SV_Karst_Next_f (void)
 {
-	if (!sv.active || !terrain_active || sv_karst_version != TERRAIN_KARST_FULL_VERSION)
+	if (!sv.active || !terrain_active || sv_karst_version < TERRAIN_KARST_FULL_VERSION)
 		return;
 	const unsigned seed = terrain_active->seed;
 	Cvar_SetValueQuick (&terrain_seed, seed >= 80 ? 1 : seed + 1);
@@ -2630,6 +2804,8 @@ void SV_Terrain_Init (void)
 	Cvar_RegisterVariable (&karst_ground_normal);
 	for (int i = 0; i < RELIEF_PARAM_COUNT; ++i)
 		Cvar_RegisterVariable (&sv_relief_cvars[i]);
+	for (int i = 0; i < VAULT_PARAM_COUNT; ++i)
+		Cvar_RegisterVariable (&sv_vault_cvars[i]);
 	Cvar_RegisterVariable (&terrain_axedig);
 	Cvar_RegisterVariable (&terrain_axefx);
 	Cvar_RegisterVariable (&terrain_jetpack);

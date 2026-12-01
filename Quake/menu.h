@@ -52,6 +52,7 @@ enum m_state_e
 	m_maps,
 	m_skill,
 	m_servermod,
+	m_karst,
 };
 
 extern enum m_state_e m_state;

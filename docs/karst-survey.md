@@ -19,15 +19,25 @@ To watch a run, start the same engine with the playtest game directory as
 its base and user directory, then use
 `playdemo karst-runs/<run-directory>/playthrough` at the console.
 
-Recipe 5 is the default. It builds all three combat galleries from cave
-brushes. Seeds select the gallery connections, shift the tunnel mouths, and
+The launcher opens **Single Player → New Karst Cave**. Choose a seed, difficulty,
+and 1–4 players, then select **Start expedition**. A host choosing more than one
+player starts a listen co-op game. Peers join that host with the same build and
+local Workshop assets. The menu has separate pages for cave shape and ice and
+floors. It keeps edits local until Start.
+
+Recipe 6 is the default. It adds **Vault height**, **Rock arches**,
+**High bridges**, and **Ice joint strength** controls, each from 0–150%.
+Zero disables that addition. Recipes 5 and 6 build all three combat galleries
+from cave brushes. Seeds select the gallery connections, shift the tunnel mouths, and
 vary the gallery shapes, bends, and side routes. The two marked targets still
-gate extraction. The entry and supply hub have no enemies. At normal skill
+gate extraction. Reaching it ends the run and opens the intermission with
+elapsed time and monsters defeated. The entry and supply hub have no enemies. At normal skill
 there are 41 monsters, including 12 lighter crawling fiends by default.
 
 Press **F** for a flare, **F8** to rebuild the current seed with the current
 console settings, and **F9** to go to the next seed. The axe digs. On default
-desktop binds, **9** equips the Workshop grapple. Use `KARST_RECIPE=4` for the
+desktop binds, **9** equips the Workshop grapple. Use `KARST_RECIPE=5` for the
+fully generated baseline or 4 for the
 single generated gallery, 3 for the all-slice comparison, 2 for the swept
 campaign, or 1 for the original survey.
 
@@ -82,6 +92,10 @@ KARST_SEED=20 KARST_FIT=0 KARST_FRACTURES=0 KARST_ICE=0 ./tests/play-karst.sh
 | `KARST_FIT` | 6 | 0–12 | Local fitting passes on the primary walking runs |
 | `KARST_FRACTURES` | 1 | 0–1 | Upper-wall joint cuts |
 | `KARST_ICE` | 1 | 0–1 | Stalactites and stalagmites |
+
+Use `KARST_MENU=0` to launch scripted runs directly. Launcher settings prefill
+the menu when it is open. The console log records the settings actually
+used at each start or rebuild.
 
 The server reads the matching `terrain_relief_*` cvars at map load and sends
 the effective values with the seed and checksum. Changes at the console take
@@ -148,3 +162,5 @@ DRG_ARGS='+terrain_karst 1 +terrain_seed 1 +terrain_jetpack 0 +terrain_vault 0' 
 ```
 
 The geometry fixture checks the walking grid in both directions between staging, galleries, supplies and extraction. The debugger script moves the player to the extraction point and uses normal QuakeC damage for target deaths. It checks the early visit and both kill orders, and compares the listen client's field with the server's before and after an edit.
+
+For generator history, code pointers, and the bibliography, see the [engineering report](karst-engineering.md).

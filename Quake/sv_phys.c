@@ -12374,6 +12374,8 @@ static void SV_Physics_Client (edict_t *ent, int num)
 	if (!client->active)
 		return; // unconnected slot
 	SV_Terrain_PlayerFrame (ent, num);
+	if (SV_Terrain_KarstComplete ())
+		return;
 	client->private_pmove_pusher_interaction = false;
 	if (ent->free || ent->v.health <= 0 || ent->v.deadflag != DEAD_NO)
 		SV_ClearRecentInstantTeleportTriggerForClientSlot (num - 1);
@@ -12762,6 +12764,9 @@ SV_Physics
 */
 void SV_Physics (void)
 {
+	if (qcvm == &sv.qcvm && SV_Terrain_KarstComplete ())
+		return;
+
 	int		 i;
 	int		 entity_cap; // For sv_freezenonclients
 	edict_t *ent;

@@ -40,3 +40,9 @@ The monster must settle below the removed floor without needing to chase.
 For recipe 5, use `--full` and set `KARST_TEST_FEATURES` to compare the default
 mask with optional features removed. Check the 41-actor roster, player spawn
 clearance, and crawler replacement count on the native server.
+
+For recipe 6, use `--vaults 1 2 3 4 20 42 80`. For the graphical smoke,
+launch through Single Player → New Karst Cave and exercise both options pages.
+Check that map completion opens the intermission with the server's time and
+kill count and freezes the mission until a rebuild or new map. Use
+`KARST_MENU=0` for scripted launches.
