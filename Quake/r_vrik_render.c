@@ -702,32 +702,52 @@ static qboolean R_VRIKRenderRigUntracked (void)
 }
 
 /* Builds (once) and returns the code-defined rig for a live player's model. */
+/* Why R_VRIKRenderGeneratedAvatar declined, for vrik_status. */
+static const char *vrik_generated_failure = "";
+
 static int R_VRIKRenderGeneratedAvatar (const entity_t *entity)
 {
 	md5_skeleton_view_t ranger;
 	qmodel_t *source;
 	int id;
+	vrik_generated_failure = "";
 	if (!entity || !entity->model || entity->model->needload || entity->model->type != mod_alias)
+	{
+		vrik_generated_failure = "not a loaded alias model";
 		return -1;
+	}
 	/* A model with an MD5 companion (the rerelease Ranger) already animates. */
 	if (entity->model->extradata[PV_MD5])
+	{
+		vrik_generated_failure = "model has its own skeleton";
 		return -1;
+	}
 	id = R_PlayerRigLookup (entity->model);
 	if (id < 0 && !R_PlayerRigSeen (entity->model))
 	{
 		source = R_VRIKRenderBuiltinModel (PLAYER_AVATAR_RANGER);
 		if (!source || !Mod_GetMD5Skeleton (source, &ranger) || !ranger.from_rerelease)
+		{
+			vrik_generated_failure = !source ? "Ranger body not loaded" : "Ranger skeleton not from the rerelease";
 			return -1;
+		}
 		/* Building reads the model file and publishes state that the raster
 		 * and BLAS eligibility checks read; join the render task first. It
 		 * runs once per model: the result, built or not, is remembered. */
 		GL_SynchronizeEndRenderingTask ();
 		id = R_PlayerRigEnsure (entity->model, &ranger);
 	}
-	if (id < PLAYER_AVATAR_COUNT || id >= R_VRIK_RENDER_MAX_AVATARS ||
-		!CustomAvatar_Get (id) || CustomAvatar_HasFailed (id) || !R_VRIKRenderGeneratedLive (entity))
-		return -1;
-	return id;
+	if (id < 0)
+		vrik_generated_failure = R_PlayerRigSeen (entity->model) ? "rig build failed or no rig for this mesh" : "no rig";
+	else if (id < PLAYER_AVATAR_COUNT || id >= R_VRIK_RENDER_MAX_AVATARS)
+		vrik_generated_failure = "rig id out of range";
+	else if (!CustomAvatar_Get (id) || CustomAvatar_HasFailed (id))
+		vrik_generated_failure = "rig avatar missing or failed";
+	else if (!R_VRIKRenderGeneratedLive (entity))
+		vrik_generated_failure = "death or pain frame";
+	else
+		return id;
+	return -1;
 }
 
 static qboolean R_VRIKRenderStageSelection (r_vrik_frame_entry_t *entry, int id)
@@ -771,7 +791,7 @@ static qboolean R_VRIKRenderStageSelection (r_vrik_frame_entry_t *entry, int id)
 			implicit_generated = true;
 		}
 		else
-			{ if (entry) entry->selection_failure = "no generated rig for this model"; return false; }
+			{ if (entry) entry->selection_failure = vrik_generated_failure[0] ? vrik_generated_failure : "no generated rig for this model"; return false; }
 		if (!R_VRIKRenderOriginalModelEligible (entity))
 			{ if (entry) entry->selection_failure = "model not eligible (after rig)"; return false; }
 	}

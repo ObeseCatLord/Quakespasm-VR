@@ -86,7 +86,7 @@ start_client() {
 	mkfifo "$work/$name.fifo"
 	XDG_RUNTIME_DIR=$run XR_RUNTIME_JSON=$json HOME=$work/home-$name "$engine" -vr -consoleinput -condebug \
 		-basedir "$work/base" -game "$game" -window -width 320 -height 240 \
-		+name "$name" ${SMOKE_DEVELOPER:+ +developer 1} +connect 127.0.0.1:26110 <"$work/$name.fifo" >"$logs/client-$name.out" 2>&1 &
+		+name "$name" ${SMOKE_DEVELOPER:+ +developer 1} ${SMOKE_CLIENT_ARGS:-} +connect 127.0.0.1:26110 <"$work/$name.fifo" >"$logs/client-$name.out" 2>&1 &
 	pids+=($!)
 }
 start_client alpha
