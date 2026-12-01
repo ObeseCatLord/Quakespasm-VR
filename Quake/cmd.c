@@ -261,6 +261,11 @@ void Cmd_StuffCmds_f (void)
 
 	plus = false; // On Unix, argv[0] is command name
 
+	/* A game switch re-runs quake.rc. While the client is waiting to rejoin a
+	 * server, replaying a command-line +connect would join too early. */
+	if (cls.state != ca_dedicated && CL_AutoReconnectPending ())
+		return;
+
 	for (i = 0, j = 0; cmdline.string[i]; i++)
 	{
 		if (cmdline.string[i] == '+')

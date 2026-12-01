@@ -500,6 +500,7 @@ void CL_AutoReconnectFrame (void);
 qboolean CL_ConnectionPending (void);
 qboolean CL_GetCSQCInputState (unsigned int sequence, usercmd_t *out);
 void CL_CancelAutoReconnect (void);
+qboolean CL_AutoReconnectPending (void);
 
 typedef enum cl_servermod_phase_e
 {

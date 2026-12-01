@@ -6,7 +6,8 @@
 # RUNTIME_DIR holds bin/vkquake (a staged package or an install tree). Tests:
 #   dedicated  dedicated server loads e1m1, changes to e1m2 and e1m3, quits cleanly
 #   render     desktop client (-novr) loads e1m1 and keeps rendering for 30 seconds
-#   loopback   desktop client joins a co-op dedicated server over UDP and is listed
+#   loopback   desktop client joins a co-op dedicated server over UDP and is listed;
+#              the server saves and reloads, and the client must rejoin by itself
 #   vr         client attaches an OpenXR stereo session to a simulated Monado
 #              headset (null compositor) and loads e1m1; needs MONADO_PREFIX
 # Graphics use whatever Vulkan driver is present; CI uses Mesa lavapipe on Xvfb.
@@ -132,7 +133,7 @@ run_render() {
 
 run_loopback() {
 	local home log out pid joined=0
-	startup "coop 1" "map e1m1"
+	startup "coop 1" "sv_save_multiplayer 1" "map e1m1"
 	start_server lb-server 26102
 	sleep 2; say_server mapname
 	if ! server_has '"mapname" is "e1m1"' 120; then stop_server; fail loopback "server did not start"; return; fi
@@ -145,11 +146,28 @@ run_loopback() {
 		say_server status
 		server_has "players: 1 active" 30 && joined=1
 	fi
+	local rejoined=0
+	if [ "$joined" = 1 ]; then
+		# Loading a save restarts the server; the client must come back to it.
+		say_server "save smoke_reload"
+		sleep 3
+		say_server "load smoke_reload"
+		local end=$((SECONDS + 240))
+		while ((SECONDS < end)); do
+			sleep 10
+			say_server status
+			if [ "$(grep -c "players: 1 active" "$server_log")" -ge 2 ] &&
+				grep -q "Loading game from" "$server_log"; then
+				rejoined=1; break
+			fi
+		done
+	fi
 	kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
 	cp "$log" "$logs/lb-client.log" 2>/dev/null
 	stop_server
 	check_fatal loopback "$server_out" "$server_log" && check_fatal loopback "$out" "$log" || return
 	[ "$joined" = 1 ] || { fail loopback "client never joined the server"; return; }
+	[ "$rejoined" = 1 ] || { fail loopback "client did not rejoin after the server loaded a save"; return; }
 	pass loopback
 }
 

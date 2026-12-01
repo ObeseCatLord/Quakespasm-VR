@@ -611,6 +611,12 @@ void CL_Disconnect_f (void)
 		Host_ShutdownServer (false);
 }
 
+/* A server-requested reconnect (game switch or save load) is scheduled. */
+qboolean CL_AutoReconnectPending (void)
+{
+	return cl_autoreconnect.state != cl_autoreconnect_idle;
+}
+
 void CL_CancelAutoReconnect (void)
 {
 	NET_DatagramConnectCancel ();
@@ -979,6 +985,17 @@ static void CL_AutoReconnectGame_f (void)
 
 	game = Cmd_Argv (1);
 	server = Cmd_Argv (2);
+	/* "-" is the server this client last connected to: a dedicated server that
+	 * reloads a save does not know its own public address. */
+	if (!strcmp (server, "-"))
+	{
+		if (!cl_last_connect_valid || !cl_last_connect_endpoint[0])
+		{
+			Con_Printf ("Auto reconnect: no previous server to return to\n");
+			return;
+		}
+		server = cl_last_connect_endpoint;
+	}
 	if (!COM_IsSafeGameDirName (game))
 	{
 		Con_Printf ("Auto reconnect: invalid game directory \"%s\"\n", game);

@@ -3633,6 +3633,28 @@ static void Host_Loadgame_f (void)
 
 	if (!fastload)
 	{
+		/* Loading restarts the server and drops everyone. Tell connected
+		 * clients to come back to this server (they get their saved slots);
+		 * clients without this support are dropped as before. */
+		if (cls.state == ca_dedicated && sv.active)
+		{
+			int i, remote = 0;
+			for (i = 0; i < svs.maxclients; i++)
+				remote += svs.clients[i].active;
+			if (remote)
+			{
+				byte data[512];
+				sizebuf_t msg = {0};
+				client_t *saved_host_client = host_client;
+				msg.data = data;
+				msg.maxsize = sizeof (data);
+				MSG_WriteByte (&msg, svc_stufftext);
+				MSG_WriteString (&msg, va ("qs_reconnect_game \"%s\" \"-\" 3 2 120\n", COM_SkipPath (com_gamedir)));
+				if (NET_SendToAll (&msg, 5.0))
+					Con_Printf ("load: some clients could not be told to reconnect\n");
+				host_client = saved_host_client;
+			}
+		}
 		SCR_BeginLoadingPlaque ();
 		CL_Disconnect_f ();
 	}
