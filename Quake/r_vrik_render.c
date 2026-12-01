@@ -726,7 +726,7 @@ static int R_VRIKRenderGeneratedAvatar (const entity_t *entity)
 	if (id < 0 && !R_PlayerRigSeen (entity->model))
 	{
 		source = R_VRIKRenderBuiltinModel (PLAYER_AVATAR_RANGER);
-		if (!source || !Mod_GetMD5Skeleton (source, &ranger) || !ranger.from_rerelease)
+		if (!source || !Mod_GetMD5Skeleton (source, &ranger) || !(ranger.from_rerelease || ranger.classic_donor))
 		{
 			vrik_generated_failure = !source ? "Ranger body not loaded" : "Ranger skeleton not from the rerelease";
 			return -1;
@@ -810,7 +810,7 @@ static qboolean R_VRIKRenderStageSelection (r_vrik_frame_entry_t *entry, int id)
 	selection.implicit_qbj3 = implicit_qbj3;
 	selection.implicit_generated = implicit_generated;
 	if (!source || !target || !Mod_GetMD5Skeleton (source, &selection.source_skeleton) ||
-		!selection.source_skeleton.from_rerelease ||
+		!(selection.source_skeleton.from_rerelease || selection.source_skeleton.classic_donor) ||
 		!Mod_GetMD5Skeleton (target, &selection.target_skeleton) ||
 		!R_VRIKRenderResolveRigs (&selection, source, target, profile))
 		{ if (entry) entry->selection_failure = "Ranger skeleton or target rig unavailable"; return false; }
@@ -1660,7 +1660,7 @@ static qboolean R_VRIKRenderAlternateCandidate (const entity_t *entity,
 		selection->target_model->extradata[PV_MD5] != (const byte *)selection->target_geometry ||
 		selection->source_model->md5_skeleton != selection->source_skeleton_data ||
 		selection->target_model->md5_skeleton != selection->target_skeleton_data ||
-		!source_skeleton->from_rerelease ||
+		!(source_skeleton->from_rerelease || source_skeleton->classic_donor) ||
 		source_skeleton->joint_count != (size_t)selection->source_geometry->numjoints ||
 		target_skeleton->joint_count != (size_t)selection->target_geometry->numjoints ||
 		target_skeleton->joint_count > R_VRIK_RENDER_MAX_JOINTS ||
@@ -2121,6 +2121,14 @@ void R_VRIKStatus_f (void)
 		(int)frame_entries.count, (int)vrik_stage_last_count, vrik_stage_calls, vrik_stage_early,
 		vrik_stage_early_reason,
 		active_frame_slot < DOUBLE_BUFFERED ? (int)frame_entries.prepared_count[active_frame_slot] : -1);
+	{
+		/* Only what staging already loaded; this command never loads models. */
+		const qmodel_t *donor = builtin_attempted[PLAYER_AVATAR_RANGER] ? builtin_models[PLAYER_AVATAR_RANGER] : NULL;
+		md5_skeleton_view_t skeleton;
+		Con_Printf ("vrik_status: donor %s\n", !builtin_attempted[PLAYER_AVATAR_RANGER] ? "not loaded yet" :
+			!donor || !Mod_GetMD5Skeleton (donor, &skeleton) ? "unavailable" :
+			skeleton.from_rerelease ? "rerelease Ranger" : skeleton.classic_donor ? "classic player model" : "other");
+	}
 	for (int slot = 0; slot < maxclients; ++slot)
 	{
 		r_vrik_slot_stats_t *stats = &vrik_slot_stats[slot];

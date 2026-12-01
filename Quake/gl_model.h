@@ -521,6 +521,9 @@ typedef struct md5_skeleton_view_s
 	size_t pose_count;
 	/* True only for the byte-verified official rerelease Ranger mesh+anim. */
 	qboolean from_rerelease;
+	/* The Ranger stand-in built from the classic player.mdl when the rerelease
+	 * is not installed: Ranger joint names and stock frames, no props. */
+	qboolean classic_donor;
 } md5_skeleton_view_t;
 
 typedef struct md5_skeleton_data_s md5_skeleton_data_t;

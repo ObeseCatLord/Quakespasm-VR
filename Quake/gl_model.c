@@ -25,6 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // on the same machine.
 
 #include "quakedef.h"
+#include "r_player_rig.h"
 #include "miniz.h"
 #include "vr_mdl_split.h"
 #include "r_avatar.h"
@@ -73,6 +74,7 @@ struct md5_skeleton_data_s
 	size_t pose_count;
 	size_t poses_offset;
 	qboolean from_rerelease;
+	qboolean classic_donor;
 	md5_skeleton_joint_t joints[];
 };
 #ifdef _MSC_VER
@@ -233,6 +235,7 @@ qboolean Mod_GetMD5Skeleton (const qmodel_t *mod, md5_skeleton_view_t *out)
 	view.joint_count = data->joint_count;
 	view.pose_count = data->pose_count;
 	view.from_rerelease = data->from_rerelease;
+	view.classic_donor = data->classic_donor;
 	*out = view;
 	return true;
 }
@@ -244,6 +247,8 @@ cvar_t r_allow_replacement_md5models = {"r_allow_replacement_md5models", "1", CV
 cvar_t r_allow_replacement_md3models = {"r_allow_replacement_md3models", "1", CVAR_NONE};
 
 cvar_t r_enhancedmodels = {"r_enhancedmodels", "1", CVAR_ARCHIVE_GAME}; // controlled in Menu with Models: enhanced (1) / classic (0)
+// r_vrik_classic_donor 1 builds VR bodies from the classic player model even when the rerelease Ranger is installed (testing).
+cvar_t r_vrik_classic_donor = {"r_vrik_classic_donor", "0", CVAR_NONE};
 
 static byte *mod_novis;
 static int	 mod_novis_capacity;
@@ -354,6 +359,7 @@ void Mod_Init (void)
 	Cvar_RegisterVariable (&external_ents);
 	Cvar_RegisterVariable (&wad_external_textures);
 	Cvar_RegisterVariable (&mdl_external_textures);
+	Cvar_RegisterVariable (&r_vrik_classic_donor);
 	Cvar_RegisterVariable (&r_allow_replacement_md5models);
 	Cvar_RegisterVariable (&r_allow_replacement_md3models);
 	Cvar_RegisterVariable (&r_enhancedmodels);
@@ -8222,7 +8228,7 @@ qmodel_t *Mod_GetAvatarBuiltinModel (int id)
 	qfilesize_t mesh_size, anim_size;
 	unsigned int mesh_path_id, anim_path_id;
 	char cache_name[MAX_QPATH], anim_path[MAX_QPATH], saved_name[MAX_QPATH];
-	qboolean loaded;
+	qboolean loaded, classic_donor = false;
 
 	if (isDedicated || !profile || !profile->model_path ||
 		profile->id != id || R_AvatarProfileForModelPath (profile->model_path) != profile)
@@ -8248,16 +8254,32 @@ qmodel_t *Mod_GetAvatarBuiltinModel (int id)
 
 	COM_StripExtension (profile->model_path, anim_path, sizeof (anim_path));
 	COM_AddExtension (anim_path, ".md5anim", sizeof (anim_path));
-	mesh = Mod_LoadAvatarPackAsset (profile->model_path, &mesh_path_id, &mesh_size);
-	if (!mesh)
-		return NULL;
-	anim = Mod_LoadAvatarPackAsset (anim_path, &anim_path_id, &anim_size);
-	if (!anim || anim_path_id != mesh_path_id)
+	mesh = id == PLAYER_AVATAR_RANGER && r_vrik_classic_donor.value ? NULL :
+		Mod_LoadAvatarPackAsset (profile->model_path, &mesh_path_id, &mesh_size);
+	if (mesh)
 	{
-		free (mesh);
-		free (anim);
-		return NULL;
+		anim = Mod_LoadAvatarPackAsset (anim_path, &anim_path_id, &anim_size);
+		if (!anim || anim_path_id != mesh_path_id)
+		{
+			free (mesh);
+			free (anim);
+			return NULL;
+		}
 	}
+	else if (id == PLAYER_AVATAR_RANGER)
+	{
+		/* No rerelease Ranger: VR bodies use a donor built from the classic
+		 * player model instead. */
+		size_t donor_mesh_size, donor_anim_size;
+		if (!R_PlayerRigBuildClassicDonor (&mesh, &donor_mesh_size, &anim, &donor_anim_size))
+			return NULL;
+		classic_donor = true;
+		mesh_path_id = anim_path_id = 0;
+		mesh_size = (qfilesize_t)donor_mesh_size;
+		anim_size = (qfilesize_t)donor_anim_size;
+	}
+	else
+		return NULL;
 
 	q_strlcpy (saved_name, mod->name, sizeof (saved_name));
 	q_strlcpy (mod->name, profile->model_path, sizeof (mod->name));
@@ -8267,8 +8289,10 @@ qmodel_t *Mod_GetAvatarBuiltinModel (int id)
 	q_strlcpy (mod->name, saved_name, sizeof (mod->name));
 	free (mesh);
 	free (anim);
+	if (loaded && classic_donor && mod->md5_skeleton)
+		mod->md5_skeleton->classic_donor = true;
 	if (loaded && Mod_GetMD5Skeleton (mod, &skeleton) &&
-		(id != PLAYER_AVATAR_RANGER || skeleton.from_rerelease) &&
+		(id != PLAYER_AVATAR_RANGER || skeleton.from_rerelease || skeleton.classic_donor) &&
 		R_AvatarResolveRig (profile, &skeleton, &rig))
 	{
 		mod->avatar_builtin = true;

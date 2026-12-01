@@ -299,6 +299,13 @@ static void PR_MatTVec (const float m[9], const float v[3], float out[3])
 	out[2] = m[2] * x + m[5] * y + m[8] * z;
 }
 
+static void PR_MatMul (const float a[9], const float b[9], float out[9])
+{
+	for (int i = 0; i < 3; ++i)
+		for (int j = 0; j < 3; ++j)
+			out[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
+}
+
 static void PR_Identity (float m[9])
 {
 	memset (m, 0, 9 * sizeof (float));
@@ -730,7 +737,7 @@ static int PR_Root (int *parent, int v)
  * model, mostly on one hand or touching both forearms) follows its majority
  * bone rigidly instead of stretching between the arms. Body pieces keep their
  * blended weights so they bend at the joints. */
-static qboolean PR_RigidPieces (const pr_mdl_t *m, pr_influence_t *influence)
+static qboolean PR_RigidPieces (const pr_mdl_t *m, pr_influence_t *influence, byte *rigid)
 {
 	int *parent = (int *)malloc ((size_t)m->numverts * sizeof (*parent));
 	int *size = (int *)calloc ((size_t)m->numverts, sizeof (*size));
@@ -788,6 +795,8 @@ static qboolean PR_RigidPieces (const pr_mdl_t *m, pr_influence_t *influence)
 		influence[i].weight[0] = 1.0f;
 		influence[i].bone[1] = -1;
 		influence[i].weight[1] = 0.0f;
+		if (rigid)
+			rigid[i] = 1;
 	}
 	free (parent);
 	free (size);
@@ -812,8 +821,11 @@ static void PR_BindPosition (const pr_skeleton_t *s, const float p[3],
 	}
 }
 
+/* axes, when not NULL, turns the emitted joints into another model space (the
+ * Ranger's MD5 axes for the classic donor). Weight offsets are joint-local and
+ * do not change. */
 static qboolean PR_BuildMesh (const pr_mdl_t *m, const vr_player_rig_t *rig,
-	const md5_skeleton_view_t *ranger, pr_text_t *t)
+	const md5_skeleton_view_t *ranger, const float *axes, pr_text_t *t)
 {
 	pr_skeleton_t s;
 	float (*ref)[3] = NULL;
@@ -840,7 +852,7 @@ static qboolean PR_BuildMesh (const pr_mdl_t *m, const vr_player_rig_t *rig,
 		goto done;
 	for (i = 0; i < m->numverts; ++i)
 		PR_Weigh (&s, ref[i], &influence[i]);
-	if (!PR_RigidPieces (m, influence))
+	if (!PR_RigidPieces (m, influence, NULL))
 		goto done;
 
 	/* One MD5 vertex per MDL vertex and skin side used by a triangle. */
@@ -870,9 +882,17 @@ static qboolean PR_BuildMesh (const pr_mdl_t *m, const vr_player_rig_t *rig,
 			const int semantic = i - 2;
 			parent = pr_parent[semantic] < 0 ? 1 : pr_md5_index[pr_parent[semantic]];
 		}
-		PR_Quaternion (s.orient[i], q);
+		float orient[9], origin[3];
+		memcpy (orient, s.orient[i], sizeof (orient));
+		memcpy (origin, s.origin[i], sizeof (origin));
+		if (axes)
+		{
+			PR_MatMul (axes, s.orient[i], orient);
+			PR_MatVec (axes, s.origin[i], origin);
+		}
+		PR_Quaternion (orient, q);
 		PR_Append (t, "\t\"%s\" %d ( %.6f %.6f %.6f ) ( %.9f %.9f %.9f )\n", pr_joint_names[i],
-			parent, s.origin[i][0], s.origin[i][1], s.origin[i][2], q[0], q[1], q[2]);
+			parent, origin[0], origin[1], origin[2], q[0], q[1], q[2]);
 	}
 	PR_Append (t, "}\nmesh {\n\tshader \"skin\"\n\tnumverts %d\n", numverts);
 	{
@@ -982,6 +1002,417 @@ done:
 	return ok;
 }
 
+/* ---------------------------------------------------------- classic donor */
+
+/* Without the rerelease, VRIK still needs a donor skeleton with the Ranger's
+ * joint names and an animation per stock frame. It is built from the base
+ * game's classic player.mdl: the stock rig places the joints on its reference
+ * frame, and each frame's bone rotations are fitted to that frame's vertices.
+ * The result is written in the Ranger's MD5 axes, so everything that reads the
+ * Ranger reads it unchanged. No rerelease data is used. */
+
+/* MDL axes (x forward, y left) to the Ranger's MD5 axes; PR_RangerBind undoes it. */
+static const float pr_md5_axes[9] = {0.0f, -1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+static float pr_donor_error_mean, pr_donor_error_max;
+static int pr_donor_frames, pr_donor_fallbacks;
+
+static const vr_player_rig_t *PR_RigForKey (const char *key)
+{
+	for (size_t i = 0; i < countof (vr_player_rigs); ++i)
+		if (!strcmp (vr_player_rigs[i].key, key))
+			return &vr_player_rigs[i];
+	return NULL;
+}
+
+/* A file from the base game only (a mod's override of the path is skipped),
+ * never from the rerelease model companion pack. */
+static byte *PR_LoadBaseFile (const char *path, size_t *length)
+{
+	for (searchpath_t *search = com_base_searchpaths; search; search = search->next)
+	{
+		int handle = -1;
+		qfilesize_t size = -1, offset = 0;
+		byte *data;
+		if (search->pack)
+		{
+			if (search->rerelease_models)
+				continue;
+			for (int i = 0; i < search->pack->numfiles; ++i)
+				if (!q_strcasecmp (search->pack->files[i].name, path))
+				{
+					size = search->pack->files[i].filelen;
+					offset = search->pack->files[i].filepos;
+					handle = Sys_DuplicateHandle (search->pack->handle);
+					break;
+				}
+		}
+		else
+		{
+			char full[MAX_OSPATH];
+			if ((size_t)q_snprintf (full, sizeof (full), "%s/%s", search->filename, path) >= sizeof (full))
+				continue;
+			size = Sys_FileOpenRead (full, &handle);
+		}
+		if (handle < 0)
+			continue;
+		data = size > 0 && size <= 4 * 1024 * 1024 ? (byte *)malloc ((size_t)size) : NULL;
+		if (data && Sys_FileSeek (handle, offset) == 0 && Sys_FileRead (handle, data, (int)size) == (int)size)
+		{
+			Sys_FileClose (handle);
+			*length = (size_t)size;
+			return data;
+		}
+		free (data);
+		Sys_FileClose (handle);
+	}
+	return NULL;
+}
+
+/* Donor bind orientation (MDL axes, columns x y z): y runs along the bone (an
+ * end bone continues its parent), z is as close to up as it can be (forward for
+ * vertical bones), x = y cross z. A hand pointing forward is then (right,
+ * forward, up), the orientation VRIK gives a level controller. */
+static void PR_DonorOrient (const float (*ref)[3], int i, float o[9])
+{
+	float x[3], y[3], z[3], hint[3] = {0.0f, 0.0f, 1.0f}, d;
+	const int child = pr_child[i], parent = pr_parent[i];
+	for (int k = 0; k < 3; ++k)
+		y[k] = child >= 0 ? ref[child][k] - ref[i][k] : (parent >= 0 ? ref[i][k] - ref[parent][k] : 0.0f);
+	if (!PR_Normalize (y))
+	{
+		PR_Identity (o);
+		return;
+	}
+	if (fabsf (y[2]) > 0.9f)
+		hint[0] = 1.0f, hint[2] = 0.0f;
+	d = PR_Dot (hint, y);
+	for (int k = 0; k < 3; ++k)
+		z[k] = hint[k] - d * y[k];
+	PR_Normalize (z);
+	PR_Cross (y, z, x);
+	o[0] = x[0]; o[1] = y[0]; o[2] = z[0];
+	o[3] = x[1]; o[4] = y[1]; o[5] = z[1];
+	o[6] = x[2]; o[7] = y[2]; o[8] = z[2];
+}
+
+/* Rotation factor of a polar decomposition (Newton iteration). Fails on a
+ * reflection or a point set too thin to orient. */
+static qboolean PR_Polar (const double h[9], float r[9])
+{
+	double x[9], scale = 0.0;
+	for (int i = 0; i < 9; ++i)
+		scale += h[i] * h[i];
+	scale = sqrt (scale);
+	if (!(scale > 1e-12))
+		return false;
+	for (int i = 0; i < 9; ++i)
+		x[i] = h[i] / scale;
+	for (int iter = 0; iter < 64; ++iter)
+	{
+		const double a = x[0], b = x[1], c = x[2], d = x[3], e = x[4], f = x[5], g = x[6], hh = x[7], k = x[8];
+		const double cof[9] = {
+			e * k - f * hh, -(d * k - f * g), d * hh - e * g,
+			-(b * k - c * hh), a * k - c * g, -(a * hh - b * g),
+			b * f - c * e, -(a * f - c * d), a * e - b * d};
+		const double det = a * cof[0] + b * cof[1] + c * cof[2];
+		double change = 0.0;
+		if (!(det > (iter ? 1e-9 : 2e-5)))
+			return false;
+		for (int i = 0; i < 9; ++i)
+		{
+			const double next = 0.5 * (x[i] + cof[i] / det);
+			change += fabs (next - x[i]);
+			x[i] = next;
+		}
+		if (change < 1e-10)
+			break;
+	}
+	for (int i = 0; i < 9; ++i)
+		r[i] = (float)x[i];
+	return true;
+}
+
+static float PR_BoneWeight (const pr_influence_t *influence, int bone)
+{
+	float w = 0.0f;
+	for (int k = 0; k < 2; ++k)
+		if (influence->bone[k] == bone)
+			w += influence->weight[k];
+	return w;
+}
+
+/* Rigid motion of one bone's vertices from the reference frame to a frame. */
+static qboolean PR_FitBone (const pr_mdl_t *m, int frame, const float (*ref)[3],
+	const pr_influence_t *influence, const byte *rigid, int bone, float r[9], float t[3])
+{
+	double total = 0.0, pc[3] = {0.0, 0.0, 0.0}, qc[3] = {0.0, 0.0, 0.0}, h[9] = {0.0};
+	float q[3];
+	int count = 0;
+	for (int v = 0; v < m->numverts; ++v)
+	{
+		const float w = rigid[v] ? 0.0f : PR_BoneWeight (&influence[v], bone);
+		if (w <= 0.0f)
+			continue;
+		PR_FrameVertex (m, frame, v, q);
+		for (int k = 0; k < 3; ++k)
+		{
+			pc[k] += w * ref[v][k];
+			qc[k] += w * q[k];
+		}
+		total += w;
+		++count;
+	}
+	if (count < 4 || !(total > 0.0))
+		return false;
+	for (int k = 0; k < 3; ++k)
+		pc[k] /= total, qc[k] /= total;
+	for (int v = 0; v < m->numverts; ++v)
+	{
+		const float w = rigid[v] ? 0.0f : PR_BoneWeight (&influence[v], bone);
+		if (w <= 0.0f)
+			continue;
+		PR_FrameVertex (m, frame, v, q);
+		for (int i = 0; i < 3; ++i)
+			for (int j = 0; j < 3; ++j)
+				h[i * 3 + j] += w * (q[i] - qc[i]) * (ref[v][j] - pc[j]);
+	}
+	if (!PR_Polar (h, r))
+		return false;
+	for (int i = 0; i < 3; ++i)
+		t[i] = (float)qc[i] - (r[i * 3] * (float)pc[0] + r[i * 3 + 1] * (float)pc[1] + r[i * 3 + 2] * (float)pc[2]);
+	return true;
+}
+
+/* Emits one MD5 joint (absolute MD5-axes rotation and origin) relative to its parent. */
+static void PR_AppendLocal (pr_text_t *t, qboolean brackets,
+	const float rot[9], const float pos[3], const float prot[9], const float ppos[3])
+{
+	float local[9], d[3], lp[3], q[3], pt[9];
+	for (int i = 0; i < 3; ++i)
+		for (int j = 0; j < 3; ++j)
+			pt[i * 3 + j] = prot[j * 3 + i];
+	PR_MatMul (pt, rot, local);
+	for (int k = 0; k < 3; ++k)
+		d[k] = pos[k] - ppos[k];
+	PR_MatVec (pt, d, lp);
+	PR_Quaternion (local, q);
+	if (brackets)
+		PR_Append (t, "\t( %.6f %.6f %.6f ) ( %.9f %.9f %.9f )\n", lp[0], lp[1], lp[2], q[0], q[1], q[2]);
+	else
+		PR_Append (t, "\t%.6f %.6f %.6f %.9f %.9f %.9f\n", lp[0], lp[1], lp[2], q[0], q[1], q[2]);
+}
+
+qboolean R_PlayerRigBuildClassicDonor (byte **mesh, size_t *mesh_size, byte **anim, size_t *anim_size)
+{
+	const vr_player_rig_t *rig = PR_RigForKey ("stock");
+	md5_skeleton_joint_t joints[PR_JOINTS];
+	md5_skeleton_view_t view;
+	pr_skeleton_t s;
+	pr_mdl_t mdl;
+	pr_text_t mesh_text = {0}, anim_text = {0};
+	unsigned long long signature;
+	vec3_t sig_origin;
+	float (*ref)[3] = NULL, orient[PR_BODY][9], zmin = FLT_MAX, zmax = -FLT_MAX;
+	pr_influence_t *influence = NULL;
+	byte *rigid = NULL, *file;
+	size_t length = 0;
+	double error_sum = 0.0;
+	int error_count = 0;
+	qboolean ok = false;
+
+	*mesh = *anim = NULL;
+	*mesh_size = *anim_size = 0;
+	if (!rig || isDedicated || !(file = PR_LoadBaseFile ("progs/player.mdl", &length)))
+		return false;
+	if (!VR_WeaponFamilySignature (file, length, &signature, sig_origin) ||
+		signature != rig->signature || !PR_ParseMDL (file, length, &mdl))
+	{
+		free (file);
+		return false;
+	}
+	ref = (float (*)[3])malloc ((size_t)mdl.numverts * sizeof (*ref));
+	influence = (pr_influence_t *)malloc ((size_t)mdl.numverts * sizeof (*influence));
+	rigid = (byte *)calloc ((size_t)mdl.numverts, 1);
+	if (!ref || !influence || !rigid || rig->ref_frame >= mdl.numframes)
+		goto done;
+
+	/* Bind: the stock rig's joints with the donor orientations, in MD5 axes. */
+	memset (joints, 0, sizeof (joints));
+	for (int i = 0; i < PR_JOINTS; ++i)
+	{
+		float rot[9], origin[3] = {0.0f, 0.0f, 0.0f};
+		q_strlcpy (joints[i].name, pr_joint_names[i], sizeof (joints[i].name));
+		joints[i].parent = i < 2 ? i - 1 : (pr_parent[i - 2] < 0 ? 1 : pr_md5_index[pr_parent[i - 2]]);
+		joints[i].poseparent = joints[i].parent;
+		PR_Identity (rot);
+		if (i >= 2)
+		{
+			PR_DonorOrient ((const float (*)[3])rig->joint, i - 2, orient[i - 2]);
+			PR_MatMul (pr_md5_axes, orient[i - 2], rot);
+			PR_MatVec (pr_md5_axes, rig->joint[i - 2], origin);
+		}
+		for (int r = 0; r < 3; ++r)
+		{
+			joints[i].bind[r * 4 + 0] = rot[r * 3 + 0];
+			joints[i].bind[r * 4 + 1] = rot[r * 3 + 1];
+			joints[i].bind[r * 4 + 2] = rot[r * 3 + 2];
+			joints[i].bind[r * 4 + 3] = origin[r];
+		}
+	}
+	memset (&view, 0, sizeof (view));
+	view.joints = joints;
+	view.joint_count = PR_JOINTS;
+	if (!PR_BuildMesh (&mdl, rig, &view, pr_md5_axes, &mesh_text))
+		goto done;
+
+	/* The same weights as the mesh, without held weapons (they morph between
+	 * the axe and the gun across frames). */
+	for (int v = 0; v < mdl.numverts; ++v)
+	{
+		PR_FrameVertex (&mdl, rig->ref_frame, v, ref[v]);
+		zmin = q_min (zmin, ref[v][2]);
+		zmax = q_max (zmax, ref[v][2]);
+	}
+	if (!PR_BuildSkeleton (rig, &view, zmin, zmax, &s))
+		goto done;
+	for (int v = 0; v < mdl.numverts; ++v)
+		PR_Weigh (&s, ref[v], &influence[v]);
+	if (!PR_RigidPieces (&mdl, influence, rigid))
+		goto done;
+
+	PR_Append (&anim_text, "MD5Version 10\ncommandline \"classic VR body donor\"\n");
+	PR_Append (&anim_text, "numFrames %d\nnumJoints %d\nframeRate 10\nnumAnimatedComponents %d\nhierarchy {\n",
+		mdl.numframes, PR_JOINTS, 6 * PR_JOINTS);
+	for (int i = 0; i < PR_JOINTS; ++i)
+		PR_Append (&anim_text, "\t\"%s\" %d 63 %d\n", pr_joint_names[i], joints[i].parent, 6 * i);
+	PR_Append (&anim_text, "}\nbounds {\n}\nbaseframe {\n");
+	{
+		float rot[PR_JOINTS][9], pos[PR_JOINTS][3];
+		for (int i = 0; i < PR_JOINTS; ++i)
+			for (int r = 0; r < 3; ++r)
+			{
+				for (int c = 0; c < 3; ++c)
+					rot[i][r * 3 + c] = joints[i].bind[r * 4 + c];
+				pos[i][r] = joints[i].bind[r * 4 + 3];
+			}
+		for (int i = 0; i < PR_JOINTS; ++i)
+		{
+			const int p = joints[i].parent;
+			static const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, zero[3] = {0, 0, 0};
+			PR_AppendLocal (&anim_text, true, rot[i], pos[i], p < 0 ? identity : rot[p], p < 0 ? zero : pos[p]);
+		}
+	}
+	PR_Append (&anim_text, "}\n");
+
+	pr_donor_fallbacks = 0;
+	pr_donor_error_max = 0.0f;
+	for (int f = 0; f < mdl.numframes; ++f)
+	{
+		float r[PR_BODY][9], p[PR_BODY][3], rot[PR_JOINTS][9], pos[PR_JOINTS][3];
+		double frame_error = 0.0;
+		int frame_count = 0;
+		for (int i = 0; i < PR_BODY; ++i) /* parents precede children */
+		{
+			const int parent = pr_parent[i];
+			float t[3] = {0.0f, 0.0f, 0.0f}, d[3];
+			if (!PR_FitBone (&mdl, f, (const float (*)[3])ref, influence, rigid, i, r[i], t))
+			{
+				++pr_donor_fallbacks;
+				if (parent < 0)
+					PR_Identity (r[i]);
+				else
+					memcpy (r[i], r[parent], sizeof (r[i]));
+				t[0] = t[1] = t[2] = 0.0f;
+			}
+			if (parent < 0)
+			{
+				PR_MatVec (r[i], s.ref[i], p[i]);
+				for (int k = 0; k < 3; ++k)
+					p[i][k] += t[k];
+				continue;
+			}
+			/* Bone lengths stay fixed; the 8-bit frame vertices would make
+			 * fitted joint positions jitter. */
+			for (int k = 0; k < 3; ++k)
+				d[k] = s.ref[i][k] - s.ref[parent][k];
+			PR_MatVec (r[parent], d, p[i]);
+			for (int k = 0; k < 3; ++k)
+				p[i][k] += p[parent][k];
+		}
+		/* Fit check: skin the reference frame with the fitted skeleton. */
+		for (int v = 0; v < mdl.numverts; ++v)
+		{
+			float want[3], got[3] = {0.0f, 0.0f, 0.0f}, e[3];
+			if (rigid[v])
+				continue;
+			PR_FrameVertex (&mdl, f, v, want);
+			for (int k = 0; k < 2 && influence[v].bone[k] >= 0; ++k)
+			{
+				const int b = influence[v].bone[k];
+				float local[3], turned[3];
+				for (int c = 0; c < 3; ++c)
+					local[c] = ref[v][c] - s.ref[b][c];
+				PR_MatVec (r[b], local, turned);
+				for (int c = 0; c < 3; ++c)
+					got[c] += influence[v].weight[k] * (p[b][c] + turned[c]);
+			}
+			for (int c = 0; c < 3; ++c)
+				e[c] = got[c] - want[c];
+			frame_error += sqrtf (PR_Dot (e, e));
+			++frame_count;
+		}
+		if (frame_count)
+		{
+			const float mean = (float)(frame_error / frame_count);
+			error_sum += mean;
+			++error_count;
+			pr_donor_error_max = q_max (pr_donor_error_max, mean);
+		}
+		for (int i = 0; i < PR_JOINTS; ++i)
+		{
+			PR_Identity (rot[i]);
+			pos[i][0] = pos[i][1] = pos[i][2] = 0.0f;
+			if (i >= 2)
+			{
+				float a[9];
+				PR_MatMul (r[i - 2], orient[i - 2], a);
+				PR_MatMul (pr_md5_axes, a, rot[i]);
+				PR_MatVec (pr_md5_axes, p[i - 2], pos[i]);
+			}
+		}
+		PR_Append (&anim_text, "frame %d {\n", f);
+		for (int i = 0; i < PR_JOINTS; ++i)
+		{
+			const int parent = joints[i].parent;
+			static const float identity[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, zero[3] = {0, 0, 0};
+			PR_AppendLocal (&anim_text, false, rot[i], pos[i],
+				parent < 0 ? identity : rot[parent], parent < 0 ? zero : pos[parent]);
+		}
+		PR_Append (&anim_text, "}\n");
+	}
+	pr_donor_frames = mdl.numframes;
+	pr_donor_error_mean = error_count ? (float)(error_sum / error_count) : 0.0f;
+	if (mesh_text.failed || anim_text.failed)
+		goto done;
+	*mesh = (byte *)mesh_text.data;
+	*mesh_size = mesh_text.length;
+	*anim = (byte *)anim_text.data;
+	*anim_size = anim_text.length;
+	mesh_text.data = anim_text.data = NULL;
+	Con_DPrintf ("Classic VR body donor: %d frames, mean fit error %.2f (worst frame %.2f), %d bone fallbacks\n",
+		pr_donor_frames, pr_donor_error_mean, pr_donor_error_max, pr_donor_fallbacks);
+	ok = true;
+done:
+	free (mesh_text.data);
+	free (anim_text.data);
+	free (ref);
+	free (influence);
+	free (rigid);
+	PR_FreeMDL (&mdl);
+	free (file);
+	return ok;
+}
+
 /* -------------------------------------------------------- frame mapping */
 
 static short *PR_CanonicalMap (const pr_mdl_t *m)
@@ -1070,7 +1501,7 @@ static int PR_Build (pr_model_t *entry, const qmodel_t *model, const md5_skeleto
 			entry->rig = &vr_player_rigs[i];
 	if (!entry->rig || !PR_ParseMDL (file, length, &mdl))
 		goto done;
-	if (PR_BuildMesh (&mdl, entry->rig, ranger, &text))
+	if (PR_BuildMesh (&mdl, entry->rig, ranger, NULL, &text))
 	{
 		memset (&data, 0, sizeof (data));
 		q_snprintf (manifest, sizeof (manifest),
@@ -1198,7 +1629,7 @@ static void PR_BuildNamed (const char *name)
 	qmodel_t *source, *model, *avatar;
 	int id;
 	source = Mod_GetAvatarBuiltinModel (PLAYER_AVATAR_RANGER);
-	if (!source || !Mod_GetMD5Skeleton (source, &ranger) || !ranger.from_rerelease)
+	if (!source || !Mod_GetMD5Skeleton (source, &ranger) || !(ranger.from_rerelease || ranger.classic_donor))
 	{
 		Con_Printf ("VR body rigs need the official rerelease player model.\n");
 		return;
