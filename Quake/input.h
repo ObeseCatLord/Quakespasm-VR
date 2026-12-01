@@ -41,6 +41,8 @@ void IN_SendKeyEvents (void);
 
 void IN_UpdateInputMode (void);
 qboolean IN_DesktopWeaponMenuCaptureAllowed (void);
+/* Hides the cursor and moves it to the desktop weapon wheel's centre, or shows it again. */
+void IN_DesktopWeaponMenuCursor (qboolean open);
 qboolean IN_CancelDesktopWeaponMenu (void);
 void IN_CancelNativeGamepadWeaponMenu (void);
 void IN_UpdateDesktopWeaponMenu (void);

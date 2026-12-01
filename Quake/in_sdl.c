@@ -333,6 +333,35 @@ void IN_Deactivate (qboolean free_cursor)
 	IN_BeginIgnoringMouseEvents ();
 }
 
+void IN_DesktopWeaponMenuCursor (qboolean open)
+{
+	SDL_Window *window = (SDL_Window *)VID_GetWindow ();
+	if (no_mouse || !window)
+		return;
+	if (open)
+	{
+		float fx, fy;
+		int	  w = 0, h = 0;
+		VR_WeaponMenu_DesktopCenterFraction (&fx, &fy);
+		SDL_GetWindowSize (window, &w, &h);
+#ifdef USE_SDL3
+		SDL_WarpMouseInWindow (window, fx * w, fy * h);
+		SDL_HideCursor ();
+#else
+		SDL_WarpMouseInWindow (window, (int)(fx * w), (int)(fy * h));
+		SDL_ShowCursor (SDL_DISABLE);
+#endif
+	}
+	else
+	{
+#ifdef USE_SDL3
+		SDL_ShowCursor ();
+#else
+		SDL_ShowCursor (SDL_ENABLE);
+#endif
+	}
+}
+
 void IN_DeactivateForConsole (void)
 {
 	IN_CancelDesktopWeaponMenu ();

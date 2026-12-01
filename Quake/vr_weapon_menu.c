@@ -37,6 +37,7 @@ typedef struct {
 	float top;
 	float width;
 	float height;
+	int art; /* desktop wheel art (wwheel.txt icons), -1 for none */
 } vr_weapon_menu_visible_t;
 
 static const vr_weapon_menu_entry_t vr_weapon_menu_stock_entries[] = {
@@ -353,6 +354,236 @@ static unsigned int vr_weapon_menu_session_generation;
 static qmodel_t *vr_weapon_menu_worldmodel;
 static int vr_weapon_menu_viewentity;
 static char vr_weapon_menu_mapname[sizeof (cl.mapname)];
+
+/* ------------------------------------------------------------------------
+ * Desktop wheel. Its look and behaviour follow the 2021 rerelease's weapon
+ * wheel, and the tunables keep that wheel's cvar names and defaults: a ring
+ * at ww_screen_frac_x/y of the screen, ww_size virtual pixels tall, that
+ * fades in while its icons fly in from 2.5 to 1.35 arrow radii; the selected
+ * icon lifts off its drop shadow, unavailable ones are shaded, an arrow in
+ * the hub points at the selection, and the hub shows its ammo. In single
+ * player the game slows while it is open.
+ * ------------------------------------------------------------------------ */
+cvar_t ww_timer_speed = {"ww_timer_speed", "3.0", CVAR_ARCHIVE};
+cvar_t ww_size = {"ww_size", "640.0", CVAR_ARCHIVE};
+cvar_t ww_screen_frac_x = {"ww_screen_frac_x", "0.76", CVAR_ARCHIVE};
+cvar_t ww_screen_frac_y = {"ww_screen_frac_y", "0.5", CVAR_ARCHIVE};
+cvar_t ww_arrow_offset = {"ww_arrow_offset", "102.0", CVAR_ARCHIVE};
+cvar_t ww_ammo_size = {"ww_ammo_size", "24.0", CVAR_ARCHIVE};
+cvar_t ww_underpic_nudge_amount = {"ww_underpic_nudge_amount", "4.0", CVAR_ARCHIVE};
+cvar_t ww_popout_amount = {"ww_popout_amount", "4.0", CVAR_ARCHIVE};
+cvar_t ww_popout_speed = {"ww_popout_speed", "7.2", CVAR_ARCHIVE};
+cvar_t ww_unavailable_shade_value = {"ww_unavailable_shade_value", "80", CVAR_ARCHIVE};
+cvar_t ww_slowmo = {"ww_slowmo", "1", CVAR_ARCHIVE};
+
+/* Ring proportions in wheel units (ww_size tall): the background is drawn
+ * VR_WW_BACKGROUND wide; its ring spans VR_WW_RING_INNER..VR_WW_RING_OUTER. */
+#define VR_WW_BACKGROUND 537.6f
+#define VR_WW_RING_INNER 101.5f
+#define VR_WW_RING_OUTER 178.5f
+#define VR_WW_ICON_HALF_W 48.0f
+#define VR_WW_ICON_HALF_H 32.0f
+#define VR_WW_RING_TEX 256
+
+typedef struct
+{
+	int weaponnum;
+	int slot;
+	char icon[MAX_QPATH];
+	char icon_sel[MAX_QPATH];
+	qboolean icon_exists, icon_sel_exists;
+	qpic_t *pic, *pic_sel; /* resolved each frame on the main thread */
+} vr_ww_art_t;
+
+static vr_ww_art_t vr_ww_art[VR_WEAPON_MENU_MAX_ENTRIES];
+static int vr_ww_art_count;
+
+typedef struct
+{
+	double last_time;
+	float fade;
+	float arrow;
+	qboolean arrow_valid;
+	int popout_id[VR_WEAPON_MENU_MAX_ENTRIES];
+	float popout[VR_WEAPON_MENU_MAX_ENTRIES];
+} vr_ww_anim_t;
+
+static vr_ww_anim_t vr_ww_anim;
+static qpic_t *vr_ww_ring;
+static byte vr_ww_ring_rgba[VR_WW_RING_TEX * VR_WW_RING_TEX * 4];
+
+typedef struct
+{
+	float cx, cy, s;
+} vr_ww_geometry_t;
+
+static float VR_WeaponMenu_WWValue (const cvar_t *var, float fallback, float lo, float hi)
+{
+	return isfinite (var->value) && var->value >= lo && var->value <= hi ? var->value : fallback;
+}
+
+/* Wheel centre and pixels per wheel unit; the ring is kept on screen. */
+static vr_ww_geometry_t VR_WeaponMenu_DesktopGeometry (void)
+{
+	vr_ww_geometry_t g;
+	const float size = VR_WeaponMenu_WWValue (&ww_size, 640.0f, 64.0f, 8192.0f);
+	const float w = (float)q_max (glwidth, 1), h = (float)q_max (glheight, 1);
+	float half;
+	g.s = q_min (w, h) / size;
+	g.cx = VR_WeaponMenu_WWValue (&ww_screen_frac_x, 0.76f, 0.0f, 1.0f) * w;
+	g.cy = VR_WeaponMenu_WWValue (&ww_screen_frac_y, 0.5f, 0.0f, 1.0f) * h;
+	half = VR_WW_RING_OUTER * g.s;
+	if (w > 2.0f * half)
+		g.cx = CLAMP (half, g.cx, w - half);
+	if (h > 2.0f * half)
+		g.cy = CLAMP (half, g.cy, h - half);
+	return g;
+}
+
+void VR_WeaponMenu_DesktopCenterFraction (float *fx, float *fy)
+{
+	const vr_ww_geometry_t g = VR_WeaponMenu_DesktopGeometry ();
+	*fx = glwidth > 0 ? g.cx / glwidth : 0.5f;
+	*fy = glheight > 0 ? g.cy / glheight : 0.5f;
+}
+
+/* Icons fly in from 2.5 to 1.35 arrow offsets as the wheel fades in. */
+static float VR_WeaponMenu_DesktopSlotRadius (float fade)
+{
+	const float arrow = VR_WeaponMenu_WWValue (&ww_arrow_offset, 102.0f, 0.0f, 4096.0f);
+	return arrow * (2.5f + (1.35f - 2.5f) * CLAMP (0.0f, fade, 1.0f));
+}
+
+/* Slot angle as the rerelease lays them out: slot 0 at the top, then
+ * counter-clockwise; the offset from the centre is (-sin a, -cos a). */
+static float VR_WeaponMenu_DesktopSlotAngle (const vr_weapon_menu_visible_t *visible,
+	const vr_ww_geometry_t *g)
+{
+	return atan2f (-(visible->center_x - g->cx), -(visible->center_y - g->cy));
+}
+
+static int VR_WeaponMenu_FindArt (const vr_weapon_menu_entry_t *entry, const qpic_t *stock_icon)
+{
+	/* Only where the stock icon fits (a stock weapon bit), or the stock axe. */
+	if (!entry || (!stock_icon && entry->selector != IT_AXE))
+		return -1;
+	for (int i = 0; i < vr_ww_art_count; ++i)
+		if (vr_ww_art[i].weaponnum == entry->selector &&
+			(vr_ww_art[i].icon_exists || vr_ww_art[i].icon_sel_exists))
+			return i;
+	return -1;
+}
+
+/* wwheel.txt icons (the rerelease ships them in its id1 pak). Inherited files
+ * count too: they only decorate stock weapon bits. */
+static void VR_WeaponMenu_LoadWheelArt (void)
+{
+	byte *data = COM_LoadFile ("wwheel.txt", NULL);
+	const char *cursor = (const char *)data;
+	char token[MAX_QPATH];
+	qboolean parse_error = false;
+	vr_ww_art_t current;
+
+	vr_ww_art_count = 0;
+	memset (vr_ww_art, 0, sizeof (vr_ww_art));
+	if (!data)
+		return;
+	memset (&current, 0, sizeof (current));
+	while (vr_ww_art_count < VR_WEAPON_MENU_MAX_ENTRIES)
+	{
+		const char *next = COM_ParseExBuffer (cursor, CPE_NOTRUNC, token, sizeof (token), &parse_error);
+		if (!next || parse_error)
+			break;
+		cursor = next;
+		if (!q_strcasecmp (token, "slot"))
+		{
+			if (!(next = COM_ParseExBuffer (cursor, CPE_NOTRUNC, token, sizeof (token), &parse_error)) ||
+				parse_error)
+				break;
+			cursor = next;
+			memset (&current, 0, sizeof (current));
+			current.slot = atoi (token);
+		}
+		else if (!strcmp (token, "}"))
+		{
+			if (current.weaponnum > 0)
+			{
+				current.icon_exists = current.icon[0] && COM_FileExists (current.icon, NULL);
+				current.icon_sel_exists = current.icon_sel[0] && COM_FileExists (current.icon_sel, NULL);
+				vr_ww_art[vr_ww_art_count++] = current;
+			}
+			memset (&current, 0, sizeof (current));
+		}
+		else if (!q_strcasecmp (token, "weaponnum") || !q_strcasecmp (token, "icon") ||
+			!q_strcasecmp (token, "icon_sel"))
+		{
+			char key[16];
+			q_strlcpy (key, token, sizeof (key));
+			if (!(next = COM_ParseExBuffer (cursor, CPE_NOTRUNC, token, sizeof (token), &parse_error)) ||
+				parse_error)
+				break;
+			cursor = next;
+			if (!q_strcasecmp (key, "weaponnum"))
+				current.weaponnum = atoi (token);
+			else if (!q_strcasecmp (key, "icon"))
+				q_strlcpy (current.icon, token, sizeof (current.icon));
+			else
+				q_strlcpy (current.icon_sel, token, sizeof (current.icon_sel));
+		}
+	}
+	Mem_Free (data);
+}
+
+/* A dark ring with a soft drop shadow and a grey hub, in the proportions of
+ * the rerelease's wheel background (which is not redistributable). */
+static void VR_WeaponMenu_BuildRing (void)
+{
+	const float outer = VR_WW_RING_OUTER / (VR_WW_BACKGROUND * 0.5f);
+	const float inner = VR_WW_RING_INNER / (VR_WW_BACKGROUND * 0.5f);
+	const float px = 2.0f / VR_WW_RING_TEX;
+	for (int y = 0; y < VR_WW_RING_TEX; ++y)
+		for (int x = 0; x < VR_WW_RING_TEX; ++x)
+		{
+			byte *out = &vr_ww_ring_rgba[(y * VR_WW_RING_TEX + x) * 4];
+			const float u = (x + 0.5f) * px - 1.0f, v = (y + 0.5f) * px - 1.0f;
+			const float r = sqrtf (u * u + v * v);
+			unsigned hash = (unsigned)(x / 2) * 73856093u ^ (unsigned)(y / 2) * 19349663u;
+			float noise, ring, hub, shadow, a, cr, cg, cb;
+			hash = (hash ^ (hash >> 13)) * 1274126177u;
+			noise = (float)(hash & 255) / 255.0f;
+			ring = CLAMP (0.0f, (outer - r) / px + 0.5f, 1.0f) * CLAMP (0.0f, (r - inner) / px + 0.5f, 1.0f);
+			hub = CLAMP (0.0f, (inner - r) / px + 0.5f, 1.0f);
+			shadow = r > outer ? q_max (0.0f, 1.0f - (r - outer) / 0.22f) : 0.0f;
+			shadow *= shadow;
+			/* Brown leather with green-black flecks; darker rims. */
+			{
+				const float rim = q_min (fabsf (r - outer), fabsf (r - inner));
+				const float edge = rim < 0.025f ? 0.55f + 18.0f * rim : 1.0f;
+				cr = (24.0f + 12.0f * noise) * edge;
+				cg = (17.0f + 9.0f * noise + (noise > 0.88f ? 8.0f : 0.0f)) * edge;
+				cb = (12.0f + 6.0f * noise) * edge;
+			}
+			/* Inner shadow just inside the hub's edge. */
+			{
+				const float depth = CLAMP (0.0f, (inner - r) / 0.06f, 1.0f);
+				const float g = 22.0f + 14.0f * depth;
+				cr = cr * ring + g * hub;
+				cg = cg * ring + g * hub;
+				cb = cb * ring + g * hub;
+			}
+			a = ring + hub;
+			a = a + (1.0f - a) * shadow * 0.75f;
+			if (a > 0.0f)
+			{
+				out[0] = (byte)CLAMP (0.0f, cr / q_max (a, 1e-3f), 255.0f);
+				out[1] = (byte)CLAMP (0.0f, cg / q_max (a, 1e-3f), 255.0f);
+				out[2] = (byte)CLAMP (0.0f, cb / q_max (a, 1e-3f), 255.0f);
+			}
+			else
+				out[0] = out[1] = out[2] = 0;
+			out[3] = (byte)CLAMP (0.0f, a * 255.0f, 255.0f);
+		}
+}
 
 static const vr_weapon_menu_catalog_t *VR_WeaponMenu_CurrentCatalog (void)
 {
@@ -1327,6 +1558,7 @@ void VR_WeaponMenu_ReloadGame (void)
 	if (data)
 		Mem_Free (data);
 
+	VR_WeaponMenu_LoadWheelArt ();
 	if (!vr_weapon_menu_has_wwheel)
 		VR_WeaponMenu_SeedStock ();
 	VR_WeaponMenu_LoadBuiltinProfiles ();
@@ -1987,6 +2219,8 @@ static int VR_WeaponMenu_BuildVisible (const vr_weapon_menu_catalog_t *catalog,
 		visible[count].entry = entry;
 		visible[count].label = VR_WeaponMenu_EntryLabel (entry, stats, num_stats);
 		visible[count].icon = VR_WeaponMenu_EntryIcon (entry, stats, num_stats);
+		visible[count].art = VR_WeaponMenu_EntryAlias (entry, stats, num_stats) ? -1 :
+			VR_WeaponMenu_FindArt (entry, visible[count].icon);
 		visible[count].active = active;
 		visible[count].selectable = VR_WeaponMenu_EntrySelectable (entry, active, stats, num_stats);
 		/* QuakeC currentammo belongs only to the equipped weapon. */
@@ -2646,10 +2880,13 @@ static int VR_WeaponMenu_BuildActions (const vr_weapon_menu_catalog_t *catalog,
 	};
 	int quick_ids[VR_WEAPON_MENU_ACTION_COUNT];
 	int stable_ids[MAX_SCOREBOARD + 1];
-	const float center_x = glwidth * 0.5f;
-	const float center_y = glheight * 0.5f;
-	const float right_left = center_x + outer_radius + 12.0f * scale;
-	const float max_width = q_max (0.0f, glwidth - right_left - 4.0f * scale);
+	const vr_ww_geometry_t desktop = VR_WeaponMenu_DesktopGeometry ();
+	const float center_x = vr_weapon_menu_open_vr ? glwidth * 0.5f : desktop.cx;
+	const float center_y = vr_weapon_menu_open_vr ? glheight * 0.5f : desktop.cy;
+	float right_left = center_x + outer_radius + 12.0f * scale;
+	float max_width = q_max (0.0f, glwidth - right_left - 4.0f * scale);
+	/* A desktop wheel near the right edge lists players on its left. */
+	const qboolean players_left = !vr_weapon_menu_open_vr && max_width < 112.0f * scale;
 	int count = 0;
 	int teleport_start;
 	int teleport_count;
@@ -2700,6 +2937,17 @@ static int VR_WeaponMenu_BuildActions (const vr_weapon_menu_catalog_t *catalog,
 	}
 
 	teleport_count = count - teleport_start;
+	if (players_left)
+	{
+		/* Quick save/load move below the ring to make room. */
+		right_left = 4.0f * scale;
+		max_width = q_max (0.0f, center_x - outer_radius - 16.0f * scale);
+		for (int i = 0; i < teleport_start; ++i)
+		{
+			actions[i].left = center_x - actions[i].width * 0.5f;
+			actions[i].top = center_y + outer_radius + 8.0f * scale + i * 29.0f * scale;
+		}
+	}
 	for (int i = 0; i < teleport_count; ++i)
 	{
 		vr_weapon_menu_action_t *action = &actions[teleport_start + i];
@@ -2712,6 +2960,8 @@ static int VR_WeaponMenu_BuildActions (const vr_weapon_menu_catalog_t *catalog,
 		action->width = q_min ((float)strlen (action->label) *
 				CHARACTER_SIZE * scale + 12.0f * scale, max_width);
 		action->left = right_left;
+		if (players_left)
+			action->left = q_max (4.0f * scale, center_x - outer_radius - 12.0f * scale - action->width);
 		action->top = center_y - teleport_count * row_pitch * 0.5f +
 			(row_pitch - row_height) * 0.5f + i * row_pitch;
 	}
@@ -2891,9 +3141,78 @@ static void VR_WeaponMenu_SetSlotGeometry (vr_weapon_menu_visible_t *visible,
 	visible[index].top = center_y - visible[index].height * 0.5f;
 }
 
+/* Desktop: one ring, ordered by wwheel.txt slot where the art names one.
+ * Slots hold their open (fully faded-in) positions; drawing animates them. */
+static void VR_WeaponMenu_LayoutDesktop (vr_weapon_menu_visible_t *visible, int count)
+{
+	const vr_ww_geometry_t g = VR_WeaponMenu_DesktopGeometry ();
+	const float radius = VR_WeaponMenu_DesktopSlotRadius (1.0f) * g.s;
+	int order[VR_WEAPON_MENU_MAX_ENTRIES];
+	for (int i = 0; i < count; ++i)
+		order[i] = i;
+	/* Stable insertion sort by (art slot, catalog order). */
+	for (int i = 1; i < count; ++i)
+	{
+		const int item = order[i];
+		const int key = visible[item].art >= 0 ? vr_ww_art[visible[item].art].slot : 1000 + item;
+		int j = i - 1;
+		while (j >= 0)
+		{
+			const int other = order[j];
+			const int other_key = visible[other].art >= 0 ? vr_ww_art[visible[other].art].slot : 1000 + other;
+			if (other_key <= key)
+				break;
+			order[j + 1] = other;
+			--j;
+		}
+		order[j + 1] = item;
+	}
+	for (int rank = 0; rank < count; ++rank)
+	{
+		vr_weapon_menu_visible_t *slot = &visible[order[rank]];
+		const float angle = 6.28318530718f * rank / count;
+		slot->center_x = g.cx - sinf (angle) * radius;
+		slot->center_y = g.cy - cosf (angle) * radius;
+		slot->width = 2.0f * VR_WW_ICON_HALF_W * g.s;
+		slot->height = 2.0f * VR_WW_ICON_HALF_H * g.s;
+		slot->left = slot->center_x - slot->width * 0.5f;
+		slot->top = slot->center_y - slot->height * 0.5f;
+	}
+}
+
+/* Desktop selection follows the pointer's direction from the wheel centre,
+ * like the rerelease's mouse-driven virtual stick. */
+static int VR_WeaponMenu_DesktopDirectionHit (const vr_weapon_menu_visible_t *visible,
+	int count, float dx, float dy)
+{
+	const vr_ww_geometry_t g = VR_WeaponMenu_DesktopGeometry ();
+	const float length = sqrtf (dx * dx + dy * dy);
+	int best = -1;
+	float best_dot = -FLT_MAX;
+	if (!isfinite (length) || length < 0.2f * VR_WW_RING_INNER * g.s)
+		return -1;
+	for (int i = 0; i < count; ++i)
+	{
+		const float sx = visible[i].center_x - g.cx, sy = visible[i].center_y - g.cy;
+		const float slot_length = sqrtf (sx * sx + sy * sy);
+		const float dot = slot_length > 0.0f ? (dx * sx + dy * sy) / (length * slot_length) : -FLT_MAX;
+		if (visible[i].selectable && dot > best_dot)
+		{
+			best_dot = dot;
+			best = i;
+		}
+	}
+	return best;
+}
+
 static void VR_WeaponMenu_Layout (vr_weapon_menu_visible_t *visible, int count,
 	float outer_radius, float scale)
 {
+	if (!vr_weapon_menu_open_vr)
+	{
+		VR_WeaponMenu_LayoutDesktop (visible, count);
+		return;
+	}
 	const float center_x = glwidth * 0.5f;
 	const float center_y = glheight * 0.5f;
 	const float label_radius = outer_radius * 0.80f;
@@ -3006,6 +3325,8 @@ void VR_WeaponMenu_Open (void)
 	VR_WeaponMenu_CheckDuplicateImpulses ();
 	vr_weapon_menu_open = true;
 	vr_weapon_menu_open_vr = vulkan_globals.stereo_active;
+	memset (&vr_ww_anim, 0, sizeof (vr_ww_anim));
+	vr_ww_anim.last_time = realtime;
 	vr_weapon_menu_xr_invalid_since = vr_weapon_menu_tracking_lost_since = -1.0;
 	vr_weapon_menu_last_tracked_time = Sys_DoubleTime ();
 	vr_weapon_menu_hover_time = -1.0;
@@ -3056,8 +3377,12 @@ static void VR_WeaponMenu_PrepareFrame (const vr_weapon_menu_catalog_t *catalog,
 		layout_radius = VR_WeaponMenu_LayoutPlayspace (vr_weapon_menu_frame.visible,
 			vr_weapon_menu_frame.count, world_units_per_pixel, scale);
 	else
+	{
 		VR_WeaponMenu_Layout (vr_weapon_menu_frame.visible,
 			vr_weapon_menu_frame.count, radius, scale);
+		if (!vr_weapon_menu_open_vr)
+			layout_radius = VR_WW_RING_OUTER * VR_WeaponMenu_DesktopGeometry ().s;
+	}
 	for (int i = 0; i < vr_weapon_menu_frame.count; ++i)
 	{
 		vr_weapon_menu_entry_t *copy = &vr_weapon_menu_frame.entries[i];
@@ -3331,6 +3656,17 @@ static void VR_WeaponMenu_ResolvePreparedSelection (qboolean pointer_valid,
 	if (vr_weapon_menu_open_vr && playspace)
 		selected = VR_WeaponMenu_HitWorld (&vr_weapon_menu_frame,
 			world_from_ndc, ray_origin, ray_direction);
+	else if (pointer_valid && !vr_weapon_menu_open_vr)
+	{
+		/* Until the mouse reports motion after opening, the sampled position
+		 * may predate the move to the wheel's centre. */
+		const vr_ww_geometry_t g = VR_WeaponMenu_DesktopGeometry ();
+		if (vr_weapon_menu_desktop_mouse_serial)
+			selected = VR_WeaponMenu_DesktopDirectionHit (vr_weapon_menu_frame.visible,
+				vr_weapon_menu_frame.count, pointer_x - g.cx, pointer_y - g.cy);
+		else
+			pointer_valid = false;
+	}
 	else if (pointer_valid)
 		selected = VR_WeaponMenu_Hit (vr_weapon_menu_frame.visible,
 			vr_weapon_menu_frame.count, pointer_x, pointer_y, radius);
@@ -3391,8 +3727,9 @@ static void VR_WeaponMenu_ResolveDesktopStickSelection (void)
 	if (isfinite (magnitude) && magnitude > CLAMP (0.0f,
 		vr_weapon_menu_desktop_stick_deadzone, 1.0f))
 	{
-		const float center_x = glwidth * 0.5f;
-		const float center_y = glheight * 0.5f;
+		const vr_ww_geometry_t g = VR_WeaponMenu_DesktopGeometry ();
+		const float center_x = g.cx;
+		const float center_y = g.cy;
 		const float stick_x = vr_weapon_menu_desktop_stick_x / magnitude;
 		const float stick_y = vr_weapon_menu_desktop_stick_y / magnitude;
 		for (int i = 0; i < vr_weapon_menu_frame.count; ++i)
@@ -3949,6 +4286,244 @@ int VR_WeaponMenu_Release (void)
 	return VR_WeaponMenu_ReleaseCatalog (catalog, cl.stats, MAX_CL_STATS, cl.items);
 }
 
+extern qpic_t *Sbar_WeaponMenuAmmoIcon (int ammo_stat);
+
+/* Main thread, once per frame: resolve the wheel's pictures (the pic cache
+ * may be rebuilt between frames) and advance its animation. */
+void VR_WeaponMenu_PrepareDesktop (void)
+{
+	double now = realtime;
+	float dt;
+	if (!vr_ww_ring)
+	{
+		VR_WeaponMenu_BuildRing ();
+		vr_ww_ring = Draw_MakePersistentPicRGBA ("weaponwheel_ring", VR_WW_RING_TEX, VR_WW_RING_TEX, vr_ww_ring_rgba);
+	}
+	for (int i = 0; i < vr_ww_art_count; ++i)
+	{
+		vr_ww_art_t *art = &vr_ww_art[i];
+		art->pic = art->icon_exists ? Draw_TryCachePic (art->icon, TEXPREF_ALPHA | TEXPREF_PAD | TEXPREF_NOPICMIP, PICFLAG_AUTO) : NULL;
+		art->pic_sel = art->icon_sel_exists ? Draw_TryCachePic (art->icon_sel, TEXPREF_ALPHA | TEXPREF_PAD | TEXPREF_NOPICMIP, PICFLAG_AUTO) : NULL;
+		art->icon_exists = art->pic != NULL;
+		art->icon_sel_exists = art->pic_sel != NULL;
+	}
+	if (!vr_weapon_menu_open || vr_weapon_menu_open_vr)
+		return;
+	dt = (float)CLAMP (0.0, now - vr_ww_anim.last_time, 0.1);
+	vr_ww_anim.last_time = now;
+	vr_ww_anim.fade = q_min (1.0f, vr_ww_anim.fade + dt * VR_WeaponMenu_WWValue (&ww_timer_speed, 3.0f, 0.01f, 1000.0f));
+	if (!vr_weapon_menu_frame_valid || vr_weapon_menu_frame.generation != vr_weapon_menu_session_generation)
+		return;
+	{
+		const vr_ww_geometry_t g = VR_WeaponMenu_DesktopGeometry ();
+		const float speed = VR_WeaponMenu_WWValue (&ww_popout_speed, 7.2f, 0.0f, 1000.0f);
+		for (int i = 0; i < vr_weapon_menu_frame.count && i < VR_WEAPON_MENU_MAX_ENTRIES; ++i)
+		{
+			const vr_weapon_menu_visible_t *slot = &vr_weapon_menu_frame.visible[i];
+			const float target = slot->entry->id == vr_weapon_menu_hover_id ? 1.0f : 0.0f;
+			if (vr_ww_anim.popout_id[i] != slot->entry->id)
+			{
+				vr_ww_anim.popout_id[i] = slot->entry->id;
+				vr_ww_anim.popout[i] = 0.0f;
+			}
+			if (vr_ww_anim.popout[i] < target)
+				vr_ww_anim.popout[i] = q_min (target, vr_ww_anim.popout[i] + dt * speed);
+			else
+				vr_ww_anim.popout[i] = q_max (target, vr_ww_anim.popout[i] - dt * speed);
+			if (target > 0.0f)
+			{
+				/* The arrow eases toward the selection by the shorter way round. */
+				const float angle = VR_WeaponMenu_DesktopSlotAngle (slot, &g);
+				if (!vr_ww_anim.arrow_valid)
+				{
+					vr_ww_anim.arrow = angle;
+					vr_ww_anim.arrow_valid = true;
+				}
+				else
+				{
+					float diff = angle - vr_ww_anim.arrow;
+					while (diff > 3.14159265f)
+						diff -= 6.28318531f;
+					while (diff < -3.14159265f)
+						diff += 6.28318531f;
+					vr_ww_anim.arrow += diff * (1.0f - powf (0.75f, dt * 60.0f));
+				}
+			}
+		}
+	}
+}
+
+/* Single player slows while the desktop wheel is open, as the rerelease
+ * lowers its engine rate from 60 to 10 Hz as the wheel fades in. */
+float VR_WeaponMenu_TimeScale (void)
+{
+	if (!vr_weapon_menu_open || vr_weapon_menu_open_vr || !ww_slowmo.value ||
+		!sv.active || svs.maxclients != 1 || cls.demoplayback)
+		return 1.0f;
+	return 1.0f - CLAMP (0.0f, vr_ww_anim.fade, 1.0f) * (50.0f / 60.0f);
+}
+
+void VR_WeaponMenu_InitDesktop (void)
+{
+	Cvar_RegisterVariable (&ww_timer_speed);
+	Cvar_RegisterVariable (&ww_size);
+	Cvar_RegisterVariable (&ww_screen_frac_x);
+	Cvar_RegisterVariable (&ww_screen_frac_y);
+	Cvar_RegisterVariable (&ww_arrow_offset);
+	Cvar_RegisterVariable (&ww_ammo_size);
+	Cvar_RegisterVariable (&ww_underpic_nudge_amount);
+	Cvar_RegisterVariable (&ww_popout_amount);
+	Cvar_RegisterVariable (&ww_popout_speed);
+	Cvar_RegisterVariable (&ww_unavailable_shade_value);
+	Cvar_RegisterVariable (&ww_slowmo);
+}
+
+static void VR_WeaponMenu_DrawDesktopWheel (cb_context_t *cbx, const vr_weapon_menu_visible_t *visible,
+	int count, int selected, const vr_weapon_menu_action_t *actions, int action_count,
+	int pointer_x, int pointer_y)
+{
+	const vr_ww_geometry_t g = VR_WeaponMenu_DesktopGeometry ();
+	const float fade = CLAMP (0.0f, vr_ww_anim.fade, 1.0f);
+	const float radius = VR_WeaponMenu_DesktopSlotRadius (fade) * g.s;
+	const float open_radius = VR_WeaponMenu_DesktopSlotRadius (1.0f) * g.s;
+	const float nudge = VR_WeaponMenu_WWValue (&ww_underpic_nudge_amount, 4.0f, -64.0f, 64.0f) * g.s;
+	const float lift_amount = VR_WeaponMenu_WWValue (&ww_popout_amount, 4.0f, -64.0f, 64.0f) * g.s;
+	const float shade = VR_WeaponMenu_WWValue (&ww_unavailable_shade_value, 80.0f, 0.0f, 255.0f) / 255.0f;
+	const float text_scale = q_max (1.0f, g.s);
+
+	GL_SetCanvas (cbx, CANVAS_DEFAULT);
+	if (vr_ww_ring)
+	{
+		const float size = VR_WW_BACKGROUND * g.s;
+		Draw_SubPicLinear (cbx, g.cx - size * 0.5f, g.cy - size * 0.5f, size, size, vr_ww_ring,
+			0.0f, 0.0f, 1.0f, 1.0f, NULL, fade * 176.0f / 255.0f);
+	}
+
+	for (int i = 0; i < count; ++i)
+	{
+		const vr_weapon_menu_visible_t *slot = &visible[i];
+		const vr_ww_art_t *art = slot->art >= 0 && slot->art < vr_ww_art_count ? &vr_ww_art[slot->art] : NULL;
+		const qboolean is_selected = i == selected;
+		const float popout = i < VR_WEAPON_MENU_MAX_ENTRIES && vr_ww_anim.popout_id[i] == slot->entry->id ?
+			vr_ww_anim.popout[i] : 0.0f;
+		const float lift = popout * lift_amount;
+		const float dx = slot->center_x - g.cx, dy = slot->center_y - g.cy;
+		const float scale_out = open_radius > 0.0f ? radius / open_radius : 1.0f;
+		const float x = g.cx + dx * scale_out, y = g.cy + dy * scale_out;
+		qpic_t *pic = art ? (is_selected && art->pic_sel ? art->pic_sel : (art->pic ? art->pic : art->pic_sel)) : slot->icon;
+		float rgb[3];
+		float level = slot->selectable ? 1.0f : shade;
+		if (is_selected && slot->selectable && !(art && art->pic_sel))
+		{
+			/* Without a highlighted icon the selection pulses, as in the rerelease. */
+			const int pulse = (int)(cosf ((float)realtime * 5.0f) * 63.0f) - 64;
+			level = (float)(pulse & 255) / 255.0f;
+		}
+		rgb[0] = rgb[1] = rgb[2] = level;
+		if (pic && pic->width > 0 && pic->height > 0)
+		{
+			float hh = VR_WW_ICON_HALF_H * g.s;
+			float hw = hh * pic->width / pic->height;
+			const float zero[3] = {0.0f, 0.0f, 0.0f};
+			if (hw > VR_WW_ICON_HALF_W * g.s)
+			{
+				hh *= VR_WW_ICON_HALF_W * g.s / hw;
+				hw = VR_WW_ICON_HALF_W * g.s;
+			}
+			Draw_SubPic (cbx, x - hw + nudge, y - hh + nudge, 2.0f * hw, 2.0f * hh, pic,
+				0.0f, 0.0f, 1.0f, 1.0f, (float *)zero, fade);
+			Draw_SubPic (cbx, x - hw - lift, y - hh - lift, 2.0f * hw, 2.0f * hh, pic,
+				0.0f, 0.0f, 1.0f, 1.0f, rgb, fade);
+		}
+		else if (slot->label)
+		{
+			/* No icon: the weapon's name, with the same shadow and lift. */
+			const float label_scale = text_scale * 1.25f;
+			const float width = strlen (slot->label) * CHARACTER_SIZE * label_scale;
+			const float lx = x - width * 0.5f, ly = y - CHARACTER_SIZE * label_scale * 0.5f;
+			GL_SetCanvasColor (0.0f, 0.0f, 0.0f, fade);
+			Draw_String_Scaled (cbx, lx + nudge * 0.5f, ly + nudge * 0.5f, slot->label, label_scale);
+			GL_SetCanvasColor (level, level, level, fade);
+			Draw_String_Scaled (cbx, lx - lift, ly - lift, slot->label, label_scale);
+			GL_SetCanvasColor (1.0f, 1.0f, 1.0f, 1.0f);
+		}
+	}
+
+	if (vr_ww_anim.arrow_valid)
+	{
+		/* A triangle in the hub pointing at the selection: grey base, white tip. */
+		const float d = VR_WeaponMenu_WWValue (&ww_arrow_offset, 102.0f, 0.0f, 4096.0f) * g.s;
+		const float a = vr_ww_anim.arrow;
+		const float dir_x = -sinf (a), dir_y = -cosf (a), side_x = cosf (a), side_y = -sinf (a);
+		const float tip = d / 1.171875f, base = d / 1.4f, half = d / 7.03125f;
+		float xy[6];
+		byte rgba[12];
+		xy[0] = g.cx + dir_x * base - side_x * half;
+		xy[1] = g.cy + dir_y * base - side_y * half;
+		xy[2] = g.cx + dir_x * tip;
+		xy[3] = g.cy + dir_y * tip;
+		xy[4] = g.cx + dir_x * base + side_x * half;
+		xy[5] = g.cy + dir_y * base + side_y * half;
+		for (int v = 0; v < 3; ++v)
+		{
+			const byte level = v == 1 ? 255 : 64;
+			rgba[v * 4] = rgba[v * 4 + 1] = rgba[v * 4 + 2] = level;
+			rgba[v * 4 + 3] = (byte)(fade * 255.0f);
+		}
+		Draw_Triangle (cbx, xy, rgba);
+	}
+
+	if (selected >= 0)
+	{
+		/* The hub shows the selection's ammo: its icon, the count under it,
+		 * and the weapon's name. */
+		const vr_weapon_menu_visible_t *slot = &visible[selected];
+		qpic_t *ammo_icon = slot->ammo >= 0 ? Sbar_WeaponMenuAmmoIcon (slot->entry->ammo_stat) : NULL;
+		const float digit = VR_WeaponMenu_WWValue (&ww_ammo_size, 24.0f, 4.0f, 256.0f) * g.s;
+		float y = g.cy - (ammo_icon ? digit * 0.9f : digit * 0.5f);
+		GL_SetCanvasColor (1.0f, 1.0f, 1.0f, fade);
+		if (ammo_icon)
+		{
+			const float size = digit * 1.2f;
+			Draw_SubPic (cbx, g.cx - size * 0.5f, y - size * 0.5f, size, size, ammo_icon,
+				0.0f, 0.0f, 1.0f, 1.0f, NULL, fade);
+			y += size * 0.5f + 2.0f * g.s;
+		}
+		if (slot->ammo >= 0)
+		{
+			char count_text[16];
+			const float scale = digit / CHARACTER_SIZE;
+			q_snprintf (count_text, sizeof (count_text), "%d", slot->ammo);
+			Draw_String_Scaled (cbx, g.cx - strlen (count_text) * CHARACTER_SIZE * scale * 0.5f, y,
+				count_text, scale);
+			y += digit + 2.0f * g.s;
+		}
+		if (slot->label)
+		{
+			char name[24];
+			float name_scale = text_scale;
+			q_strlcpy (name, slot->label, sizeof (name));
+			while (name_scale > 0.5f && strlen (name) * CHARACTER_SIZE * name_scale > 1.7f * VR_WW_RING_INNER * g.s)
+				name_scale *= 0.9f;
+			GL_SetCanvasColor (0.85f, 0.85f, 0.85f, fade);
+			Draw_String_Scaled (cbx, g.cx - strlen (name) * CHARACTER_SIZE * name_scale * 0.5f,
+				slot->ammo >= 0 ? y : g.cy - CHARACTER_SIZE * name_scale * 0.5f, name, name_scale);
+		}
+		GL_SetCanvasColor (1.0f, 1.0f, 1.0f, 1.0f);
+	}
+
+	if (action_count > 0)
+	{
+		/* Quick save/load and co-op rows are picked with the pointer. */
+		const float scale = CLAMP (0.85f, q_min (glwidth, glheight) / 720.0f, 1.5f);
+		VR_WeaponMenu_Actions (cbx, (vr_weapon_menu_action_t *)actions, action_count, scale,
+			pointer_x, pointer_y, true, vr_weapon_menu_hover_id);
+		Draw_Fill (cbx, pointer_x - 5.0f * scale, pointer_y - scale, 11.0f * scale, 2.0f * scale, 15, 0.95f);
+		Draw_Fill (cbx, pointer_x - scale, pointer_y - 5.0f * scale, 2.0f * scale, 11.0f * scale, 15, 0.95f);
+	}
+	GL_SetCanvasColor (1.0f, 1.0f, 1.0f, 1.0f);
+}
+
 void VR_WeaponMenu_DrawCatalog (struct cb_context_s *context,
 	const vr_weapon_menu_catalog_t *catalog, const int *stats, size_t num_stats,
 	int client_items)
@@ -3999,6 +4574,12 @@ void VR_WeaponMenu_DrawCatalog (struct cb_context_s *context,
 				break;
 			}
 
+	if (!vr_weapon_menu_open_vr)
+	{
+		VR_WeaponMenu_DrawDesktopWheel (cbx, visible, count, selected, actions, action_count,
+			pointer_x, pointer_y);
+		return;
+	}
 	GL_SetCanvas (cbx, CANVAS_DEFAULT);
 	R_BindGraphicsPipeline (cbx, PIPELINE_BASIC_BLEND);
 	if (!vr_weapon_menu_open_vr)

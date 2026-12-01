@@ -73,6 +73,8 @@ static void IN_VRWeaponMenuRestoreCapture (void)
 {
 	const qboolean restore = in_vr_weaponmenu_desktop_capture;
 	in_vr_weaponmenu_desktop_capture = false;
+	if (restore)
+		IN_DesktopWeaponMenuCursor (false);
 	IN_ClearStates ();
 	if (restore && IN_DesktopWeaponMenuCaptureAllowed ())
 		IN_Activate ();
@@ -181,6 +183,10 @@ static void IN_VRWeaponMenuDown (void)
 			IN_Deactivate (true);
 		}
 		VR_WeaponMenu_Open ();
+		/* As in the rerelease, no cursor: the pointer starts at the wheel's
+		 * centre and its direction picks the slot. */
+		if (in_vr_weaponmenu_desktop_capture && VR_WeaponMenu_IsOpen ())
+			IN_DesktopWeaponMenuCursor (true);
 		if (!VR_WeaponMenu_IsOpen ())
 		{
 			Key_InvalidateDesktopWeaponMenuCommand ();
@@ -1395,6 +1401,7 @@ CL_InitInput
 void CL_InitInput (void)
 {
 	Cvar_RegisterVariable (&vr_weaponmenu_player_teleport);
+	VR_WeaponMenu_InitDesktop ();
 	Cmd_AddCommand_ServerCommand ("vr_weapon_contact_haptic",
 		CL_VRWeaponContactHaptic_f);
 	Cmd_AddCommand ("+vr_weaponmenu", IN_VRWeaponMenuDown);

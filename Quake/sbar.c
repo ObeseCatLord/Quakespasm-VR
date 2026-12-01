@@ -312,6 +312,14 @@ qpic_t *Sbar_WeaponMenuIcon (int item_bit)
 	return NULL;
 }
 
+/* The wheel's hub shows the selected weapon's ammo icon. */
+qpic_t *Sbar_WeaponMenuAmmoIcon (int ammo_stat)
+{
+	if (ammo_stat >= STAT_SHELLS && ammo_stat <= STAT_CELLS)
+		return sb_ammo[ammo_stat - STAT_SHELLS];
+	return NULL;
+}
+
 /*
 ===============
 Sbar_Init -- johnfitz -- rewritten

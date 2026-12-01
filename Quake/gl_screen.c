@@ -2338,10 +2338,26 @@ static void SCR_VRWeaponMenuPrepare (void)
 			vr_weapon_menu_anchor.valid = 0;
 			return;
 		}
-		/* The helper intentionally clears roll for generic menus. The weapon
-		 * wheel keeps the current headset roll in its own prepared frame. */
-		vr_weapon_menu_anchor.angles[ROLL] = view_angles[ROLL];
+		/* The helper clears roll, so the wheel stays level when the head
+		 * tilts. */
+		vr_weapon_menu_anchor.angles[ROLL] = 0.0f;
 		AngleVectors (vr_weapon_menu_anchor.angles, forward, right, up);
+	}
+	/* Keep the wheel upright: its up axis is world up projected onto the
+	 * panel, whatever the roll of the head or of the opening hand. */
+	{
+		const vec3_t world_up = {0.0f, 0.0f, 1.0f};
+		vec3_t level_right, level_up;
+		CrossProduct (forward, world_up, level_right);
+		if (VectorNormalize (level_right) > 0.0f)
+		{
+			CrossProduct (level_right, forward, level_up);
+			if (VectorNormalize (level_up) > 0.0f)
+			{
+				VectorCopy (level_right, right);
+				VectorCopy (level_up, up);
+			}
+		}
 	}
 	VectorScale (up, -1.0f, down);
 	VectorCopy (forward, normal);
@@ -2974,6 +2990,7 @@ void SCR_UpdateScreen (qboolean use_tasks)
 	VR_WeaponMenu_ObserveActive ();
 	VR_WeaponMenu_PreloadModels ();
 	VR_WeaponMenu_PrepareModels ();
+	VR_WeaponMenu_PrepareDesktop ();
 	/* XR synchronizes the previous GUI task in GL_BeginRendering. Sample the
 	 * current console animation before deciding whether its HUD reserves rows;
 	 * keep desktop console updates in the original setup task. */

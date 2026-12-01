@@ -1123,6 +1123,49 @@ void Draw_Fill (cb_context_t *cbx, float x, float y, float w, float h, int c, fl
 	vkCmdDraw (cbx->cb, 6, 1, 0, 0);
 }
 
+/* A flat triangle in canvas units with per-vertex RGBA colours. */
+void Draw_Triangle (cb_context_t *cbx, const float xy[6], const byte rgba[12])
+{
+	VkBuffer	   buffer;
+	VkDeviceSize   buffer_offset;
+	basicvertex_t *vertices = (basicvertex_t *)R_VertexAllocate (3 * sizeof (basicvertex_t), &buffer, &buffer_offset);
+
+	memset (vertices, 0, 3 * sizeof (basicvertex_t));
+	for (int i = 0; i < 3; ++i)
+	{
+		vertices[i].position[0] = xy[i * 2];
+		vertices[i].position[1] = xy[i * 2 + 1];
+		vertices[i].color[0] = rgba[i * 4];
+		vertices[i].color[1] = rgba[i * 4 + 1];
+		vertices[i].color[2] = rgba[i * 4 + 2];
+		vertices[i].color[3] = (byte)(rgba[i * 4 + 3] * draw_opacity);
+	}
+	vkCmdBindVertexBuffers (cbx->cb, 0, 1, &buffer, &buffer_offset);
+	R_BindGraphicsPipeline (cbx, PIPELINE_BASIC_NOTEX_BLEND);
+	vkCmdDraw (cbx->cb, 3, 1, 0, 0);
+}
+
+/* A pic made from engine-generated RGBA pixels. It is not in the pic cache, so
+ * it survives game changes; rgba must stay valid for texture reloads. Main
+ * thread only. */
+qpic_t *Draw_MakePersistentPicRGBA (const char *name, int width, int height, byte *rgba)
+{
+	qpic_t *pic = (qpic_t *)Mem_Alloc (sizeof (qpic_t) + sizeof (glpic_t));
+	glpic_t gl;
+	if (!pic)
+		return NULL;
+	pic->width = width;
+	pic->height = height;
+	gl.gltexture = TexMgr_LoadImage (NULL, name, width, height, SRC_RGBA, rgba, "", (src_offset_t)rgba,
+		TEXPREF_ALPHA | TEXPREF_LINEAR | TEXPREF_PERSIST | TEXPREF_NOPICMIP);
+	gl.sl = 0;
+	gl.sh = 1;
+	gl.tl = 0;
+	gl.th = 1;
+	memcpy (&pic->data, &gl, sizeof (gl));
+	return pic;
+}
+
 /*
 ================
 Draw_FadeScreen

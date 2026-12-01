@@ -28,6 +28,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "steam.h"
 #include "tasks.h"
 #include "vr_input.h"
+#include "vr_weapon_menu.h"
 #include <setjmp.h>
 #ifdef _DEBUG
 #include "gl_heap.h"
@@ -958,6 +959,8 @@ qboolean Host_FilterTime (float time)
 
 	host_frametime = host_rawframetime = delta_since_last_frame;
 	oldrealtime = realtime;
+	/* Single player slows while the desktop weapon wheel is open. */
+	host_frametime *= VR_WeaponMenu_TimeScale ();
 
 	if (cls.demoplayback && cls.demospeed != 1.f && cls.demospeed > 0.f)
 		host_frametime *= cls.demospeed;
@@ -1367,6 +1370,7 @@ static void _Host_Frame (double time)
 			}
 
 			accumtime -= host_frametime;
+			host_frametime *= VR_WeaponMenu_TimeScale ();
 			if (host_timescale.value > 0)
 				host_frametime *= host_timescale.value;
 			else if (host_framerate.value)
