@@ -1767,6 +1767,49 @@ void Draw_String_3D (cb_context_t *cbx, vec3_t coords, float size, const char *s
 	vulkan_globals.vk_cmd_draw (cbx->cb, num_verts, 1, 0, 0);
 }
 
+/* A textured, alpha-blended quad in the scene (depth tested, not written):
+ * pic centred at origin with the given half extents along right and up. */
+void Draw_Pic_3D (cb_context_t *cbx, qpic_t *pic, const vec3_t origin, const vec3_t right, const vec3_t up,
+	float half_width, float half_height, float alpha)
+{
+	glpic_t		   gl;
+	VkBuffer	   buffer;
+	VkDeviceSize   buffer_offset;
+	basicvertex_t  corners[4];
+	basicvertex_t *vertices;
+	static const float st[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+	static const float side[4][2] = {{-1, 1}, {1, 1}, {1, -1}, {-1, -1}};
+	if (!pic || alpha <= 0.0f)
+		return;
+	memcpy (&gl, pic->data, sizeof (gl));
+	if (!gl.gltexture)
+		return;
+	vertices = (basicvertex_t *)R_VertexAllocate (6 * sizeof (basicvertex_t), &buffer, &buffer_offset);
+	for (int i = 0; i < 4; ++i)
+	{
+		for (int k = 0; k < 3; ++k)
+			corners[i].position[k] = origin[k] + side[i][0] * half_width * right[k] + side[i][1] * half_height * up[k];
+		corners[i].texcoord[0] = gl.sl + st[i][0] * (gl.sh - gl.sl);
+		corners[i].texcoord[1] = gl.tl + st[i][1] * (gl.th - gl.tl);
+		corners[i].color[0] = corners[i].color[1] = corners[i].color[2] = 255;
+		corners[i].color[3] = (byte)(CLAMP (0.0f, alpha, 1.0f) * 255.0f);
+	}
+	vertices[0] = corners[0];
+	vertices[1] = corners[1];
+	vertices[2] = corners[2];
+	vertices[3] = corners[2];
+	vertices[4] = corners[3];
+	vertices[5] = corners[0];
+	R_BindGraphicsPipeline (cbx, PIPELINE_COOP_NAMETAG);
+	R_PushConstants (cbx, VK_SHADER_STAGE_ALL_GRAPHICS, 0,
+		sizeof (vulkan_globals.view_projection_matrix), vulkan_globals.view_projection_matrix);
+	Fog_DisableGFog (cbx);
+	vulkan_globals.vk_cmd_bind_vertex_buffers (cbx->cb, 0, 1, &buffer, &buffer_offset);
+	vulkan_globals.vk_cmd_bind_descriptor_sets (cbx->cb, VK_PIPELINE_BIND_POINT_GRAPHICS,
+		cbx->current_pipeline.layout.handle, 0, 1, &gl.gltexture->descriptor_set, 0, NULL);
+	vulkan_globals.vk_cmd_draw (cbx->cb, 6, 1, 0, 0);
+}
+
 /* Co-op name tags reuse world glyph geometry and scene projection. Their
  * late scene pipelines test depth without writing it, as in OpenVR. */
 void Draw_String_3DColor (cb_context_t *cbx, const vec3_t origin, const vec3_t right, const vec3_t up,

@@ -8,10 +8,9 @@ struct cb_context_s;
 extern cvar_t vr_weaponmenu_player_teleport;
 
 /* Desktop wheel: per-frame main-thread preparation, the single-player time
- * scale while it is open, its centre as a fraction of the window, and cvars. */
+ * scale while it is open, and its cvars. */
 void VR_WeaponMenu_PrepareDesktop (void);
 float VR_WeaponMenu_TimeScale (void);
-void VR_WeaponMenu_DesktopCenterFraction (float *fx, float *fy);
 void VR_WeaponMenu_InitDesktop (void);
 
 /* Stable catalog identities let the same screen-space picker serve later

@@ -384,6 +384,10 @@ cvar_t ww_slowmo = {"ww_slowmo", "1", CVAR_ARCHIVE};
 #define VR_WW_ICON_HALF_W 48.0f
 #define VR_WW_ICON_HALF_H 32.0f
 #define VR_WW_RING_TEX 256
+/* Weapons past the first eight go on a second, outer ring. */
+#define VR_WW_RING_CAPACITY 8
+#define VR_WW_RING2_STEP 105.0f
+#define VR_WW_RING2_OUTER 285.0f
 
 typedef struct
 {
@@ -409,13 +413,14 @@ typedef struct
 } vr_ww_anim_t;
 
 static vr_ww_anim_t vr_ww_anim;
+static qboolean vr_ww_two_rings;
 /* The desktop pointer is virtual: the wheel centre plus the cursor's motion
  * since its first report after opening, so it works where the cursor cannot
  * be moved to the wheel (some Wayland compositors refuse warps). */
 static qboolean vr_ww_origin_valid;
 static int vr_ww_origin_x, vr_ww_origin_y, vr_ww_raw_x, vr_ww_raw_y;
-static qpic_t *vr_ww_ring;
-static byte vr_ww_ring_rgba[VR_WW_RING_TEX * VR_WW_RING_TEX * 4];
+static qpic_t *vr_ww_ring[2];
+static byte vr_ww_ring_rgba[2][VR_WW_RING_TEX * VR_WW_RING_TEX * 4];
 
 typedef struct
 {
@@ -437,19 +442,12 @@ static vr_ww_geometry_t VR_WeaponMenu_DesktopGeometry (void)
 	g.s = q_min (w, h) / size;
 	g.cx = VR_WeaponMenu_WWValue (&ww_screen_frac_x, 0.76f, 0.0f, 1.0f) * w;
 	g.cy = VR_WeaponMenu_WWValue (&ww_screen_frac_y, 0.5f, 0.0f, 1.0f) * h;
-	half = VR_WW_RING_OUTER * g.s;
+	half = (vr_ww_two_rings ? VR_WW_RING2_OUTER : VR_WW_RING_OUTER) * g.s;
 	if (w > 2.0f * half)
 		g.cx = CLAMP (half, g.cx, w - half);
 	if (h > 2.0f * half)
 		g.cy = CLAMP (half, g.cy, h - half);
 	return g;
-}
-
-void VR_WeaponMenu_DesktopCenterFraction (float *fx, float *fy)
-{
-	const vr_ww_geometry_t g = VR_WeaponMenu_DesktopGeometry ();
-	*fx = glwidth > 0 ? g.cx / glwidth : 0.5f;
-	*fy = glheight > 0 ? g.cy / glheight : 0.5f;
 }
 
 /* Icons fly in from 2.5 to 1.35 arrow offsets as the wheel fades in. */
@@ -541,15 +539,22 @@ static void VR_WeaponMenu_LoadWheelArt (void)
 
 /* A dark ring with a soft drop shadow and a grey hub, in the proportions of
  * the rerelease's wheel background (which is not redistributable). */
-static void VR_WeaponMenu_BuildRing (void)
+/* Background width in wheel units for a band ending at outer_units. */
+static float VR_WeaponMenu_RingBackground (float outer_units)
 {
-	const float outer = VR_WW_RING_OUTER / (VR_WW_BACKGROUND * 0.5f);
-	const float inner = VR_WW_RING_INNER / (VR_WW_BACKGROUND * 0.5f);
+	return VR_WW_BACKGROUND * outer_units / VR_WW_RING_OUTER;
+}
+
+static void VR_WeaponMenu_BuildRing (byte *rgba, float outer_units)
+{
+	const float half = 0.5f * VR_WeaponMenu_RingBackground (outer_units);
+	const float outer = outer_units / half;
+	const float inner = VR_WW_RING_INNER / half;
 	const float px = 2.0f / VR_WW_RING_TEX;
 	for (int y = 0; y < VR_WW_RING_TEX; ++y)
 		for (int x = 0; x < VR_WW_RING_TEX; ++x)
 		{
-			byte *out = &vr_ww_ring_rgba[(y * VR_WW_RING_TEX + x) * 4];
+			byte *out = &rgba[(y * VR_WW_RING_TEX + x) * 4];
 			const float u = (x + 0.5f) * px - 1.0f, v = (y + 0.5f) * px - 1.0f;
 			const float r = sqrtf (u * u + v * v);
 			unsigned hash = (unsigned)(x / 2) * 73856093u ^ (unsigned)(y / 2) * 19349663u;
@@ -2616,7 +2621,7 @@ void VR_WeaponMenu_PrepareModels (void)
 	vr_weapon_menu_visible_t visible[VR_WEAPON_MENU_MAX_ENTRIES];
 	int count;
 
-	if (!VR_WeaponMenu_IsOpenVR () || !VR_WeaponMenu_SessionValid ())
+	if (!vr_weapon_menu_open || !VR_WeaponMenu_SessionValid ())
 		return;
 	catalog = VR_WeaponMenu_CurrentCatalog ();
 	/* The cache lives for the map and catalog, not for one wheel opening:
@@ -3172,12 +3177,19 @@ static void VR_WeaponMenu_LayoutDesktop (vr_weapon_menu_visible_t *visible, int 
 		}
 		order[j + 1] = item;
 	}
+	vr_ww_two_rings = count > VR_WW_RING_CAPACITY;
 	for (int rank = 0; rank < count; ++rank)
 	{
 		vr_weapon_menu_visible_t *slot = &visible[order[rank]];
-		const float angle = 6.28318530718f * rank / count;
-		slot->center_x = g.cx - sinf (angle) * radius;
-		slot->center_y = g.cy - cosf (angle) * radius;
+		const qboolean outer = rank >= VR_WW_RING_CAPACITY;
+		const int in_ring = outer ? count - VR_WW_RING_CAPACITY : q_min (count, VR_WW_RING_CAPACITY);
+		const int index = outer ? rank - VR_WW_RING_CAPACITY : rank;
+		/* The outer ring sits half an inner slot round, between the inner icons. */
+		const float angle = 6.28318530718f * index / in_ring +
+			(outer ? 3.14159265f / VR_WW_RING_CAPACITY : 0.0f);
+		const float ring_radius = radius + (outer ? VR_WW_RING2_STEP * g.s : 0.0f);
+		slot->center_x = g.cx - sinf (angle) * ring_radius;
+		slot->center_y = g.cy - cosf (angle) * ring_radius;
 		slot->width = 2.0f * VR_WW_ICON_HALF_W * g.s;
 		slot->height = 2.0f * VR_WW_ICON_HALF_H * g.s;
 		slot->left = slot->center_x - slot->width * 0.5f;
@@ -3188,19 +3200,26 @@ static void VR_WeaponMenu_LayoutDesktop (vr_weapon_menu_visible_t *visible, int 
 /* Desktop selection follows the pointer's direction from the wheel centre,
  * like the rerelease's mouse-driven virtual stick. */
 static int VR_WeaponMenu_DesktopDirectionHit (const vr_weapon_menu_visible_t *visible,
-	int count, float dx, float dy)
+	int count, float dx, float dy, qboolean stick)
 {
 	const vr_ww_geometry_t g = VR_WeaponMenu_DesktopGeometry ();
 	const float length = sqrtf (dx * dx + dy * dy);
 	int best = -1;
 	float best_dot = -FLT_MAX;
-	if (!isfinite (length) || length < 0.2f * VR_WW_RING_INNER * g.s)
+	/* With two rings, the distance picks the ring: past the midpoint between
+	 * them (or a full stick deflection) is the outer one. */
+	const float inner_radius = VR_WeaponMenu_DesktopSlotRadius (1.0f) * g.s;
+	const float boundary = inner_radius + 0.5f * VR_WW_RING2_STEP * g.s;
+	const qboolean want_outer = vr_ww_two_rings && (stick ? length > 0.9f : length > boundary);
+	if (!isfinite (length) || length < (stick ? 0.0f : 0.2f * VR_WW_RING_INNER * g.s))
 		return -1;
 	for (int i = 0; i < count; ++i)
 	{
 		const float sx = visible[i].center_x - g.cx, sy = visible[i].center_y - g.cy;
 		const float slot_length = sqrtf (sx * sx + sy * sy);
 		const float dot = slot_length > 0.0f ? (dx * sx + dy * sy) / (length * slot_length) : -FLT_MAX;
+		if (vr_ww_two_rings && (slot_length > boundary) != want_outer)
+			continue;
 		if (visible[i].selectable && dot > best_dot)
 		{
 			best_dot = dot;
@@ -3666,7 +3685,7 @@ static void VR_WeaponMenu_ResolvePreparedSelection (qboolean pointer_valid,
 	{
 		const vr_ww_geometry_t g = VR_WeaponMenu_DesktopGeometry ();
 		selected = VR_WeaponMenu_DesktopDirectionHit (vr_weapon_menu_frame.visible,
-			vr_weapon_menu_frame.count, pointer_x - g.cx, pointer_y - g.cy);
+			vr_weapon_menu_frame.count, pointer_x - g.cx, pointer_y - g.cy, false);
 	}
 	else if (pointer_valid)
 		selected = VR_WeaponMenu_Hit (vr_weapon_menu_frame.visible,
@@ -3718,7 +3737,6 @@ static void VR_WeaponMenu_ResolvePreparedSelection (qboolean pointer_valid,
 static void VR_WeaponMenu_ResolveDesktopStickSelection (void)
 {
 	int selected = -1;
-	float best_dot = -FLT_MAX;
 	const float magnitude = sqrtf (vr_weapon_menu_desktop_stick_x * vr_weapon_menu_desktop_stick_x +
 		vr_weapon_menu_desktop_stick_y * vr_weapon_menu_desktop_stick_y);
 
@@ -3728,24 +3746,11 @@ static void VR_WeaponMenu_ResolveDesktopStickSelection (void)
 	if (isfinite (magnitude) && magnitude > CLAMP (0.0f,
 		vr_weapon_menu_desktop_stick_deadzone, 1.0f))
 	{
-		const vr_ww_geometry_t g = VR_WeaponMenu_DesktopGeometry ();
-		const float center_x = g.cx;
-		const float center_y = g.cy;
-		const float stick_x = vr_weapon_menu_desktop_stick_x / magnitude;
-		const float stick_y = vr_weapon_menu_desktop_stick_y / magnitude;
-		for (int i = 0; i < vr_weapon_menu_frame.count; ++i)
-		{
-			const vr_weapon_menu_visible_t *visible = &vr_weapon_menu_frame.visible[i];
-			const float dx = visible->center_x - center_x;
-			const float dy = visible->center_y - center_y;
-			const float distance = sqrtf (dx * dx + dy * dy);
-			const float dot = distance > 0.0f ? (stick_x * dx + stick_y * dy) / distance : -FLT_MAX;
-			if (visible->selectable && isfinite (dot) && dot > best_dot)
-			{
-				best_dot = dot;
-				selected = i;
-			}
-		}
+		/* The stick's direction picks the slot; a full deflection, the
+		 * outer ring. */
+		selected = VR_WeaponMenu_DesktopDirectionHit (vr_weapon_menu_frame.visible,
+			vr_weapon_menu_frame.count, vr_weapon_menu_desktop_stick_x,
+			vr_weapon_menu_desktop_stick_y, true);
 	}
 	if (selected >= 0)
 	{
@@ -3873,9 +3878,130 @@ static void VR_WeaponMenu_DrawWorldActions (cb_context_t *cbx,
 	}
 }
 
+/* Desktop: the ring and the weapons' pickup models (held models where there
+ * is no pickup) on a plane just in front of the camera, mapped so that they
+ * land on the 2D wheel's slots. Drawn after the held weapon in the scene's
+ * nearest depth range, so walls and the weapon cannot cover them. */
+static int VR_WeaponMenu_DrawDesktopModels (cb_context_t *cbx)
+{
+	const vr_weapon_menu_frame_t *frame = &vr_weapon_menu_frame;
+	const vr_ww_geometry_t g = VR_WeaponMenu_DesktopGeometry ();
+	const float distance = 12.0f;
+	const float fade = CLAMP (0.0f, vr_ww_anim.fade, 1.0f);
+	const float open_radius = VR_WeaponMenu_DesktopSlotRadius (1.0f) * g.s;
+	const float radius = VR_WeaponMenu_DesktopSlotRadius (fade) * g.s;
+	const float scale_out = open_radius > 0.0f ? radius / open_radius : 1.0f;
+	const float lift_amount = VR_WeaponMenu_WWValue (&ww_popout_amount, 4.0f, -64.0f, 64.0f) * g.s;
+	const float shade = VR_WeaponMenu_WWValue (&ww_unavailable_shade_value, 80.0f, 0.0f, 255.0f) / 255.0f;
+	float vx, vy, vw, vh, tan_x, tan_y, units_per_px;
+	int aliaspolys = 0;
+	vec3_t center;
+
+	if (!cbx || !vr_weapon_menu_open || vr_weapon_menu_open_vr || !vr_weapon_menu_frame_valid ||
+		frame->generation != vr_weapon_menu_session_generation || glwidth <= 0 || glheight <= 0 ||
+		vid.width <= 0 || vid.height <= 0 || !(r_refdef.fov_x > 0.0f) || !(r_refdef.fov_y > 0.0f))
+		return 0;
+	/* Canvas pixels -> the 3D view's normalised coordinates -> the plane. */
+	vx = (float)r_refdef.vrect.x / vid.width * glwidth;
+	vy = (float)r_refdef.vrect.y / vid.height * glheight;
+	vw = (float)r_refdef.vrect.width / vid.width * glwidth;
+	vh = (float)r_refdef.vrect.height / vid.height * glheight;
+	if (!(vw > 0.0f) || !(vh > 0.0f))
+		return 0;
+	tan_x = tanf (r_refdef.fov_x * (float)M_PI / 360.0f);
+	tan_y = tanf (r_refdef.fov_y * (float)M_PI / 360.0f);
+	units_per_px = distance * tan_x * 2.0f / vw;
+#define VR_WW_TO_WORLD(px, py, out) \
+	do \
+	{ \
+		const float nx = ((px) - vx) / vw * 2.0f - 1.0f, ny = ((py) - vy) / vh * 2.0f - 1.0f; \
+		for (int k = 0; k < 3; ++k) \
+			(out)[k] = r_origin[k] + distance * (vpn[k] + nx * tan_x * vright[k] - ny * tan_y * vup[k]); \
+	} while (0)
+
+	{
+		const VkViewport near_range = {r_scene_vrect.x, r_scene_vrect.y, r_scene_vrect.width, r_scene_vrect.height, 0.95f, 1.0f};
+		vkCmdSetViewport (cbx->cb, 0, 1, &near_range);
+	}
+	VR_WW_TO_WORLD (g.cx, g.cy, center);
+	{
+		qpic_t *ring = vr_ww_ring[vr_ww_two_rings ? 1 : 0];
+		const float half = 0.5f * VR_WeaponMenu_RingBackground (vr_ww_two_rings ? VR_WW_RING2_OUTER : VR_WW_RING_OUTER) *
+			g.s * units_per_px;
+		Draw_Pic_3D (cbx, ring, center, vright, vup, half, half, fade * 176.0f / 255.0f);
+	}
+	for (int i = 0; i < frame->count && i < VR_WEAPON_MENU_MAX_ENTRIES; ++i)
+	{
+		const vr_weapon_menu_visible_t *slot = &frame->visible[i];
+		const qmodel_t *model = frame->model[i];
+		const qboolean selected = slot->entry->id == vr_weapon_menu_hover_id;
+		const float popout = vr_ww_anim.popout_id[i] == slot->entry->id ? vr_ww_anim.popout[i] : 0.0f;
+		const float lift = popout * lift_amount;
+		const float px = g.cx + (slot->center_x - g.cx) * scale_out - lift;
+		const float py = g.cy + (slot->center_y - g.cy) * scale_out - lift;
+		float size[3], mid[3], fit, offset[3], length;
+		qboolean along_y;
+		vec3_t world, forward, right, up, tint;
+		entity_t entity;
+		if (!model || !frame->geometry[i])
+			continue;
+		{
+			/* The first frame's own bounds: model mins/maxs are padded for
+			 * rotation and say nothing about the mesh's long side. */
+			const aliashdr_t *hdr = frame->geometry[i];
+			for (int k = 0; k < 3; ++k)
+			{
+				float lo = model->mins[k], hi = model->maxs[k];
+				if (hdr->numframes > 0 && hdr->frames[0].bboxmax.v[k] > hdr->frames[0].bboxmin.v[k])
+				{
+					lo = hdr->scale_origin[k] + hdr->scale[k] * hdr->frames[0].bboxmin.v[k];
+					hi = hdr->scale_origin[k] + hdr->scale[k] * hdr->frames[0].bboxmax.v[k];
+				}
+				size[k] = hi - lo;
+				mid[k] = 0.5f * (hi + lo);
+			}
+		}
+		/* Side view: the model's longer horizontal side across the slot (held
+		 * models often point along another axis than pickups), its height up it. */
+		along_y = size[1] > size[0];
+		length = along_y ? size[1] : size[0];
+		if (!(length > 0.0f) || !(size[2] > 0.0f))
+			continue;
+		fit = q_min (2.0f * VR_WW_ICON_HALF_W * g.s / length, 2.0f * VR_WW_ICON_HALF_H * g.s / size[2]) *
+			units_per_px * (1.0f + 0.2f * popout);
+		if (!isfinite (fit) || fit <= 0.0f)
+			continue;
+		memset (&entity, 0, sizeof (entity));
+		entity.angles[YAW] = r_refdef.viewangles[YAW] - (along_y ? 0.0f : 90.0f);
+		entity.angles[ROLL] = -r_refdef.viewangles[PITCH];
+		AngleVectors (entity.angles, forward, right, up);
+		for (int k = 0; k < 3; ++k)
+			offset[k] = fit * (mid[0] * forward[k] - mid[1] * right[k] + mid[2] * up[k]);
+		VR_WW_TO_WORLD (px, py, world);
+		VectorSubtract (world, offset, entity.origin);
+		entity.netstate.scale = ENTSCALE_DEFAULT;
+		entity.model = (qmodel_t *)model;
+		entity.colormap = vid.colormap;
+		entity.alpha = ENTALPHA_ENCODE (1.0f);
+		{
+			const float level = !slot->selectable ? shade * 2.0f : (selected ? 2.6f : 1.9f);
+			tint[0] = tint[1] = tint[2] = level;
+		}
+		R_DrawPreparedWheelAliasModel (cbx, &entity, frame->geometry[i], tint, fit, &aliaspolys);
+	}
+#undef VR_WW_TO_WORLD
+	{
+		const VkViewport full_range = {r_scene_vrect.x, r_scene_vrect.y, r_scene_vrect.width, r_scene_vrect.height, 0.0f, 1.0f};
+		vkCmdSetViewport (cbx->cb, 0, 1, &full_range);
+	}
+	return aliaspolys;
+}
+
 int VR_WeaponMenu_DrawModels (struct cb_context_s *context)
 {
 	cb_context_t *cbx = (cb_context_t *)context;
+	if (vr_weapon_menu_open && !vr_weapon_menu_open_vr)
+		return VR_WeaponMenu_DrawDesktopModels (cbx);
 	const vr_weapon_menu_frame_t *frame = &vr_weapon_menu_frame;
 	const float *m = frame->world_from_ndc;
 	vec3_t right, down, forward;
@@ -4314,10 +4440,12 @@ void VR_WeaponMenu_PrepareDesktop (void)
 {
 	double now = realtime;
 	float dt;
-	if (!vr_ww_ring)
+	if (!vr_ww_ring[0])
 	{
-		VR_WeaponMenu_BuildRing ();
-		vr_ww_ring = Draw_MakePersistentPicRGBA ("weaponwheel_ring", VR_WW_RING_TEX, VR_WW_RING_TEX, vr_ww_ring_rgba);
+		VR_WeaponMenu_BuildRing (vr_ww_ring_rgba[0], VR_WW_RING_OUTER);
+		VR_WeaponMenu_BuildRing (vr_ww_ring_rgba[1], VR_WW_RING2_OUTER);
+		vr_ww_ring[0] = Draw_MakePersistentPicRGBA ("weaponwheel_ring", VR_WW_RING_TEX, VR_WW_RING_TEX, vr_ww_ring_rgba[0]);
+		vr_ww_ring[1] = Draw_MakePersistentPicRGBA ("weaponwheel_ring2", VR_WW_RING_TEX, VR_WW_RING_TEX, vr_ww_ring_rgba[1]);
 	}
 	for (int i = 0; i < vr_ww_art_count; ++i)
 	{
@@ -4411,13 +4539,9 @@ static void VR_WeaponMenu_DrawDesktopWheel (cb_context_t *cbx, const vr_weapon_m
 	const float shade = VR_WeaponMenu_WWValue (&ww_unavailable_shade_value, 80.0f, 0.0f, 255.0f) / 255.0f;
 	const float text_scale = q_max (1.0f, g.s);
 
+	/* The ring and the weapon models are drawn in the scene (see
+	 * VR_WeaponMenu_DrawDesktopModels); this pass adds what goes on top. */
 	GL_SetCanvas (cbx, CANVAS_DEFAULT);
-	if (vr_ww_ring)
-	{
-		const float size = VR_WW_BACKGROUND * g.s;
-		Draw_SubPicLinear (cbx, g.cx - size * 0.5f, g.cy - size * 0.5f, size, size, vr_ww_ring,
-			0.0f, 0.0f, 1.0f, 1.0f, NULL, fade * 176.0f / 255.0f);
-	}
 
 	for (int i = 0; i < count; ++i)
 	{
@@ -4431,6 +4555,9 @@ static void VR_WeaponMenu_DrawDesktopWheel (cb_context_t *cbx, const vr_weapon_m
 		const float scale_out = open_radius > 0.0f ? radius / open_radius : 1.0f;
 		const float x = g.cx + dx * scale_out, y = g.cy + dy * scale_out;
 		qpic_t *pic = art ? (is_selected && art->pic_sel ? art->pic_sel : (art->pic ? art->pic : art->pic_sel)) : slot->icon;
+		/* A weapon with a model is drawn in the scene instead. */
+		if (visible == vr_weapon_menu_frame.visible && vr_weapon_menu_frame.model[i] && vr_weapon_menu_frame.geometry[i])
+			continue;
 		float rgb[3];
 		float level = slot->selectable ? 1.0f : shade;
 		if (is_selected && slot->selectable && !(art && art->pic_sel))

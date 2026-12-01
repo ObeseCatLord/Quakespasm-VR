@@ -340,15 +340,11 @@ void IN_DesktopWeaponMenuCursor (qboolean open)
 		return;
 	if (open)
 	{
-		float fx, fy;
-		int	  w = 0, h = 0;
-		VR_WeaponMenu_DesktopCenterFraction (&fx, &fy);
-		SDL_GetWindowSize (window, &w, &h);
+		/* The wheel follows the cursor's motion from wherever it is, so it
+		 * is only hidden, not moved (Wayland often refuses moves anyway). */
 #ifdef USE_SDL3
-		SDL_WarpMouseInWindow (window, fx * w, fy * h);
 		SDL_HideCursor ();
 #else
-		SDL_WarpMouseInWindow (window, (int)(fx * w), (int)(fy * h));
 		SDL_ShowCursor (SDL_DISABLE);
 #endif
 	}

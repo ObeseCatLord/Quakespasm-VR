@@ -183,8 +183,8 @@ static void IN_VRWeaponMenuDown (void)
 			IN_Deactivate (true);
 		}
 		VR_WeaponMenu_Open ();
-		/* As in the rerelease, no cursor: the pointer starts at the wheel's
-		 * centre and its direction picks the slot. */
+		/* As in the rerelease, no cursor: the mouse's motion from where it
+		 * was, measured from the wheel's centre, picks the slot. */
 		if (in_vr_weaponmenu_desktop_capture && VR_WeaponMenu_IsOpen ())
 			IN_DesktopWeaponMenuCursor (true);
 		if (!VR_WeaponMenu_IsOpen ())
