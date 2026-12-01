@@ -2510,6 +2510,11 @@ static void SCR_VRClassicSbarPrepare (void)
 		const csqc_display_t display = SCR_GetCSQCDisplay ();
 		if (isfinite (display.width) && isfinite (display.scale) && display.width > 0.0f && display.scale > 0.0f)
 			canvas_width = q_max (320.0f, display.width / display.scale);
+		/* AD's layout 4 spaces its health and ammo bars from width * scale
+		 * (scale is 1 here); below 800 they overlap. 960 is AD's own narrowest
+		 * designed case and keeps the bars on the usual 320-unit footprint. */
+		if (Sbar_IsADWideCSQCHud ())
+			canvas_width = q_max (canvas_width, 960.0f);
 	}
 
 	scale = vr_hud_scale.value;

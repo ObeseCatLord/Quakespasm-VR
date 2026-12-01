@@ -1119,9 +1119,14 @@ static qmodel_t *CL_ModelForIndex (int index)
 	return cl.model_precache[index];
 }
 
+/* Arcane Dimensions' CSQC (also shipped unchanged by AD-based mods such as
+ * jams) draws split status bars whose spacing assumes a 960+ unit canvas. */
+qboolean cl_csqc_ad_split_hud;
+
 static void CL_LoadCSProgs (void)
 {
 	PR_ClearProgs (&cl.qcvm);
+	cl_csqc_ad_split_hud = false;
 	if (pr_checkextension.value && !cl_nocsqc.value)
 	{ // only try to use csqc if qc extensions are enabled.
 		char		 versionedname[MAX_QPATH];
@@ -1142,6 +1147,7 @@ static void CL_LoadCSProgs (void)
 			qcvm->max_edicts = CLAMP (MIN_EDICTS, (int)max_edicts.value, MAX_EDICTS);
 			qcvm->edicts = (edict_t *)Mem_Alloc (qcvm->max_edicts * qcvm->edict_size);
 			qcvm->num_edicts = qcvm->reserved_edicts = 1;
+			cl_csqc_ad_split_hud = ED_FindFunction ("Hud_DrawSBar4a") && ED_FindFunction ("Hud_DrawSBar4b");
 #if defined(DEBUG) || defined(_DEBUG)
 			// set debug fiels for all max_edicts
 			for (int i = 0; i < qcvm->max_edicts; i++)

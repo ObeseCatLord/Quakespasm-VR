@@ -74,14 +74,14 @@ static int hudtype;
 
 extern cvar_t scr_style;
 
-/* The inherited VR callback widens only AD's split-bar CSQC layouts. Keep
- * detection separate from presentation so the Vulkan HUD can reuse it. */
+/* AD's split-bar CSQC layout (scratch1 4 / 104) needs a wide canvas. Detect
+ * it by its CSQC functions, not the game folder, so AD-based mods qualify. */
+extern qboolean cl_csqc_ad_split_hud;
 qboolean Sbar_IsADWideCSQCHud (void)
 {
-	const char *game = COM_SkipPath (com_gamedir);
 	float layout;
 
-	if (!(scr_style.value < 1.0f) || !cl.qcvm.extfuncs.CSQC_DrawHud || qcvm || q_strcasecmp (game, "ad"))
+	if (!(scr_style.value < 1.0f) || !cl.qcvm.extfuncs.CSQC_DrawHud || qcvm || !cl_csqc_ad_split_hud)
 		return false;
 
 	layout = Cvar_VariableValue ("scratch1");
