@@ -65,4 +65,16 @@ scp -- "$host:$remote_dir/package.tar" "$host:$remote_dir/package.tar.sha256" "$
 (cd "$scratch" && sha256sum --check package.tar.sha256)
 tar --no-same-owner --no-same-permissions -xf "$scratch/package.tar" -C "$output"
 printf 'ARM client retrieved to %s; transport checksum matched.\n' "$output"
-printf 'Remote source/build/package workspace retained: %s\n' "$remote_dir"
+# The verified package is local now: remove the remote workspace (several GB,
+# partly root-owned) and the per-build image. A failed build exits earlier
+# and keeps both for inspection. Removing the tag leaves an image that has
+# other tags or a running container.
+ssh -- "$host" bash -s -- "$remote_dir" "vkquake-2.0-arm64:${revision:0:12}-${remote_dir##*.}" <<'REMOTE'
+set -Eeuo pipefail
+work=$1; image=$2
+[[ "$work" =~ ^/tmp/vkquake-2\.0-arm64\.[A-Za-z0-9]{6}$ ]] || exit 1
+docker run --rm --platform linux/arm64 --network none --entrypoint rm -v "$work:/w" "$image" -rf /w/native /w/package /w/src
+rm -rf -- "$work"
+docker rmi "$image" >/dev/null || true
+REMOTE
+printf 'Removed remote workspace %s\n' "$remote_dir"
