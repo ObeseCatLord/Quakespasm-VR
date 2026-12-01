@@ -119,12 +119,14 @@ for client in alpha bravo; do
 	r2=$(sed -n '/VRIK_ROUND_2/,$p' "$log" | grep "^vrik_status: [0-9]" | head -1)
 	echo "$client round 1: ${r1:-none}"
 	echo "$client round 2: ${r2:-none}"
-	if [[ ! "$r2" =~ "pose tracked head" ]] || [[ ! "$r2" =~ " left (" ]] || [[ ! "$r2" =~ " right (" ]]; then
-		echo "FAIL $client: the other player has no tracked head and hands"; failed=1
-	elif [[ ! "$r2" =~ "drawn VRIK" ]]; then
-		echo "FAIL $client: the other player is drawn with the default animation"; failed=1
-	elif [ "${r1%%; body*}" = "${r2%%; body*}" ]; then
-		echo "FAIL $client: the other player's pose did not change between samples"; failed=1
+	tracked=$(sed -n 's/.*, tracked \([0-9]*\),.*/\1/p' <<<"$r2"); drawn=$(sed -n 's/.*drawn VRIK \([0-9]*\);.*/\1/p' <<<"$r2")
+	head1=$(grep -o "; head ([^)]*)" <<<"$r1"); head2=$(grep -o "; head ([^)]*)" <<<"$r2")
+	if [ "${tracked:-0}" -eq 0 ] || [[ ! "$r2" =~ "; left (" ]] || [[ ! "$r2" =~ "; right (" ]]; then
+		echo "FAIL $client: the other player's tracked head and hands did not arrive"; failed=1
+	elif [ "${drawn:-0}" -eq 0 ]; then
+		echo "FAIL $client: the other player was never drawn with VRIK (default animation)"; failed=1
+	elif [ -z "$head1" ] || [ "$head1" = "$head2" ]; then
+		echo "FAIL $client: the other player's head pose did not change between samples"; failed=1
 	fi
 done
 cp "$slog" "$logs/server.log" 2>/dev/null

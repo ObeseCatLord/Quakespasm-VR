@@ -845,6 +845,18 @@ static qboolean R_VRIKRenderStageSelection (r_vrik_frame_entry_t *entry, int id)
 	return true;
 }
 
+/* vrik_status per-player counters since the last vrik_status: frames staged,
+ * frames with a tracked pose, frames drawn with VRIK; plus the last body,
+ * failure reason and tracked head/hand positions. */
+typedef struct
+{
+	unsigned staged, tracked, drawn;
+	const char *body, *failure;
+	qboolean have_pose;
+	vrik_pose_t pose;
+} r_vrik_slot_stats_t;
+static r_vrik_slot_stats_t vrik_slot_stats[MAX_SCOREBOARD];
+
 /* vrik_status counters: staging passes, early exits (and why), last count. */
 static unsigned vrik_stage_calls, vrik_stage_early;
 static const char *vrik_stage_early_reason = "none";
@@ -901,6 +913,23 @@ void R_VRIKRenderStageAvatars (void)
 		entry->qbj3_death = R_VRIKRenderQBJ3Game () &&
 			R_VRIKRenderQBJ3Death (entry->entity);
 		R_VRIKRenderStageSelection (entry, entry->selected_id);
+		{
+			r_vrik_slot_stats_t *stats = &vrik_slot_stats[entry->owner_slot];
+			vrik_pose_t pose;
+			++stats->staged;
+			if (R_VRIKSampleEntityPose (entry->entity, &pose))
+			{
+				++stats->tracked;
+				stats->pose = pose;
+				stats->have_pose = true;
+			}
+			stats->failure = entry->selection_valid ? NULL : entry->selection_failure;
+			stats->body = entry->selection_valid ?
+				(entry->selection.implicit_generated ? "generated rig" :
+				 entry->selection.implicit_qbj3 ? "qbj3 body" :
+				 entry->selection.humanoid ? "humanoid avatar" : "avatar") :
+				(entry->entity->model && entry->entity->model->extradata[PV_MD5] ? "model's own skeleton" : "original model");
+		}
 	}
 	if (R_VRIKRenderQBJ3Game () && cl.maxclients > 0 &&
 		cl.maxclients < cl.num_entities)
@@ -1999,6 +2028,8 @@ void R_VRIKRenderPrepareFrame (uint32_t frame_slot)
 		r_vrik_candidate_t *candidate = &entry->candidate;
 		float (*palette)[12] = (float (*)[12])(storage + joint_cursor * sizeof (float[12]));
 		memcpy (palette, entry->palette, candidate->joint_count * sizeof (float[12]));
+		if (!entry->corpse && entry->owner_slot >= 0 && entry->owner_slot < MAX_SCOREBOARD)
+			++vrik_slot_stats[entry->owner_slot].drawn;
 		r_vrik_prepared_palette_t *record = &entry->prepared[frame_slot];
 		memset (record, 0, sizeof (*record));
 		record->entity = candidate->entity;
@@ -2072,36 +2103,26 @@ void R_VRIKStatus_f (void)
 		active_frame_slot < DOUBLE_BUFFERED ? (int)frame_entries.prepared_count[active_frame_slot] : -1);
 	for (int slot = 0; slot < maxclients; ++slot)
 	{
+		r_vrik_slot_stats_t *stats = &vrik_slot_stats[slot];
 		const entity_t *entity = &cl.entities[slot + 1];
-		const r_vrik_frame_entry_t *entry = NULL;
-		const char *body = "none";
-		vrik_pose_t pose;
-		qboolean tracked;
 
 		if (slot + 1 == cl.viewentity || !cl.scores[slot].name[0])
+		{
+			memset (stats, 0, sizeof (*stats));
 			continue;
-		for (size_t i = 0; i < frame_entries.count; ++i)
-			if (frame_entries.entries[i].entity == entity && !frame_entries.entries[i].corpse)
-				entry = &frame_entries.entries[i];
-		if (entry && entry->selection_valid)
-			body = entry->selection.implicit_generated ? "generated rig" :
-				entry->selection.implicit_qbj3 ? "qbj3 body" :
-				entry->selection.humanoid ? "humanoid avatar" : "avatar";
-		else if (entity->model && entity->model->type == mod_alias)
-			body = "original model";
-		tracked = R_VRIKSampleEntityPose (entity, &pose);
-		Con_Printf ("vrik_status: %d \"%s\" model %s; pose %s",
+		}
+		Con_Printf ("vrik_status: %d \"%s\" model %s; frames %u, tracked %u, drawn VRIK %u; body %s",
 			slot + 1, cl.scores[slot].name, entity->model ? entity->model->name : "none",
-			tracked ? "tracked" : "none");
-		if (tracked)
+			stats->staged, stats->tracked, stats->drawn, stats->body ? stats->body : "none");
+		if (stats->failure)
+			Con_Printf (" (%s)", stats->failure);
+		if (stats->have_pose)
 			for (int t = 0; t < VRIK_TRACKER_COUNT; ++t)
-				if (pose.flags & (VRIK_FLAG_HEAD_TRACKED << t))
-					Con_Printf (" %s (%.1f %.1f %.1f)", names[t], pose.position[t][0],
-						pose.position[t][1], pose.position[t][2]);
-		Con_Printf ("; body %s; drawn %s", body, R_VRIKRenderLookup (entity) ? "VRIK" : "default");
-		if (entry && !entry->selection_valid && entry->selection_failure)
-			Con_Printf (" (%s)", entry->selection_failure);
+				if (stats->pose.flags & (VRIK_FLAG_HEAD_TRACKED << t))
+					Con_Printf ("; %s (%.1f %.1f %.1f)", names[t], stats->pose.position[t][0],
+						stats->pose.position[t][1], stats->pose.position[t][2]);
 		Con_Printf ("\n");
+		memset (stats, 0, sizeof (*stats));
 		++shown;
 	}
 	if (!shown)
