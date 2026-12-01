@@ -90,7 +90,11 @@ jobs:
           -v "$PWD/native-asan:/output" qsvr-builder /input/product.tar "$GITHUB_SHA" /output
         sudo chown -R "$(id -u):$(id -g)" native-asan
     - name: Install smoke-test packages
+      id: smoke-packages
       run: |
+        # Third-party repositories on the runner image (e.g. Microsoft's) can
+        # be unreachable; the packages below all come from Ubuntu.
+        sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
         sudo apt-get update -qq
         sudo apt-get install -y -qq --no-install-recommends xvfb x11-utils mesa-vulkan-drivers libvulkan1 \
           libasan6 libubsan1 libarchive-tools ninja-build libeigen3-dev libvulkan-dev glslang-tools \
@@ -114,7 +118,8 @@ jobs:
     - name: Smoke tests (release package)
       run: SMOKE_LOGS=smoke-logs/release tests/smoke/run_smoke.sh package ~/quake-shareware/pak0.pak ~/monado
     - name: Smoke tests (AddressSanitizer + UBSan)
-      if: success() || failure()
+      # Also after a release-package failure, but not when setup failed.
+      if: ${{ !cancelled() && steps.smoke-packages.outcome == 'success' }}
       env:
         LD_LIBRARY_PATH: ${{ github.workspace }}/native-asan/deps/lib:${{ github.workspace }}/package/lib
         ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
