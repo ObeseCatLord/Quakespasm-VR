@@ -227,7 +227,7 @@ run_vr() {
 	run=$work/xr; mkdir -p "$run"
 	json=$monado/share/openxr/1/openxr_monado.json
 	[ -f "$json" ] || { fail vr "no Monado runtime manifest at $json"; return; }
-	XDG_RUNTIME_DIR=$run SIMULATED_ENABLE=1 XRT_COMPOSITOR_NULL=1 XRT_NO_STDIN=1 \
+	XDG_RUNTIME_DIR=$run SIMULATED_ENABLE=1 XRT_COMPOSITOR_NULL=1 XRT_NO_STDIN=1 IPC_EXIT_ON_DISCONNECT=0 \
 		LD_LIBRARY_PATH=$monado/lib "$monado/bin/monado-service" >"$logs/monado.log" 2>&1 &
 	mpid=$!; pids+=($mpid)
 	if ! wait_for "$logs/monado.log" "service has started" 30; then fail vr "Monado did not start"; return; fi

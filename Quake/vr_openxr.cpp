@@ -350,7 +350,7 @@ struct State {
 	char runtime[XR_MAX_RUNTIME_NAME_SIZE];
 	char systemName[XR_MAX_SYSTEM_NAME_SIZE];
 	State() : loader(0), log(0), xr(), useVulkan(false), legacyVulkan(false), localFloorSupported(false), instance(XR_NULL_HANDLE), system(0), session(XR_NULL_HANDLE),
-		appSpace(XR_NULL_HANDLE), viewSpace(XR_NULL_HANDLE), handSpace(), gazeSpace(XR_NULL_HANDLE), actions(XR_NULL_HANDLE), gazeActions(XR_NULL_HANDLE), action(), gazeAction(XR_NULL_HANDLE), trackerAction(XR_NULL_HANDLE),
+		appSpace(XR_NULL_HANDLE), viewSpace(XR_NULL_HANDLE), handSpace(), gazeSpace(XR_NULL_HANDLE), aimSpace(), aimHandGrip(), aimLogPending(), actions(XR_NULL_HANDLE), gazeActions(XR_NULL_HANDLE), action(), gazeAction(XR_NULL_HANDLE), trackerAction(XR_NULL_HANDLE),
 		handPath(), chain(), trackers(), trackerSources(), trackerVersion(0), htcxSupported(false), trackersDirty(false), xdevList(XR_NULL_HANDLE), views(), frameState(),
 		sessionState(XR_SESSION_STATE_IDLE), lastActionSync(XR_SUCCESS), appSpaceType(XR_REFERENCE_SPACE_TYPE_LOCAL), pendingReferenceType(XR_REFERENCE_SPACE_TYPE_LOCAL),
 		pendingReferenceTime(0), blend(XR_ENVIRONMENT_BLEND_MODE_OPAQUE), initialized(false), sessionRunning(false), terminal(false),

@@ -2312,8 +2312,9 @@ void GL_BuildLightmaps (void)
 			for (int k = 0; k < 3; ++k)
 				surf_data->normal[k] = surf->plane->normal[k];
 			surf_data->dist = surf->plane->dist;
-			surf_data->packed_light_st = ((surf->light_s) & 0xFFFF) | (((surf->light_t) & 0xFFFF) << 16);
-			surf_data->packed_tex_edgecount = surf->indirect_idx | !!(surf->flags & SURF_PLANEBACK) << 15 | surf->numedges << 16;
+			surf_data->packed_light_st = ((uint32_t)surf->light_s & 0xFFFF) | (((uint32_t)surf->light_t & 0xFFFF) << 16);
+			surf_data->packed_tex_edgecount = (uint32_t)surf->indirect_idx | (uint32_t)!!(surf->flags & SURF_PLANEBACK) << 15 |
+											  (uint32_t)surf->numedges << 16;
 			surf->vbo_firstvert = varray_index;
 			surf_data->vbo_offset = surf->vbo_firstvert;
 			VectorCopy (surf->mins, surf_data->mins);

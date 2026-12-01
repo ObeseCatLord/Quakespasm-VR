@@ -79,7 +79,7 @@ start_client() {
 	local name=$1 run=$work/xr-$1 json=$monado/share/openxr/1/openxr_monado.json
 	mkdir -p "$run" "$work/home-$name"
 	XDG_RUNTIME_DIR=$run SIMULATED_ENABLE=1 SIMULATED_LEFT=simple SIMULATED_RIGHT=simple \
-		XRT_COMPOSITOR_NULL=1 XRT_NO_STDIN=1 LD_LIBRARY_PATH=$monado/lib \
+		XRT_COMPOSITOR_NULL=1 XRT_NO_STDIN=1 IPC_EXIT_ON_DISCONNECT=0 LD_LIBRARY_PATH=$monado/lib \
 		"$monado/bin/monado-service" >"$logs/monado-$name.log" 2>&1 &
 	pids+=($!)
 	wait_for "$logs/monado-$name.log" "service has started" 30 || { echo "FAIL Monado for $name"; exit 1; }
