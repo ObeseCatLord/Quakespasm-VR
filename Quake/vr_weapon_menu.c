@@ -409,6 +409,11 @@ typedef struct
 } vr_ww_anim_t;
 
 static vr_ww_anim_t vr_ww_anim;
+/* The desktop pointer is virtual: the wheel centre plus the cursor's motion
+ * since its first report after opening, so it works where the cursor cannot
+ * be moved to the wheel (some Wayland compositors refuse warps). */
+static qboolean vr_ww_origin_valid;
+static int vr_ww_origin_x, vr_ww_origin_y, vr_ww_raw_x, vr_ww_raw_y;
 static qpic_t *vr_ww_ring;
 static byte vr_ww_ring_rgba[VR_WW_RING_TEX * VR_WW_RING_TEX * 4];
 
@@ -3327,6 +3332,7 @@ void VR_WeaponMenu_Open (void)
 	vr_weapon_menu_open_vr = vulkan_globals.stereo_active;
 	memset (&vr_ww_anim, 0, sizeof (vr_ww_anim));
 	vr_ww_anim.last_time = realtime;
+	vr_ww_origin_valid = false;
 	vr_weapon_menu_xr_invalid_since = vr_weapon_menu_tracking_lost_since = -1.0;
 	vr_weapon_menu_last_tracked_time = Sys_DoubleTime ();
 	vr_weapon_menu_hover_time = -1.0;
@@ -3658,14 +3664,9 @@ static void VR_WeaponMenu_ResolvePreparedSelection (qboolean pointer_valid,
 			world_from_ndc, ray_origin, ray_direction);
 	else if (pointer_valid && !vr_weapon_menu_open_vr)
 	{
-		/* Until the mouse reports motion after opening, the sampled position
-		 * may predate the move to the wheel's centre. */
 		const vr_ww_geometry_t g = VR_WeaponMenu_DesktopGeometry ();
-		if (vr_weapon_menu_desktop_mouse_serial)
-			selected = VR_WeaponMenu_DesktopDirectionHit (vr_weapon_menu_frame.visible,
-				vr_weapon_menu_frame.count, pointer_x - g.cx, pointer_y - g.cy);
-		else
-			pointer_valid = false;
+		selected = VR_WeaponMenu_DesktopDirectionHit (vr_weapon_menu_frame.visible,
+			vr_weapon_menu_frame.count, pointer_x - g.cx, pointer_y - g.cy);
 	}
 	else if (pointer_valid)
 		selected = VR_WeaponMenu_Hit (vr_weapon_menu_frame.visible,
@@ -3983,6 +3984,14 @@ void VR_WeaponMenu_SetDesktopPointer (qboolean pointer_valid,
 		vr_weapon_menu_desktop_owner != VR_WEAPON_MENU_DESKTOP_STICK)
 		vr_weapon_menu_desktop_owner = VR_WEAPON_MENU_DESKTOP_MOUSE;
 	vr_weapon_menu_desktop_pointer_seen = true;
+	if (!vr_ww_origin_valid)
+		pointer_valid = false;
+	else if (pointer_valid)
+	{
+		const vr_ww_geometry_t g = VR_WeaponMenu_DesktopGeometry ();
+		pointer_x = (int)CLAMP (0.0f, g.cx + (float)(pointer_x - vr_ww_origin_x), (float)(glwidth - 1));
+		pointer_y = (int)CLAMP (0.0f, g.cy + (float)(pointer_y - vr_ww_origin_y), (float)(glheight - 1));
+	}
 	vr_weapon_menu_pointer_valid = pointer_valid;
 	vr_weapon_menu_pointer_x = pointer_valid ? pointer_x : -1;
 	vr_weapon_menu_pointer_y = pointer_valid ? pointer_y : -1;
@@ -4000,9 +4009,20 @@ void VR_WeaponMenu_DesktopMouseMotion (int pointer_x, int pointer_y)
 {
 	if (!vr_weapon_menu_open || vr_weapon_menu_open_vr || pointer_x < 0 || pointer_y < 0)
 		return;
-	if (!vr_weapon_menu_desktop_pointer_seen ||
-		pointer_x != vr_weapon_menu_pointer_x || pointer_y != vr_weapon_menu_pointer_y)
+	if (!vr_ww_origin_valid)
 	{
+		vr_ww_origin_valid = true;
+		vr_ww_origin_x = vr_ww_raw_x = pointer_x;
+		vr_ww_origin_y = vr_ww_raw_y = pointer_y;
+		if (++vr_weapon_menu_desktop_mouse_serial == 0)
+			++vr_weapon_menu_desktop_mouse_serial;
+		vr_weapon_menu_desktop_owner = VR_WEAPON_MENU_DESKTOP_MOUSE;
+		return;
+	}
+	if (pointer_x != vr_ww_raw_x || pointer_y != vr_ww_raw_y)
+	{
+		vr_ww_raw_x = pointer_x;
+		vr_ww_raw_y = pointer_y;
 		if (++vr_weapon_menu_desktop_mouse_serial == 0)
 			++vr_weapon_menu_desktop_mouse_serial;
 		vr_weapon_menu_desktop_owner = VR_WEAPON_MENU_DESKTOP_MOUSE;
