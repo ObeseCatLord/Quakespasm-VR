@@ -24,3 +24,11 @@ with the playtest launcher. Check that both targets spawn, extraction waits
 for both defeats, and the client matches the server terrain hash before
 and after a dig. Starting a map with a different recipe must reset mission
 state. The fixture alone does not exercise the launcher or networking.
+
+Pass `--slices` before the campaign fixture's seed arguments to check the
+LibreQuake room recipe. Use seeds 1 through 4 to exercise every rotation.
+
+For changes to floor removal or monster grounding, run
+`tests/terrain_karst_support.gdb` against a dedicated engine with the Workshop
+shell and `+terrain_karst 2 +terrain_seed 1 +skill 1 +map drgbox`.
+The monster must settle below the removed floor without needing to chase.

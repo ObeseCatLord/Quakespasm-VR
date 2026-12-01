@@ -6,9 +6,9 @@ build="${KARST_BUILD_DIR:-$repo/build-drg}"
 assets="${KARST_ASSETS:-$repo/run}"
 play="${KARST_PLAY_DIR:-$build/karst-play}"
 seed="${KARST_SEED:-1}"
-recipe="${KARST_RECIPE:-2}"
-if [[ "$recipe" != 1 && "$recipe" != 2 ]]; then
-    printf "KARST_RECIPE must be 1 or 2\n" >&2
+recipe="${KARST_RECIPE:-3}"
+if [[ ! "$recipe" =~ ^[123]$ ]]; then
+    printf "KARST_RECIPE must be 1, 2, or 3\n" >&2
     exit 2
 fi
 if [[ ! "$seed" =~ ^([1-9]|[1-7][0-9]|80)$ ]]; then

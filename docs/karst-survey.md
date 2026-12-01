@@ -19,27 +19,37 @@ To watch a run, start the same engine with the playtest game directory as
 its base and user directory, then use
 `playdemo karst-runs/<run-directory>/playthrough` at the console.
 
-The launcher defaults to the larger, second Karst recipe. Press F for a flare.
-The axe digs. On default desktop binds, 9 equips the Workshop grapple.
-The mission prompts explain the targets and extraction. Set `KARST_RECIPE=1`
-to play the original two-gallery survey or use the earlier route notes.
+The default recipe uses sections of three LibreQuake maps as destructible
+rooms. Press F for a flare. The axe digs. On default desktop binds, 9 equips
+the Workshop grapple. The mission prompts explain the targets and extraction.
+Set `KARST_RECIPE=2` for the swept campaign and `KARST_RECIPE=1` for the
+original two-gallery survey.
 
 The launcher uses its own game directory under the build output. Set `KARST_BUILD_DIR` to point to a different built engine or `KARST_ASSETS` to point to another local Workshop data directory. The assets directory needs `id1/pak0.pak` and `id1/maps/drgbox.bsp` from the existing Workshop setup. Stock Quake game code provides the monsters and pickups. The launcher disables the jetpack and assisted vault so the test exercises the swept floor.
 
 ## What to judge
 
-The campaign begins with an approach encounter before splitting into an open
-lower cavern and a terraced high gallery. The east junction brings the two
-branches back together. A lower supply link offers another way to the junction.
-The two marked Quake monsters gate extraction in either order. Digging a new
-route or reaching extraction early does not change those prerequisites.
+The map slices are a pillared works loop from `lq_e1m1`, a stepped court
+from `lq_e1m2`, and a split ring from `lq_e1m3`. Swept rock tunnels cut
+into their entrances, with graded approaches where the crop interrupts a
+floor route. The recipe has 41 stock Quake monsters at normal skill. Most
+spawn with Quake's ambush flag so one alerted enemy does not call the whole
+room forward. The two marked targets still gate extraction.
 
-The playtest budget is 32 monsters at normal skill, split across the approach,
-two galleries, junction and extraction approach. The default seed is 1. Use
-`KARST_SEED=20 ./tests/play-karst.sh` to vary bends, chamber widths and rock
-positions. The core route, encounters and extraction are fixed for this round.
-Look for a reason to leave each entrance, change elevation during a fight or
-reapproach it from a different direction.
+The seed varies tunnel bends and boundary roughness and rotates the whole
+layout, preserving the relationships between entrance, cover, and spawns.
+The base field uses integer coordinates and the existing terrain checksum.
+
+The included room fields contain world geometry only. No LibreQuake textures,
+monsters, pickups, movers, or QuakeC are imported. To regenerate the samples
+from an extracted [LibreQuake v0.09-beta Full release](https://github.com/lavenderdotpet/LibreQuake/releases/tag/v0.09-beta):
+
+```sh
+uv run --with numpy tests/bake-karst-slices.py /path/to/full Quake/karst_slices.inc
+```
+
+The include records the source BSP hashes and uses the
+[LibreQuake asset license](librequake-slice-license.txt).
 
 The shared integer sweep builds the base on the existing editable 16-unit field. The server chooses entity positions when it loads the map and owns mission progress. Compatible clients reconstruct the versioned base and verify its checksum before replaying terrain edits. This round uses the listen client. Remote join, cooperative respawn, save/load and encounter balance still need playtests.
 
@@ -50,6 +60,7 @@ cc -O2 -std=c11 -IQuake tests/terrain_karst_fixture.c Quake/terrain.c Quake/terr
 /tmp/terrain_karst_fixture
 cc -O2 -std=c11 -IQuake tests/terrain_karst_campaign_fixture.c Quake/terrain.c Quake/terrain_ice.c -lm -o /tmp/terrain_karst_campaign_fixture
 /tmp/terrain_karst_campaign_fixture 1 4 19 20 53 80
+/tmp/terrain_karst_campaign_fixture --slices 1 2 3 4 20 53 80
 DRG_ARGS='+terrain_karst 1 +terrain_seed 1 +terrain_jetpack 0 +terrain_vault 0' tests/run-headless.sh tests/terrain_karst.gdb
 ```
 

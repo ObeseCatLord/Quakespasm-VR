@@ -94,6 +94,7 @@ void	   Terrain_Free (terrain_t *t);
 // Wire versions of the shared Workshop mission recipes. Anchors are region-centred.
 #define TERRAIN_KARST_VERSION 1
 #define TERRAIN_KARST_CAMPAIGN_VERSION 2
+#define TERRAIN_KARST_SLICES_VERSION 3
 typedef enum
 {
 	KARST_START,
@@ -111,6 +112,9 @@ void		Terrain_KarstAnchors (const terrain_t *t, int anchors[KARST_ANCHORS][3]);
 void		Terrain_GenerateKarst (terrain_t *t);
 void		Terrain_KarstCampaignAnchors (const terrain_t *t, int anchors[KARST_CAMPAIGN_ANCHORS][3]);
 void		Terrain_GenerateKarstCampaign (terrain_t *t);
+void		Terrain_KarstSlicesPoint (const terrain_t *t, const int offset[3], int point[3]);
+void		Terrain_KarstSlicesAnchor (terrain_karst_anchor_t anchor, int out[3]);
+void		Terrain_GenerateKarstSlices (terrain_t *t);
 const char *SV_Terrain_MapEntities (const char *original);
 
 void	   Terrain_Generate (terrain_t *t); // carves the seed's cave with ordinary dig ops

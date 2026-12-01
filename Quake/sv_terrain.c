@@ -114,7 +114,9 @@ void SV_Terrain_SpawnAt (const float center[3], uint32_t seed, const int32_t siz
 		origin[i] = (int)floorf (center[i] / TERRAIN_CELL + 0.5f) * TERRAIN_CELL - size[i] * TERRAIN_CHUNK_UNITS / 2;
 	terrain_t	*t = Terrain_Create (origin, size, seed);
 	const double start = Sys_DoubleTime ();
-	if (sv_karst_version == TERRAIN_KARST_CAMPAIGN_VERSION)
+	if (sv_karst_version == TERRAIN_KARST_SLICES_VERSION)
+		Terrain_GenerateKarstSlices (t);
+	else if (sv_karst_version == TERRAIN_KARST_CAMPAIGN_VERSION)
 		Terrain_GenerateKarstCampaign (t);
 	else if (sv_karst_version == TERRAIN_KARST_VERSION)
 		Terrain_GenerateKarst (t);
@@ -144,8 +146,10 @@ void SV_Terrain_NewMap (void)
 {
 	SV_Terrain_Clear ();
 	SV_Workshop_Clear ();
-	sv_karst_version = !strcmp (sv.name, "drgbox") && terrain_karst.value && !deathmatch.value ?
-		(terrain_karst.value >= 2 ? TERRAIN_KARST_CAMPAIGN_VERSION : TERRAIN_KARST_VERSION) : 0;
+	sv_karst_version = 0;
+	if (!strcmp (sv.name, "drgbox") && terrain_karst.value && !deathmatch.value)
+		sv_karst_version = terrain_karst.value >= 3 ? TERRAIN_KARST_SLICES_VERSION :
+			terrain_karst.value >= 2 ? TERRAIN_KARST_CAMPAIGN_VERSION : TERRAIN_KARST_VERSION;
 	karst_targets[0] = karst_targets[1] = karst_beacon = 0;
 	karst_finished = karst_dead = 0;
 	memset (karst_reported, 0, sizeof (karst_reported));
@@ -164,6 +168,40 @@ void SV_Terrain_NewMap (void)
 		center[i] = (qcvm->worldmodel->mins[i] + qcvm->worldmodel->maxs[i]) * 0.5f;
 	}
 	SV_Terrain_SpawnAt (center, (uint32_t)terrain_seed.value, size);
+}
+
+// Grounded step monsters are normally excluded from gravity. If a Karst dig
+// removes their support, clear the cached floor so the physics step can settle
+// them even while they have no chase goal.
+static void KarstReleaseDugFloor (const terrain_op_t *op)
+{
+	if (!sv_karst_version || op->kind != TERRAIN_OP_DIG || qcvm != &sv.qcvm)
+		return;
+	vec3_t center;
+	for (int axis = 0; axis < 3; ++axis)
+		center[axis] = terrain_active->origin[axis] + (float)op->center[axis] * TERRAIN_CELL / TERRAIN_SUB;
+	const float reach = (float)op->radius * TERRAIN_CELL / TERRAIN_SUB + TERRAIN_CELL;
+	for (int i = svs.maxclients + 1; i < qcvm->num_edicts; ++i)
+	{
+		edict_t *ent = EDICT_NUM (i);
+		if (ent->free || ent->v.movetype != MOVETYPE_STEP || ent->v.health <= 0)
+			continue;
+		const int flags = (int)ent->v.flags;
+		if ((flags & (FL_MONSTER | FL_ONGROUND | FL_FLY | FL_SWIM)) != (FL_MONSTER | FL_ONGROUND) || SV_Terrain_IsCrawler (ent))
+			continue;
+		const float feet = ent->v.origin[2] + ent->v.mins[2];
+		if (center[0] < ent->v.origin[0] + ent->v.mins[0] - reach || center[0] > ent->v.origin[0] + ent->v.maxs[0] + reach ||
+			center[1] < ent->v.origin[1] + ent->v.mins[1] - reach || center[1] > ent->v.origin[1] + ent->v.maxs[1] + reach ||
+			fabsf (center[2] - feet) > reach + 4)
+			continue;
+		vec3_t down = {ent->v.origin[0], ent->v.origin[1], ent->v.origin[2] - 4};
+		const trace_t floor = SV_Move (ent->v.origin, ent->v.mins, ent->v.maxs, down, MOVE_NORMAL, ent);
+		if (floor.fraction == 1)
+		{
+			ent->v.flags = flags & ~FL_ONGROUND;
+			ent->v.groundentity = 0;
+		}
+	}
 }
 
 /*
@@ -185,6 +223,7 @@ int SV_Terrain_PushOp (const terrain_op_t *op)
 		sv_terrain_ops = (terrain_op_t *)realloc (sv_terrain_ops, sv_terrain_cap_ops * sizeof (*sv_terrain_ops));
 	}
 	sv_terrain_ops[sv_terrain_num_ops++] = *op;
+	KarstReleaseDugFloor (op);
 	return changed;
 }
 
@@ -1512,14 +1551,106 @@ static const karst_spawn_t karst_campaign_roster[] = {
 	{KARST_EXIT, 83, -26, "item_health", NULL, 0, 0}
 };
 
-static qboolean KarstFloor (const int anchor[3], int x, int y, qboolean actor, vec3_t out)
+// Seed-independent encounter slots are rotated with the authored geometry.
+static const karst_spawn_t karst_slices_roster[] = {
+	{KARST_START, 0, 0, "info_player_start", NULL, 0, 0},
+	{KARST_START, -48, 0, "info_player_coop", NULL, 0, 0},
+	{KARST_START, 0, 48, "info_player_coop", NULL, 0, 0},
+	{KARST_START, 0, -48, "info_player_coop", NULL, 0, 0},
+	{KARST_START, 69, 10, "weapon_supershotgun", NULL, 0, 0},
+	{KARST_START, -41, 66, "item_shells", NULL, 0, 0},
+	{KARST_START, 93, -51, "item_shells", NULL, 0, 0},
+	{KARST_APPROACH, 45, -62, "monster_army", NULL, 1, 180},
+	{KARST_APPROACH, -42, -66, "monster_dog", NULL, 0, 70},
+	{KARST_APPROACH, 67, 52, "monster_knight", NULL, 1, 170},
+	{KARST_APPROACH, -42, 60, "monster_army", NULL, 1, 90},
+	{KARST_APPROACH, 77, 2, "item_shells", NULL, 0, 0},
+	{KARST_APPROACH, -64, 13, "item_health", NULL, 0, 0},
+	{KARST_LOWER, 38, -360, "monster_dog", NULL, 0, 280},
+	{KARST_LOWER, 44, -208, "monster_army", NULL, 1, 270},
+	{KARST_LOWER, 8, -64, "monster_knight", NULL, 1, 270},
+	{KARST_LOWER, 66, 90, "monster_army", NULL, 1, 270},
+	{KARST_LOWER, -3, 262, "monster_ogre", NULL, 1, 270},
+	{KARST_LOWER, -80, 485, "monster_ogre", "karst_lower_target", 1, 270},
+	{KARST_LOWER, 110, -384, "monster_knight", NULL, 1, 180},
+	{KARST_LOWER, 336, -3, "monster_army", NULL, 1, 200},
+	{KARST_LOWER, 360, 117, "monster_knight", NULL, 1, 180},
+	{KARST_LOWER, 351, 377, "monster_dog", NULL, 0, 180},
+	{KARST_LOWER, -28, -126, "item_health", NULL, 0, 0},
+	{KARST_LOWER, -88, 401, "weapon_nailgun", NULL, 0, 0},
+	{KARST_LOWER, 362, 275, "item_spikes", NULL, 0, 0},
+	{KARST_LOWER, 68, -246, "item_shells", NULL, 0, 0},
+	{KARST_UPPER, -201, -268, "monster_knight", NULL, 1, 270},
+	{KARST_UPPER, 22, -216, "monster_dog", NULL, 0, 270},
+	{KARST_UPPER, 211, -193, "monster_army", NULL, 1, 270},
+	{KARST_UPPER, -228, -45, "monster_knight", NULL, 1, 270},
+	{KARST_UPPER, -10, 13, "monster_ogre", NULL, 1, 240},
+	{KARST_UPPER, 170, -59, "monster_knight", NULL, 1, 230},
+	{KARST_UPPER, -123, 190, "monster_army", NULL, 1, 270},
+	{KARST_UPPER, 60, 302, "monster_knight", NULL, 1, 250},
+	{KARST_UPPER, -131, -184, "item_shells", NULL, 0, 0},
+	{KARST_UPPER, 81, 110, "item_health", NULL, 0, 0},
+	{KARST_UPPER, -118, 136, "item_spikes", NULL, 0, 0},
+	{KARST_RIM, -103, 12, "monster_army", NULL, 1, 270},
+	{KARST_RIM, -7, 0, "monster_hell_knight", "karst_upper_target", 1, 240},
+	{KARST_RIM, 56, 166, "monster_ogre", NULL, 1, 200},
+	{KARST_RIM, 28, -246, "monster_army", NULL, 1, 240},
+	{KARST_RIM, -174, -125, "monster_knight", NULL, 1, 240},
+	{KARST_RIM, -126, 194, "item_armor1", NULL, 0, 0},
+	{KARST_RIM, 30, 100, "item_shells", NULL, 0, 0},
+	{KARST_JUNCTION, -240, 20, "monster_army", NULL, 1, 180},
+	{KARST_JUNCTION, -115, -6, "monster_dog", NULL, 0, 160},
+	{KARST_JUNCTION, 13, 48, "monster_knight", NULL, 1, 210},
+	{KARST_JUNCTION, 144, 10, "monster_army", NULL, 1, 140},
+	{KARST_JUNCTION, 258, -4, "monster_knight", NULL, 1, 180},
+	{KARST_JUNCTION, 381, 15, "monster_ogre", NULL, 1, 180},
+	{KARST_JUNCTION, -339, 12, "monster_army", NULL, 1, 230},
+	{KARST_JUNCTION, 234, 594, "monster_ogre", NULL, 1, 70},
+	{KARST_JUNCTION, 194, 658, "monster_army", NULL, 1, 70},
+	{KARST_JUNCTION, 329, 552, "monster_knight", NULL, 1, 90},
+	{KARST_JUNCTION, -163, 42, "item_spikes", NULL, 0, 0},
+	{KARST_JUNCTION, 167, -80, "item_health", NULL, 0, 0},
+	{KARST_JUNCTION, 198, 560, "item_rockets", NULL, 0, 0},
+	{KARST_SUPPLY, -38, -50, "item_health", NULL, 0, 0},
+	{KARST_SUPPLY, 0, 43, "item_armor2", NULL, 0, 0},
+	{KARST_SUPPLY, 60, 42, "weapon_grenadelauncher", NULL, 0, 0},
+	{KARST_SUPPLY, 90, -35, "item_rockets", NULL, 0, 0},
+	{KARST_SUPPLY, -62, 16, "item_shells", NULL, 0, 0},
+	{KARST_SUPPLY, 6, -72, "item_spikes", NULL, 0, 0},
+	{KARST_EXIT, 157, 85, "monster_army", NULL, 1, 40},
+	{KARST_EXIT, 57, -64, "monster_knight", NULL, 1, 10},
+	{KARST_EXIT, -86, -22, "monster_dog", NULL, 0, 0},
+	{KARST_EXIT, -180, -122, "monster_knight", NULL, 1, 40},
+	{KARST_EXIT, 90, -107, "item_health", NULL, 0, 0},
+	{KARST_EXIT, 18, 85, "item_shells", NULL, 0, 0},
+};
+
+static void KarstSpawnPoint (terrain_karst_anchor_t anchor, int x, int y, const int anchors[KARST_CAMPAIGN_ANCHORS][3], int point[3])
+{
+	if (sv_karst_version == TERRAIN_KARST_SLICES_VERSION)
+	{
+		int offset[3];
+		Terrain_KarstSlicesAnchor (anchor, offset);
+		offset[0] += x;
+		offset[1] += y;
+		Terrain_KarstSlicesPoint (terrain_active, offset, point);
+	}
+	else
+	{
+		point[0] = anchors[anchor][0] + x;
+		point[1] = anchors[anchor][1] + y;
+		point[2] = anchors[anchor][2];
+	}
+}
+
+static qboolean KarstFloor (const int point[3], qboolean actor, vec3_t out)
 {
 	// Terrain coordinates are local to the terrain lattice. Trace the collision
 	// used by the game, allowing for the slightly sloped approach floors.
 	const terrain_t *t = terrain_active;
 	const vec3_t	 mins = {actor ? -32 : -16, actor ? -32 : -16, -24};
 	const vec3_t	 maxs = {actor ? 32 : 16, actor ? 32 : 16, 64};
-	vec3_t			 from = {t->origin[0] + anchor[0] + x, t->origin[1] + anchor[1] + y, t->origin[2] + anchor[2] + 58};
+	vec3_t			 from = {t->origin[0] + point[0], t->origin[1] + point[1], t->origin[2] + point[2] + 58};
 	vec3_t			 end = {from[0], from[1], from[2] - 96};
 	terrain_hit_t	 hit;
 	if (!Terrain_TraceBox (t, from, mins, maxs, end, &hit) || hit.startsolid || hit.normal[2] < 0.75f)
@@ -1536,20 +1667,33 @@ const char *SV_Terrain_MapEntities (const char *original)
 
 	static char lump[16384];
 	q_strlcpy (lump, "{\"classname\" \"worldspawn\" \"message\" \"Under the Workshop: Karst Survey\"}\n", sizeof (lump));
-	const qboolean campaign = sv_karst_version == TERRAIN_KARST_CAMPAIGN_VERSION;
-	const karst_spawn_t *roster = campaign ? karst_campaign_roster : karst_roster;
-	const size_t count = campaign ? sizeof (karst_campaign_roster) / sizeof (*karst_campaign_roster) : sizeof (karst_roster) / sizeof (*karst_roster);
+	const karst_spawn_t *roster = karst_roster;
+	size_t count = sizeof (karst_roster) / sizeof (*karst_roster);
 	int anchors[KARST_CAMPAIGN_ANCHORS][3];
-	if (campaign)
+	if (sv_karst_version == TERRAIN_KARST_SLICES_VERSION)
+	{
+		roster = karst_slices_roster;
+		count = sizeof (karst_slices_roster) / sizeof (*karst_slices_roster);
+	}
+	else if (sv_karst_version == TERRAIN_KARST_CAMPAIGN_VERSION)
+	{
+		roster = karst_campaign_roster;
+		count = sizeof (karst_campaign_roster) / sizeof (*karst_campaign_roster);
 		Terrain_KarstCampaignAnchors (terrain_active, anchors);
+	}
 	else
 		Terrain_KarstAnchors (terrain_active, anchors);
 	for (size_t i = 0; i < count; ++i)
 	{
 		const karst_spawn_t *entry = &roster[i];
-		const qboolean		 actor = !strncmp (entry->classname, "monster_", 8);
-		vec3_t				 spot;
-		if (!KarstFloor (anchors[entry->anchor], entry->x, entry->y, actor, spot))
+		const qboolean actor = !strncmp (entry->classname, "monster_", 8);
+		int point[3];
+		vec3_t spot;
+		int angle = entry->angle;
+		if (sv_karst_version == TERRAIN_KARST_SLICES_VERSION)
+			angle = (angle + 90 * ((terrain_active->seed - 1u) & 3)) % 360;
+		KarstSpawnPoint (entry->anchor, entry->x, entry->y, anchors, point);
+		if (!KarstFloor (point, actor, spot))
 		{
 			Host_Error ("Karst placement failed: %s at anchor %d offset %d %d", entry->classname, entry->anchor, entry->x, entry->y);
 			return original;
@@ -1557,7 +1701,7 @@ const char *SV_Terrain_MapEntities (const char *original)
 		char text[256];
 		q_snprintf (
 			text, sizeof (text), "{\"classname\" \"%s\" \"origin\" \"%.2f %.2f %.2f\" \"angle\" \"%d\" \"spawnflags\" \"%d\" \"targetname\" \"%s\"}\n",
-			entry->classname, spot[0], spot[1], spot[2], entry->angle, entry->flags, entry->target ? entry->target : "");
+			entry->classname, spot[0], spot[1], spot[2], angle, entry->flags, entry->target ? entry->target : "");
 		if (q_strlcat (lump, text, sizeof (lump)) >= sizeof (lump))
 		{
 			Host_Error ("Karst entity list overflow");
@@ -1588,10 +1732,12 @@ static void KarstActivate (void)
 	int anchors[KARST_CAMPAIGN_ANCHORS][3];
 	if (sv_karst_version == TERRAIN_KARST_CAMPAIGN_VERSION)
 		Terrain_KarstCampaignAnchors (terrain_active, anchors);
-	else
+	else if (sv_karst_version == TERRAIN_KARST_VERSION)
 		Terrain_KarstAnchors (terrain_active, anchors);
 	vec3_t spot;
-	if (!KarstFloor (anchors[KARST_EXIT], 0, 0, false, spot))
+	int point[3];
+	KarstSpawnPoint (KARST_EXIT, 0, 0, anchors, point);
+	if (!KarstFloor (point, false, spot))
 		Host_Error ("Karst extraction has no floor");
 	const char *model = "progs/suit.mdl";
 	SV_Precache_Model (model);
@@ -1646,7 +1792,9 @@ static void KarstPlayerFrame (edict_t *player, int clientNumber)
 	if (karst_finished)
 		message = "Karst Survey complete\nBoth targets defeated. Extraction reached.";
 	else if (karst_dead == 3)
-		message = sv_karst_version == TERRAIN_KARST_CAMPAIGN_VERSION ?
+		message = sv_karst_version == TERRAIN_KARST_SLICES_VERSION ?
+			"Both targets defeated\nFollow the ring gallery to extraction." :
+			sv_karst_version == TERRAIN_KARST_CAMPAIGN_VERSION ?
 			"Both targets defeated\nFind the extraction beacon beyond the east junction." :
 			"Both targets defeated\nReach the beacon beyond the lower gallery.";
 	else if (near)
@@ -1655,7 +1803,7 @@ static void KarstPlayerFrame (edict_t *player, int clientNumber)
 		message = karst_dead == 1 ? "Lower target defeated\nFind the glowing death knight in the upper gallery."
 								  : "Upper target defeated\nFind the glowing ogre in the lower gallery.";
 	else
-		message = sv_karst_version == TERRAIN_KARST_CAMPAIGN_VERSION ?
+		message = sv_karst_version >= TERRAIN_KARST_CAMPAIGN_VERSION ?
 			"Karst Survey\nDefeat both glowing targets, then reach extraction.\nTake the shotgun. The route splits after the first cavern." :
 			"Karst Survey\nDefeat both glowing targets, then reach extraction.\nTake the shotgun. Left climbs, right descends.";
 	if (client->message.cursize + strlen (message) + 2 <= client->message.maxsize)

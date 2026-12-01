@@ -592,6 +592,206 @@ void Terrain_GenerateKarstCampaign (terrain_t *t)
 	}
 }
 
+typedef struct
+{
+	int origin[3], size[3];
+	const uint32_t *runs;
+	size_t count;
+} karst_slice_t;
+
+#include "karst_slices.inc"
+
+// All generation coordinates are integral. Rotate the complete layout so that
+// tunnel ends, geometry, and spawn headings agree on every client.
+void Terrain_KarstSlicesPoint (const terrain_t *t, const int offset[3], int point[3])
+{
+	const int x = offset[0], y = offset[1];
+	const int turn = (int)((t->seed - 1u) & 3);
+	const int rotated[4][2] = {{x,y}, {-y,x}, {-x,-y}, {y,-x}};
+	const int local[3] = {rotated[turn][0], rotated[turn][1], offset[2]};
+	KarstCampaignPoint (t, local, point);
+}
+
+static const int karst_slice_anchors[KARST_CAMPAIGN_ANCHORS][3] = {
+	[KARST_START] = {-1384, 80, -256},
+	[KARST_APPROACH] = {-1216, -210, -256},
+	[KARST_LOWER] = {-440, -780, -256},
+	[KARST_UPPER] = {-350, 810, -24},
+	[KARST_RIM] = {-3, 950, 72},
+	[KARST_JUNCTION] = {960, -48, -128},
+	[KARST_SUPPLY] = {225, -698, -256},
+	[KARST_EXIT] = {1032, -926, -120},
+};
+
+void Terrain_KarstSlicesAnchor (terrain_karst_anchor_t anchor, int out[3])
+{
+	for (int axis = 0; axis < 3; ++axis)
+		out[axis] = karst_slice_anchors[anchor][axis];
+}
+
+static void KarstStampSlice (terrain_t *t, const karst_slice_t *slice, const int offset[3])
+{
+	const int width = slice->size[0], height = slice->size[1], depth = slice->size[2];
+	const int layers = width * height, count = layers * depth;
+	uint8_t *air = malloc (count), *distance = malloc (count);
+	int next = 0;
+	for (size_t run = 0; run < slice->count; ++run)
+	{
+		memset (air + next, run & 1, slice->runs[run]);
+		next += slice->runs[run];
+	}
+	// Mark the sampled boundary, then extend distance in both directions along
+	// the lattice. The half-cell offset puts the interface between samples.
+	const int stride[] = {1, width, layers};
+	for (int i = 0; i < count; ++i)
+		distance[i] = 72;
+	for (int z = 0; z < depth; ++z)
+		for (int y = 0; y < height; ++y)
+			for (int x = 0; x < width; ++x)
+			{
+				const int i = (z * height + y) * width + x;
+				const int coords[] = {x, y, z};
+				for (int a = 0; a < 3; ++a)
+					if (coords[a] + 1 < slice->size[a] && air[i] != air[i + stride[a]])
+						distance[i] = distance[i + stride[a]] = 8;
+			}
+	for (int pass = 0; pass < 2; ++pass)
+		for (int n = 0; n < count; ++n)
+		{
+			const int i = pass ? count - n - 1 : n;
+			const int coords[] = {i % width, (i / width) % height, i / layers};
+			for (int a = 0; a < 3; ++a)
+				if (pass ? coords[a] + 1 < slice->size[a] : coords[a] > 0)
+				{
+					const int neighbour = i + (pass ? stride[a] : -stride[a]);
+					distance[i] = KarstMin (distance[i], distance[neighbour] + TERRAIN_CELL);
+				}
+		}
+
+	for (int i = 0; i < count; ++i)
+	{
+		if (!air[i] && distance[i] > 40)
+			continue;
+		const int x = i % width, y = (i / width) % height, z = i / layers;
+		const int where[3] = {
+			offset[0] + (x + slice->origin[0]) * TERRAIN_CELL,
+			offset[1] + (y + slice->origin[1]) * TERRAIN_CELL,
+			offset[2] + (z + slice->origin[2]) * TERRAIN_CELL,
+		};
+		int p[3];
+		Terrain_KarstSlicesPoint (t, where, p);
+		for (int a = 0; a < 3; ++a)
+			p[a] /= TERRAIN_CELL;
+		if (p[0] < 1 || p[0] >= t->size[0] * TERRAIN_CHUNK - 1 || p[1] < 1 || p[1] >= t->size[1] * TERRAIN_CHUNK - 1 ||
+			p[2] < 1 || p[2] >= t->size[2] * TERRAIN_CHUNK - 1)
+			continue;
+		// Small integer perturbations soften the walls and keep the brush
+		// architecture legible. Keep the cut faces solid until a tunnel joins.
+		const int phase = (int)(t->seed & 31u);
+		const int coarse = abs (((x * 3 + y * 5 + z * 2 + phase) & 31) - 16) - 8;
+		const int fine = abs (((x * 7 - y * 9 + z * 11 + phase) & 15) - 8) - 4;
+		const int field = (air[i] ? distance[i] : -distance[i]) + coarse / 3 + fine / 2;
+		const int sdf = Clamp (field * TERRAIN_SUB / TERRAIN_CELL, -TERRAIN_SDF_MAX, TERRAIN_SDF_MAX);
+		if (sdf > Terrain_Sample (t, p[0], p[1], p[2], NULL))
+			Terrain_SetSample (t, p[0], p[1], p[2], sdf, -1);
+	}
+	free (distance);
+	free (air);
+}
+
+static void KarstSliceSweep (terrain_t *t, const karst_section_t *sections, size_t count)
+{
+	int a[3], b[3];
+	Terrain_KarstSlicesPoint (t, sections[0].offset, a);
+	for (size_t i = 1; i < count; ++i)
+	{
+		Terrain_KarstSlicesPoint (t, sections[i].offset, b);
+		KarstSweep (t, a, b, sections[i - 1].width, sections[i].width, sections[i - 1].height, sections[i].height);
+		memcpy (a, b, sizeof (a));
+	}
+}
+
+// Fill a sloped strip to connect a clipped gallery to its floor or catwalk.
+static void KarstSliceGrade (terrain_t *t, int x0, int x1, int y0, int y1, int z0, int z1)
+{
+	const int base = KarstMin (z0, z1) - 80;
+	for (int x = x0 - 16; x <= x1 + 16; x += TERRAIN_CELL)
+		for (int y = y0 - 16; y <= y1 + 16; y += TERRAIN_CELL)
+			for (int z = base - 16; z <= KarstMax (z0, z1) + 16; z += TERRAIN_CELL)
+			{
+				const int top = z0 + (z1 - z0) * Clamp (x - x0, 0, x1 - x0) / (x1 - x0);
+				const int edge = KarstMax (KarstMax (x0 - x, x - x1), KarstMax (y0 - y, y - y1));
+				const int field = KarstMax (edge, KarstMax (base - z, z - top));
+				const int offset[] = {x, y, z};
+				int p[3];
+				Terrain_KarstSlicesPoint (t, offset, p);
+				for (int a = 0; a < 3; ++a)
+					p[a] /= TERRAIN_CELL;
+				const int sdf = Clamp (field * TERRAIN_SUB / TERRAIN_CELL, -TERRAIN_SDF_MAX, TERRAIN_SDF_MAX);
+				if (sdf < Terrain_Sample (t, p[0], p[1], p[2], NULL))
+					Terrain_SetSample (t, p[0], p[1], p[2], sdf, TERRAIN_MAT_GOLD);
+			}
+}
+
+void Terrain_GenerateKarstSlices (terrain_t *t)
+{
+	// The carved approaches cut into the original rooms at deliberately chosen
+	// landing points rather than cutting the full face of the crop away.
+	static const int origins[][3] = {{-432,-784,-256}, {-352,816,-32}, {896,256,-128}};
+	for (size_t i = 0; i < sizeof (karst_slices) / sizeof (*karst_slices); ++i)
+		KarstStampSlice (t, &karst_slices[i], origins[i]);
+
+	const int bend = ((int)((t->seed - 1u) / 4u % 5u) - 2) * 32;
+	const karst_section_t approach[] = {
+		{{-1408,80,-256}, 116, 145}, {{-1264,96,-256}, 98, 146},
+		{{-1184,-64,-256}, 98, 154}, {{-1216,-210,-256}, 152, 205},
+		{{-1170,-366,-256}, 108, 152}
+	};
+	const karst_section_t works[] = {
+		{{-1170,-366,-256}, 108, 152}, {{-1176,-650,-256}, 104, 158},
+		{{-1136 + bend,-1010,-256}, 104, 178}, {{-940,-1220,-256}, 106, 154},
+		{{-707,-1298,-256}, 108, 174}, {{-419,-1248,-256}, 94, 148},
+	};
+	const karst_section_t court[] = {
+		{{-1240,-201,-256}, 121, 166}, {{-1336,70,-256}, 103, 154},
+		{{-1200,304,-256}, 109, 177}, {{-608,304,-64}, 108, 181},
+		{{-493 + bend,397,-48}, 106, 165}, {{-352,483,-32}, 103, 161},
+		{{-352,560,-32}, 95, 148},
+	};
+	const karst_section_t supply[] = {
+		{{-64,-368,-256}, 94, 164}, {{96,-427,-256}, 103, 154},
+		{{225,-698,-256}, 137, 190}, {{380,-743 + bend,-256}, 90, 144},
+		{{610,-648,-226}, 93, 155}, {{503,-340,-170}, 100, 153},
+		{{642,-64,-128}, 100, 172}, {{673,-48,-128}, 85, 153},
+	};
+	const karst_section_t high[] = {
+		{{-16,986,64}, 91, 164}, {{118,1184,64}, 99, 163},
+		{{378,1328 + bend,48}, 106, 164}, {{656,1226,16}, 106, 156},
+		{{924,1027,-43}, 100, 164}, {{1088,870,-96}, 98, 161},
+		{{1198,692,-128}, 94, 157}, {{1153,560,-128}, 88, 141},
+	};
+	const karst_section_t exit[] = {
+		{{1350,-36,-128}, 91, 150}, {{1430,-265,-128}, 92, 166},
+		{{1376,-546 + bend,-128}, 94, 152}, {{1298,-798,-120}, 107, 176},
+		{{1032,-926,-120}, 175, 211}, {{876,-1068,-120}, 140, 204},
+	};
+	const karst_section_t ring_floor[] = {
+		{{673,-48,-128}, 91, 154}, {{836,-52,-128}, 82, 149},
+		{{994,-48,-128}, 90, 153}, {{1141,-81,-128}, 98, 152},
+		{{1350,-36,-128}, 91, 150},
+	};
+	KarstSliceSweep (t, approach, sizeof (approach) / sizeof (*approach));
+	KarstSliceSweep (t, works, sizeof (works) / sizeof (*works));
+	KarstSliceSweep (t, court, sizeof (court) / sizeof (*court));
+	KarstSliceSweep (t, supply, sizeof (supply) / sizeof (*supply));
+	KarstSliceSweep (t, high, sizeof (high) / sizeof (*high));
+	KarstSliceSweep (t, exit, sizeof (exit) / sizeof (*exit));
+	KarstSliceSweep (t, ring_floor, sizeof (ring_floor) / sizeof (*ring_floor));
+	KarstSliceGrade (t, -1200, -608, 224, 384, -256, -64);
+	KarstSliceGrade (t, -400, -48, 896, 1024, -32, 64);
+	KarstSliceGrade (t, 640, 1344, -128, 48, -128, -128);
+}
+
 static uint32_t XorShift (uint32_t *s)
 {
 	*s ^= *s << 13;

@@ -2,14 +2,28 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
-static int verify_campaign (unsigned seed)
+static int verify_campaign (unsigned seed, int slices)
 {
 	const int32_t origin[3] = {-1792, -1792, -1024}, size[3] = {7, 7, 4};
 	terrain_t *terrain = Terrain_Create (origin, size, seed);
-	Terrain_GenerateKarstCampaign (terrain);
 	int anchors[KARST_CAMPAIGN_ANCHORS][3], stand[KARST_CAMPAIGN_ANCHORS];
-	Terrain_KarstCampaignAnchors (terrain, anchors);
+	if (slices)
+	{
+		Terrain_GenerateKarstSlices (terrain);
+		for (int i = 0; i < KARST_CAMPAIGN_ANCHORS; ++i)
+		{
+			int offset[3];
+			Terrain_KarstSlicesAnchor (i, offset);
+			Terrain_KarstSlicesPoint (terrain, offset, anchors[i]);
+		}
+	}
+	else
+	{
+		Terrain_GenerateKarstCampaign (terrain);
+		Terrain_KarstCampaignAnchors (terrain, anchors);
+	}
 	terrain_nav_t nav;
 	Terrain_NavInit (&nav, terrain);
 	Terrain_NavRefreshAll (&nav, terrain);
@@ -48,10 +62,12 @@ done:
 
 int main (int argc, char **argv)
 {
-	if (argc == 1)
-		return verify_campaign (1);
-	for (int i = 1; i < argc; ++i)
-		if (verify_campaign ((unsigned)strtoul (argv[i], NULL, 10)))
+	const int slices = argc > 1 && !strcmp (argv[1], "--slices");
+	const int first = slices ? 2 : 1;
+	if (argc == first)
+		return verify_campaign (1, slices);
+	for (int i = first; i < argc; ++i)
+		if (verify_campaign ((unsigned)strtoul (argv[i], NULL, 10), slices))
 			return 1;
 	return 0;
 }
