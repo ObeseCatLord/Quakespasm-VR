@@ -120,7 +120,9 @@ run_dedicated() {
 # desktop client loads a map and must keep rendering for 30 seconds.
 run_render() {
 	local home log out pid
-	startup "map e1m1"
+	# The shareware pak has no rerelease Ranger, so this builds the VR body
+	# donor from the classic player model and the classic player's rig on it.
+	startup "vr_player_rigs build progs/player.mdl" "map e1m1"
 	home=$(engine_home render); log=$(console_log render); out=$logs/render.out
 	HOME=$home "$engine" -novr -condebug -basedir "$work/base" -window -width 320 -height 240 >"$out" 2>&1 &
 	pid=$!; pids+=($pid)
@@ -133,6 +135,8 @@ run_render() {
 	kill -0 "$pid" 2>/dev/null || { cp "$log" "$logs/render.log"; fail render "engine exited during play"; return; }
 	kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
 	cp "$log" "$logs/render.log"
+	grep -q 'progs/player.mdl: built "Classic player"' "$log" ||
+		{ fail render "no VR body rig on the classic donor: $(grep -m1 -iE 'rig|donor|player model' "$log")"; return; }
 	check_fatal render "$out" "$log" && pass render
 }
 

@@ -9,7 +9,9 @@
 # read: a scratch base links its large files and copies small ones, and never
 # links saves, so nothing the engine writes reaches the game data. Needs Xvfb
 # and a Vulkan driver (lavapipe works); run it in a container or a private
-# display. SMOKE_LOGS keeps the logs.
+# display. SMOKE_LOGS keeps the logs. SMOKE_EXPECT_DONOR requires each client's
+# vrik_status donor line to name that donor (e.g. "classic player model");
+# SMOKE_ALPHA_ARGS and SMOKE_BRAVO_ARGS add per-client arguments.
 set -uo pipefail
 
 runtime=$(realpath "$1"); data=$(realpath "$2"); game=$3; map=$4; monado=$(realpath "$5")
@@ -76,7 +78,7 @@ wait_for "$slog" "\"mapname\" is \"$map\"" 300 || { echo "FAIL server did not lo
 
 # Two clients, each with its own simulated headset and controllers.
 start_client() {
-	local name=$1 run=$work/xr-$1 json=$monado/share/openxr/1/openxr_monado.json
+	local name=$1 run=$work/xr-$1 json=$monado/share/openxr/1/openxr_monado.json extra=$2
 	mkdir -p "$run" "$work/home-$name"
 	XDG_RUNTIME_DIR=$run SIMULATED_ENABLE=1 SIMULATED_LEFT=simple SIMULATED_RIGHT=simple \
 		XRT_COMPOSITOR_NULL=1 XRT_NO_STDIN=1 IPC_EXIT_ON_DISCONNECT=0 LD_LIBRARY_PATH=$monado/lib \
@@ -86,12 +88,12 @@ start_client() {
 	mkfifo "$work/$name.fifo"
 	XDG_RUNTIME_DIR=$run XR_RUNTIME_JSON=$json HOME=$work/home-$name "$engine" -vr -consoleinput -condebug \
 		-basedir "$work/base" -game "$game" -window -width 320 -height 240 \
-		+name "$name" ${SMOKE_DEVELOPER:+ +developer 1} ${SMOKE_CLIENT_ARGS:-} +connect 127.0.0.1:26110 <"$work/$name.fifo" >"$logs/client-$name.out" 2>&1 &
+		+name "$name" ${SMOKE_DEVELOPER:+ +developer 1} ${SMOKE_CLIENT_ARGS:-} $extra +connect 127.0.0.1:26110 <"$work/$name.fifo" >"$logs/client-$name.out" 2>&1 &
 	pids+=($!)
 }
-start_client alpha
+start_client alpha "${SMOKE_ALPHA_ARGS:-}"
 exec {afd}>"$work/alpha.fifo"
-start_client bravo
+start_client bravo "${SMOKE_BRAVO_ARGS:-}"
 exec {bfd}>"$work/bravo.fifo"
 
 joined=0
@@ -115,6 +117,8 @@ failed=0
 for client in alpha bravo; do
 	log=$(console_log "$client"); cp "$log" "$logs/client-$client.log" 2>/dev/null
 	sed -n '/VRIK_ROUND_2/,$p' "$log" | grep -m1 "local sender" | sed "s/^/$client /"
+	donor=$(sed -n '/VRIK_ROUND_2/,$p' "$log" | sed -n 's/^vrik_status: donor //p' | head -1)
+	echo "$client donor: ${donor:-none}"
 	[ "$client" = alpha ] && grep -iE "rig|player" "$log" | grep -iE "vr_player_rigs|uses|rig" | head -5 | sed "s/^/$client rigs: /"
 	r1=$(sed -n '/VRIK_ROUND_1/,/VRIK_ROUND_2/p' "$log" | grep "^vrik_status: [0-9]" | head -1)
 	r2=$(sed -n '/VRIK_ROUND_2/,$p' "$log" | grep "^vrik_status: [0-9]" | head -1)
@@ -122,7 +126,9 @@ for client in alpha bravo; do
 	echo "$client round 2: ${r2:-none}"
 	tracked=$(sed -n 's/.*, tracked \([0-9]*\),.*/\1/p' <<<"$r2"); drawn=$(sed -n 's/.*drawn VRIK \([0-9]*\);.*/\1/p' <<<"$r2")
 	head1=$(grep -o "; head ([^)]*)" <<<"$r1"); head2=$(grep -o "; head ([^)]*)" <<<"$r2")
-	if [ "${tracked:-0}" -eq 0 ] || [[ ! "$r2" =~ "; left (" ]] || [[ ! "$r2" =~ "; right (" ]]; then
+	if [ -n "${SMOKE_EXPECT_DONOR:-}" ] && [ "$donor" != "$SMOKE_EXPECT_DONOR" ]; then
+		echo "FAIL $client: donor is \"${donor:-none}\", expected \"$SMOKE_EXPECT_DONOR\""; failed=1
+	elif [ "${tracked:-0}" -eq 0 ] || [[ ! "$r2" =~ "; left (" ]] || [[ ! "$r2" =~ "; right (" ]]; then
 		echo "FAIL $client: the other player's tracked head and hands did not arrive"; failed=1
 	elif [ "${drawn:-0}" -eq 0 ]; then
 		echo "FAIL $client: the other player was never drawn with VRIK (default animation)"; failed=1

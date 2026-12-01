@@ -5606,6 +5606,9 @@ MD5_ParseCheck
 /* Only set around the main-thread load of a rehashed local package. */
 static const custom_avatar_data_t *mod_custom_avatar_data;
 static const custom_avatar_t *mod_custom_avatar;
+/* Loading the classic stand-in for the Ranger: it has no skin and is never drawn.
+ * (Custom avatars load their skin after the mesh.) */
+static qboolean mod_loading_classic_donor;
 
 static qboolean MD5_ParseCheck (const char *s, const void **buffer)
 {
@@ -7754,7 +7757,7 @@ static qboolean Mod_LoadMD5MeshModelData (qmodel_t *mod, const void *buffer,
 			surf->numskins = (int)Mod_LoadMDXSkinsByIndex (mod, surf, NULL, m, nummeshes, MAX_SKINS, shader_name, MD5_Skin_Name);
 
 		if (surf->numskins == 0)
-			Con_Warning ("MD5: %s, no skins found for surf '%s' (%d)\n", fname, shader_name, m);
+			(mod_loading_classic_donor || mod_custom_avatar ? Con_DWarning : Con_Warning) ("MD5: %s, no skins found for surf '%s' (%d)\n", fname, shader_name, m);
 
 		MD5EXPECT ("numtris");
 		size_t mesh_numtris = MD5UINT ();
@@ -8284,8 +8287,10 @@ qmodel_t *Mod_GetAvatarBuiltinModel (int id)
 	q_strlcpy (saved_name, mod->name, sizeof (saved_name));
 	q_strlcpy (mod->name, profile->model_path, sizeof (mod->name));
 	mod->path_id = mesh_path_id;
+	mod_loading_classic_donor = classic_donor;
 	loaded = Mod_LoadMD5MeshModel (mod, mesh, profile->model_path,
 		mesh_size, anim, anim_size);
+	mod_loading_classic_donor = false;
 	q_strlcpy (mod->name, saved_name, sizeof (mod->name));
 	free (mesh);
 	free (anim);
