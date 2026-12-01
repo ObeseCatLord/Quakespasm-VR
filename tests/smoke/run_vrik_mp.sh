@@ -100,7 +100,10 @@ for _ in $(seq 120); do
 	if grep -q "players: 2 active" "$slog"; then joined=1; break; fi
 done
 [ "$joined" = 1 ] || { echo "FAIL both clients did not join"; exit 1; }
+# Idle players must not be killed by the map's monsters during the samples.
+echo "sv_god all 1" >&"$sfd"
 sleep 20
+echo vr_player_rigs >&"$afd"
 for round in 1 2; do
 	echo "echo VRIK_ROUND_$round" >&"$afd"; echo vrik_status >&"$afd"
 	echo "echo VRIK_ROUND_$round" >&"$bfd"; echo vrik_status >&"$bfd"
@@ -111,6 +114,7 @@ failed=0
 for client in alpha bravo; do
 	log=$(console_log "$client"); cp "$log" "$logs/client-$client.log" 2>/dev/null
 	sed -n '/VRIK_ROUND_2/,$p' "$log" | grep -m1 "local sender" | sed "s/^/$client /"
+	[ "$client" = alpha ] && grep -iE "rig|player" "$log" | grep -iE "vr_player_rigs|uses|rig" | head -5 | sed "s/^/$client rigs: /"
 	r1=$(sed -n '/VRIK_ROUND_1/,/VRIK_ROUND_2/p' "$log" | grep "^vrik_status: [0-9]" | head -1)
 	r2=$(sed -n '/VRIK_ROUND_2/,$p' "$log" | grep "^vrik_status: [0-9]" | head -1)
 	echo "$client round 1: ${r1:-none}"

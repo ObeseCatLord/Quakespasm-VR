@@ -2053,8 +2053,9 @@ void R_VRIKStatus_f (void)
 		Con_Printf ("vrik_status: not in a game\n");
 		return;
 	}
-	Con_Printf ("vrik_status: local sender %s; protocol %d\n", VR_InputVRIKSenderStatus (),
-		cl.vrik_protocol_offered ? cl.vrik_protocol_version : 0);
+	Con_Printf ("vrik_status: local sender %s; protocol %d; staged %d, prepared %d\n", VR_InputVRIKSenderStatus (),
+		cl.vrik_protocol_offered ? cl.vrik_protocol_version : 0, (int)frame_entries.count,
+		active_frame_slot < DOUBLE_BUFFERED ? (int)frame_entries.prepared_count[active_frame_slot] : -1);
 	for (int slot = 0; slot < maxclients; ++slot)
 	{
 		const entity_t *entity = &cl.entities[slot + 1];
