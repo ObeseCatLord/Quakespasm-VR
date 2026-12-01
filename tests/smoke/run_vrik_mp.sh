@@ -68,7 +68,7 @@ console_log() { echo "$work/home-$1/.local/share/vkQuake/qconsole.log"; }
 mkdir -p "$work/home-server"; slog=$(console_log server)
 mkfifo "$work/server.fifo"
 HOME=$work/home-server timeout 1800 "$engine" -dedicated 4 -condebug -basedir "$work/base" -game "$game" \
-	-port 26110 +sv_coop_autosave 0 +coop 1 +skill 1 +map "$map" <"$work/server.fifo" >"$logs/server.out" 2>&1 &
+	-port 26110 ${SMOKE_DEVELOPER:+ +developer 1} +sv_coop_autosave 0 +coop 1 +skill 1 +map "$map" <"$work/server.fifo" >"$logs/server.out" 2>&1 &
 pids+=($!)
 exec {sfd}>"$work/server.fifo"
 sleep 3; echo mapname >&"$sfd"
@@ -86,7 +86,7 @@ start_client() {
 	mkfifo "$work/$name.fifo"
 	XDG_RUNTIME_DIR=$run XR_RUNTIME_JSON=$json HOME=$work/home-$name "$engine" -vr -consoleinput -condebug \
 		-basedir "$work/base" -game "$game" -window -width 320 -height 240 \
-		+name "$name" +connect 127.0.0.1:26110 <"$work/$name.fifo" >"$logs/client-$name.out" 2>&1 &
+		+name "$name" ${SMOKE_DEVELOPER:+ +developer 1} +connect 127.0.0.1:26110 <"$work/$name.fifo" >"$logs/client-$name.out" 2>&1 &
 	pids+=($!)
 }
 start_client alpha
@@ -110,6 +110,7 @@ sleep 5
 failed=0
 for client in alpha bravo; do
 	log=$(console_log "$client"); cp "$log" "$logs/client-$client.log" 2>/dev/null
+	sed -n '/VRIK_ROUND_2/,$p' "$log" | grep -m1 "local sender" | sed "s/^/$client /"
 	r1=$(sed -n '/VRIK_ROUND_1/,/VRIK_ROUND_2/p' "$log" | grep "^vrik_status: [0-9]" | head -1)
 	r2=$(sed -n '/VRIK_ROUND_2/,$p' "$log" | grep "^vrik_status: [0-9]" | head -1)
 	echo "$client round 1: ${r1:-none}"
@@ -122,6 +123,7 @@ for client in alpha bravo; do
 		echo "FAIL $client: the other player's pose did not change between samples"; failed=1
 	fi
 done
+cp "$slog" "$logs/server.log" 2>/dev/null
 grep -hE "Host_Error|Sys_Error|Segmentation" "$logs"/*.out "$logs"/*.log 2>/dev/null | head -3 | sed 's/^/FATAL /'
 echo "logs: $logs"
 [ "$failed" = 0 ] && echo "VRIK multiplayer passed: $game/$map" || { echo "VRIK multiplayer FAILED: $game/$map"; exit 1; }

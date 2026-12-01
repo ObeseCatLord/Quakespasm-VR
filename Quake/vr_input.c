@@ -3817,6 +3817,35 @@ static void VR_InputFBTAppendTargets (const vrxr_frame_t *frame,
 /* Build from the retained completed OpenXR frame. The view owner supplies
  * presentation yaw and canonical head/hand body offsets; player yaw defines
  * the VRIK root-local frame. */
+/* For vrik_status: the local VRIK sender's state, naming the first
+ * precondition of VR_InputBuildVRIKPose that fails. */
+const char *VR_InputVRIKSenderStatus (void)
+{
+	static char text[96];
+	const vrxr_frame_t *frame = GL_OpenXRFrame ();
+	vrik_codec_pose_t pose;
+	float base_viewheight, presentation_yaw, head_eye_height;
+	vec3_t head_world_offset;
+
+	if (!frame) return "no VR frame";
+	if (!frame->should_render) return "VR frame not rendering";
+	if (!frame->focused) return "VR session not focused";
+	if (cls.state != ca_connected || cls.signon != SIGNONS) return "not fully connected";
+	if (cl.intermission) return "intermission";
+	if (cl.stats[STAT_HEALTH] <= 0) return "dead";
+	if (!V_TrackedPlayerBase (&base_viewheight)) return "no tracked player base";
+	if (!V_TrackedPresentationYaw (&presentation_yaw)) return "no presentation yaw";
+	if (!frame->devices[0].valid) return "head pose invalid";
+	if (!frame->devices[0].tracked) return "head not tracked";
+	if (!R_TrackedHeadBodyOffset (head_world_offset)) return "no head body offset";
+	if (!R_TrackedHeadEyeHeight (base_viewheight, &head_eye_height)) return "no head eye height";
+	if (!VR_InputVRIKAllowed ()) return "VRIK disabled for this game";
+	if (!VR_InputBuildVRIKPose (&pose)) return "pose build failed after preconditions";
+	q_snprintf (text, sizeof (text), "sending (targets 0x%x tracked 0x%x)",
+		(unsigned)pose.present_mask, (unsigned)pose.tracked_mask);
+	return text;
+}
+
 qboolean VR_InputBuildVRIKPose (vrik_codec_pose_t *pose)
 {
 	const vrxr_frame_t *frame = GL_OpenXRFrame ();

@@ -930,6 +930,7 @@ typedef struct
 void R_GetEntityLerpedTransform (const entity_t *e, vec3_t out_origin, vec3_t out_angles);
 qboolean R_VRIKSampleEntityPose (const entity_t *entity, vrik_pose_t *out);
 void R_VRIKStatus_f (void);
+const char *VR_InputVRIKSenderStatus (void);
 void R_SetupAliasFrame (const entity_t *e, aliashdr_t *paliashdr, lerpdata_t *lerpdata);
 int R_AliasModelMatrix (entity_t *e, const aliashdr_t *paliashdr, lerpdata_t *lerpdata, float model_matrix[16]);
 int R_AliasDrawModelMatrix (entity_t *e, const aliashdr_t *paliashdr, lerpdata_t *lerpdata, float model_matrix[16]);
