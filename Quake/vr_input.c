@@ -4244,7 +4244,9 @@ static qboolean VR_InputStickNeutral (const vrxr_input_t *input)
 		VR_InputFilteredAxis (input, 1, 0.0f) == 0.0f;
 }
 
-static qboolean VR_InputNeutral (const vrxr_input_t *input)
+/* Every button released and the trigger below its press threshold. The stick
+ * is not considered: walking through a level change must not hold buttons. */
+static qboolean VR_InputButtonsNeutral (const vrxr_input_t *input)
 {
 	const uint32_t buttons = VRXR_BUTTON_TRIGGER | VRXR_BUTTON_GRIP | VRXR_BUTTON_STICK |
 		VRXR_BUTTON_PAD | VRXR_BUTTON_PRIMARY | VRXR_BUTTON_SECONDARY | VRXR_BUTTON_MENU |
@@ -4252,9 +4254,7 @@ static qboolean VR_InputNeutral (const vrxr_input_t *input)
 
 	if (!input->active || (input->pressed & buttons))
 		return false;
-	if (!isfinite (input->trigger) || VR_InputTriggerValue (input) >= 0.45f)
-		return false;
-	return VR_InputStickNeutral (input);
+	return isfinite (input->trigger) && VR_InputTriggerValue (input) < 0.45f;
 }
 
 static void VR_InputAddKey (qboolean desired[2][MAX_KEYS], int hand, int key)
@@ -4761,7 +4761,7 @@ void VR_InputCommands (const vrxr_frame_t *frame)
 
 		if (state->wait_neutral)
 		{
-			if (VR_InputNeutral (input))
+			if (VR_InputButtonsNeutral (input))
 				state->wait_neutral = false;
 			continue;
 		}
@@ -5603,7 +5603,7 @@ void VR_InputMove (usercmd_t *pending)
 		vr_input_move_wait_neutral = false;
 
 	turn_armed = dominant_accepted && mapping_valid && !vr_input_turn_wait_neutral;
-	if (dominant_accepted && mapping_valid && vr_input_turn_wait_neutral && VR_InputNeutral (&dominant_input))
+	if (dominant_accepted && mapping_valid && vr_input_turn_wait_neutral && VR_InputStickNeutral (&dominant_input))
 		vr_input_turn_wait_neutral = false;
 
 	// A fresh native command may come from a keyboard binding; unlike stick
