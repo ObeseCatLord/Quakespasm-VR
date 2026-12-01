@@ -11,6 +11,8 @@ static int fixture_bind_count;
 
 int q_strcasecmp (const char *left, const char *right) { return strcasecmp (left, right); }
 char com_gamedir[MAX_OSPATH];
+static vr_progs_identity_t fixture_progs;
+const vr_progs_identity_t *VR_ProgsIdentityCurrent (void) { return &fixture_progs; }
 
 const char *COM_SkipPath (const char *pathname)
 {
@@ -184,6 +186,18 @@ static void mod_actions (void)
 	snprintf (com_gamedir, sizeof (com_gamedir), "%s", "/q/ad");
 	assert (!strcmp (VR_InputModActionFor ("left_x"), "impulse 175"));
 	assert (!VR_InputModActionFor ("stick_l"));
+	/* Unlisted folders running AD's progs (jams) get AD's mapping; listed
+	 * mods keep their own rows even when their progs are AD-derived. */
+	fixture_progs.family = VR_PROGS_FAMILY_AD;
+	snprintf (com_gamedir, sizeof (com_gamedir), "%s", "/q/mc_xmasjam_2025");
+	assert (!strcmp (VR_InputModActionFor ("left_x"), "impulse 175"));
+	assert (!VR_InputModActionFor ("grip_l"));
+	snprintf (com_gamedir, sizeof (com_gamedir), "%s", "/q/mcj2");
+	assert (!strcmp (VR_InputModActionFor ("grip_l"), "impulse 109"));
+	assert (!VR_InputModActionFor ("left_x"));
+	fixture_progs.family = 0;
+	snprintf (com_gamedir, sizeof (com_gamedir), "%s", "/q/mc_xmasjam_2025");
+	assert (!VR_InputModActionFor ("left_x"));
 	snprintf (com_gamedir, sizeof (com_gamedir), "%s", "/q/id1");
 	for (size_t s = 0; s < countof (slots); ++s)
 		assert (!VR_InputModActionFor (slots[s]));

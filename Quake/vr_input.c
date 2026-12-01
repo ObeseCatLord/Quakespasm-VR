@@ -4087,9 +4087,19 @@ static const vr_mod_action_t vr_mod_actions[] = {
 static const char *VR_InputModActionFor (const char *slot)
 {
 	const char *game = COM_SkipPath (com_gamedir);
+	qboolean listed = false;
 	for (size_t i = 0; game && i < countof (vr_mod_actions); ++i)
-		if (!q_strcasecmp (game, vr_mod_actions[i].game) && !strcmp (slot, vr_mod_actions[i].slot))
+	{
+		if (q_strcasecmp (game, vr_mod_actions[i].game))
+			continue;
+		listed = true;
+		if (!strcmp (slot, vr_mod_actions[i].slot))
 			return vr_mod_actions[i].command;
+	}
+	/* Unlisted Arcane Dimensions-based mods (jams ship AD's progs under their
+	 * own folder names) get AD's mapping, recognized by progs content. */
+	if (!listed && !strcmp (slot, "left_x") && VR_ProgsIdentityCurrent ()->family == VR_PROGS_FAMILY_AD)
+		return "impulse 175";
 	return NULL;
 }
 
