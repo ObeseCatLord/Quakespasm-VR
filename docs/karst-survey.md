@@ -19,13 +19,27 @@ To watch a run, start the same engine with the playtest game directory as
 its base and user directory, then use
 `playdemo karst-runs/<run-directory>/playthrough` at the console.
 
-Take the super shotgun at staging. Left climbs to the upper gallery and right descends into the bedding passage. Defeat the glowing ogre and death knight in either order. Extraction is the beacon beyond the lower gallery. The east passage connects the galleries. A supply spur off the lower gallery holds armor, health and shells. Press F for a flare. The axe still digs. The console command `restart` starts the mission over.
+The launcher defaults to the larger, second Karst recipe. Press F for a flare.
+The axe digs. On default desktop binds, 9 equips the Workshop grapple.
+The mission prompts explain the targets and extraction. Set `KARST_RECIPE=1`
+to play the original two-gallery survey or use the earlier route notes.
 
 The launcher uses its own game directory under the build output. Set `KARST_BUILD_DIR` to point to a different built engine or `KARST_ASSETS` to point to another local Workshop data directory. The assets directory needs `id1/pak0.pak` and `id1/maps/drgbox.bsp` from the existing Workshop setup. Stock Quake game code provides the monsters and pickups. The launcher disables the jetpack and assisted vault so the test exercises the swept floor.
 
 ## What to judge
 
-From eye height, look for a distinct low entrance and reveal on one side, a climb and longer sightline on the other, and enough room to advance around the lower rock ribs. Try both routes out of staging and follow the east link between galleries. Note where the fight or supplies make you want to move, and where you lose track of extraction. The default is seed 1. Launch with `KARST_SEED=20 ./tests/play-karst.sh` to try a different cave profile. Seeds 1–80 vary the bedding spread, rise and walls while using the same graph. The [seed audit](karst-seed-audit.md) has the spawn, route and visibility results.
+The campaign begins with an approach encounter before splitting into an open
+lower cavern and a terraced high gallery. The east junction brings the two
+branches back together. A lower supply link offers another way to the junction.
+The two marked Quake monsters gate extraction in either order. Digging a new
+route or reaching extraction early does not change those prerequisites.
+
+The playtest budget is 32 monsters at normal skill, split across the approach,
+two galleries, junction and extraction approach. The default seed is 1. Use
+`KARST_SEED=20 ./tests/play-karst.sh` to vary bends, chamber widths and rock
+positions. The core route, encounters and extraction are fixed for this round.
+Look for a reason to leave each entrance, change elevation during a fight or
+reapproach it from a different direction.
 
 The shared integer sweep builds the base on the existing editable 16-unit field. The server chooses entity positions when it loads the map and owns mission progress. Compatible clients reconstruct the versioned base and verify its checksum before replaying terrain edits. This round uses the listen client. Remote join, cooperative respawn, save/load and encounter balance still need playtests.
 
@@ -34,6 +48,8 @@ The shared integer sweep builds the base on the existing editable 16-unit field.
 ```sh
 cc -O2 -std=c11 -IQuake tests/terrain_karst_fixture.c Quake/terrain.c Quake/terrain_ice.c -lm -o /tmp/terrain_karst_fixture
 /tmp/terrain_karst_fixture
+cc -O2 -std=c11 -IQuake tests/terrain_karst_campaign_fixture.c Quake/terrain.c Quake/terrain_ice.c -lm -o /tmp/terrain_karst_campaign_fixture
+/tmp/terrain_karst_campaign_fixture 1 4 19 20 53 80
 DRG_ARGS='+terrain_karst 1 +terrain_seed 1 +terrain_jetpack 0 +terrain_vault 0' tests/run-headless.sh tests/terrain_karst.gdb
 ```
 

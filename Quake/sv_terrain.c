@@ -114,7 +114,9 @@ void SV_Terrain_SpawnAt (const float center[3], uint32_t seed, const int32_t siz
 		origin[i] = (int)floorf (center[i] / TERRAIN_CELL + 0.5f) * TERRAIN_CELL - size[i] * TERRAIN_CHUNK_UNITS / 2;
 	terrain_t	*t = Terrain_Create (origin, size, seed);
 	const double start = Sys_DoubleTime ();
-	if (sv_karst_version)
+	if (sv_karst_version == TERRAIN_KARST_CAMPAIGN_VERSION)
+		Terrain_GenerateKarstCampaign (t);
+	else if (sv_karst_version == TERRAIN_KARST_VERSION)
 		Terrain_GenerateKarst (t);
 	else
 		Terrain_Generate (t);
@@ -142,7 +144,8 @@ void SV_Terrain_NewMap (void)
 {
 	SV_Terrain_Clear ();
 	SV_Workshop_Clear ();
-	sv_karst_version = !strcmp (sv.name, "drgbox") && terrain_karst.value && !deathmatch.value ? TERRAIN_KARST_VERSION : 0;
+	sv_karst_version = !strcmp (sv.name, "drgbox") && terrain_karst.value && !deathmatch.value ?
+		(terrain_karst.value >= 2 ? TERRAIN_KARST_CAMPAIGN_VERSION : TERRAIN_KARST_VERSION) : 0;
 	karst_targets[0] = karst_targets[1] = karst_beacon = 0;
 	karst_finished = karst_dead = 0;
 	memset (karst_reported, 0, sizeof (karst_reported));
@@ -1445,6 +1448,70 @@ static const karst_spawn_t karst_roster[] = {
 	{KARST_UPPER, 272, -77, "item_health", NULL, 0, 0},			{KARST_SUPPLY, 0, 0, "item_armor1", NULL, 0, 0},
 	{KARST_SUPPLY, -32, 30, "item_shells", NULL, 0, 0},			{KARST_SUPPLY, 32, 30, "item_health", NULL, 0, 0}};
 
+static const karst_spawn_t karst_campaign_roster[] = {
+	{KARST_START, 0, 0, "info_player_start", NULL, 0, 0},
+	{KARST_START, 0, 48, "info_player_coop", NULL, 0, 0},
+	{KARST_START, 0, -48, "info_player_coop", NULL, 0, 0},
+	{KARST_START, -48, 0, "info_player_coop", NULL, 0, 0},
+	{KARST_START, 62, -20, "weapon_supershotgun", NULL, 0, 0},
+	{KARST_START, 79, 42, "item_shells", NULL, 0, 0},
+	{KARST_START, -60, -50, "item_shells", NULL, 0, 0},
+	{KARST_APPROACH, -80, 85, "monster_army", NULL, 0, 210},
+	{KARST_APPROACH, 87, -97, "monster_dog", NULL, 0, 180},
+	{KARST_APPROACH, 100, 100, "monster_knight", NULL, 0, 200},
+	{KARST_APPROACH, 181, -46, "monster_army", NULL, 0, 180},
+	{KARST_APPROACH, 22, 140, "monster_dog", NULL, 0, 220},
+	{KARST_APPROACH, -105, -127, "item_shells", NULL, 0, 0},
+	{KARST_APPROACH, 133, -42, "item_health", NULL, 0, 0},
+	{KARST_LOWER, -298, 58, "monster_knight", NULL, 0, 180},
+	{KARST_LOWER, -69, 167, "monster_army", NULL, 0, 170},
+	{KARST_LOWER, 73, 101, "monster_ogre", NULL, 0, 120},
+	{KARST_LOWER, 110, -131, "monster_knight", NULL, 0, 170},
+	{KARST_LOWER, 210, 98, "monster_dog", NULL, 0, 130},
+	{KARST_LOWER, 287, 40, "monster_ogre", "karst_lower_target", 0, 180},
+	{KARST_LOWER, 462, -116, "monster_knight", NULL, 0, 180},
+	{KARST_LOWER, 390, 23, "monster_knight", NULL, 0, 190},
+	{KARST_LOWER, -159, -134, "item_health", NULL, 0, 0},
+	{KARST_LOWER, 49, -171, "item_shells", NULL, 0, 0},
+	{KARST_LOWER, 269, 85, "weapon_nailgun", NULL, 0, 0},
+	{KARST_LOWER, 352, 118, "item_spikes", NULL, 0, 0},
+	{KARST_UPPER, -226, 10, "monster_knight", NULL, 0, 180},
+	{KARST_UPPER, -233, -119, "monster_army", NULL, 0, 190},
+	{KARST_UPPER, -17, 11, "monster_knight", NULL, 0, 170},
+	{KARST_UPPER, 70, 68, "monster_wizard", NULL, 0, 170},
+	{KARST_UPPER, 184, -31, "monster_ogre", NULL, 0, 160},
+	{KARST_UPPER, 213, -130, "monster_knight", NULL, 0, 240},
+	{KARST_UPPER, 278, -47, "monster_hell_knight", "karst_upper_target", 0, 180},
+	{KARST_UPPER, 456, -17, "monster_knight", NULL, 0, 180},
+	{KARST_UPPER, -218, -163, "item_health", NULL, 0, 0},
+	{KARST_UPPER, 13, -145, "item_shells", NULL, 0, 0},
+	{KARST_UPPER, 390, -72, "item_spikes", NULL, 0, 0},
+	{KARST_RIM, 93, 5, "monster_army", NULL, 0, 270},
+	{KARST_RIM, -86, 0, "item_armor1", NULL, 0, 0},
+	{KARST_RIM, 158, -29, "item_shells", NULL, 0, 0},
+	{KARST_SUPPLY, 0, 0, "item_armor2", NULL, 0, 0},
+	{KARST_SUPPLY, -46, 49, "item_health", NULL, 0, 0},
+	{KARST_SUPPLY, 35, 40, "item_shells", NULL, 0, 0},
+	{KARST_SUPPLY, -60, -44, "item_spikes", NULL, 0, 0},
+	{KARST_SUPPLY, 84, 6, "weapon_grenadelauncher", NULL, 0, 0},
+	{KARST_SUPPLY, -85, 13, "item_rockets", NULL, 0, 0},
+	{KARST_JUNCTION, -107, -98, "monster_knight", NULL, 0, 190},
+	{KARST_JUNCTION, 118, -175, "monster_ogre", NULL, 0, 180},
+	{KARST_JUNCTION, -63, 73, "monster_knight", NULL, 0, 150},
+	{KARST_JUNCTION, 68, 148, "monster_wizard", NULL, 0, 150},
+	{KARST_JUNCTION, 183, -93, "monster_army", NULL, 0, 180},
+	{KARST_JUNCTION, 266, 37, "monster_knight", NULL, 0, 180},
+	{KARST_JUNCTION, 131, -5, "monster_dog", NULL, 0, 180},
+	{KARST_JUNCTION, -75, 124, "item_health", NULL, 0, 0},
+	{KARST_JUNCTION, 172, -12, "item_shells", NULL, 0, 0},
+	{KARST_JUNCTION, 12, 179, "item_rockets", NULL, 0, 0},
+	{KARST_EXIT, 80, 34, "monster_knight", NULL, 0, 225},
+	{KARST_EXIT, 67, -70, "monster_army", NULL, 0, 200},
+	{KARST_EXIT, -8, 90, "monster_knight", NULL, 0, 260},
+	{KARST_EXIT, -20, -99, "item_shells", NULL, 0, 0},
+	{KARST_EXIT, 83, -26, "item_health", NULL, 0, 0}
+};
+
 static qboolean KarstFloor (const int anchor[3], int x, int y, qboolean actor, vec3_t out)
 {
 	// Terrain coordinates are local to the terrain lattice. Trace the collision
@@ -1467,13 +1534,19 @@ const char *SV_Terrain_MapEntities (const char *original)
 	if (!sv_karst_version)
 		return original;
 
-	static char lump[8192];
+	static char lump[16384];
 	q_strlcpy (lump, "{\"classname\" \"worldspawn\" \"message\" \"Under the Workshop: Karst Survey\"}\n", sizeof (lump));
-	int anchors[KARST_ANCHORS][3];
-	Terrain_KarstAnchors (terrain_active, anchors);
-	for (size_t i = 0; i < sizeof (karst_roster) / sizeof (*karst_roster); ++i)
+	const qboolean campaign = sv_karst_version == TERRAIN_KARST_CAMPAIGN_VERSION;
+	const karst_spawn_t *roster = campaign ? karst_campaign_roster : karst_roster;
+	const size_t count = campaign ? sizeof (karst_campaign_roster) / sizeof (*karst_campaign_roster) : sizeof (karst_roster) / sizeof (*karst_roster);
+	int anchors[KARST_CAMPAIGN_ANCHORS][3];
+	if (campaign)
+		Terrain_KarstCampaignAnchors (terrain_active, anchors);
+	else
+		Terrain_KarstAnchors (terrain_active, anchors);
+	for (size_t i = 0; i < count; ++i)
 	{
-		const karst_spawn_t *entry = &karst_roster[i];
+		const karst_spawn_t *entry = &roster[i];
 		const qboolean		 actor = !strncmp (entry->classname, "monster_", 8);
 		vec3_t				 spot;
 		if (!KarstFloor (anchors[entry->anchor], entry->x, entry->y, actor, spot))
@@ -1512,8 +1585,11 @@ static void KarstActivate (void)
 	if (!karst_targets[0] || !karst_targets[1])
 		Host_Error ("Karst Survey requires the stock ogre and death knight");
 
-	int anchors[KARST_ANCHORS][3];
-	Terrain_KarstAnchors (terrain_active, anchors);
+	int anchors[KARST_CAMPAIGN_ANCHORS][3];
+	if (sv_karst_version == TERRAIN_KARST_CAMPAIGN_VERSION)
+		Terrain_KarstCampaignAnchors (terrain_active, anchors);
+	else
+		Terrain_KarstAnchors (terrain_active, anchors);
 	vec3_t spot;
 	if (!KarstFloor (anchors[KARST_EXIT], 0, 0, false, spot))
 		Host_Error ("Karst extraction has no floor");
@@ -1570,14 +1646,18 @@ static void KarstPlayerFrame (edict_t *player, int clientNumber)
 	if (karst_finished)
 		message = "Karst Survey complete\nBoth targets defeated. Extraction reached.";
 	else if (karst_dead == 3)
-		message = "Both targets defeated\nReach the beacon beyond the lower gallery.";
+		message = sv_karst_version == TERRAIN_KARST_CAMPAIGN_VERSION ?
+			"Both targets defeated\nFind the extraction beacon beyond the east junction." :
+			"Both targets defeated\nReach the beacon beyond the lower gallery.";
 	else if (near)
 		message = "Extraction locked\nDefeat the two glowing targets first.";
 	else if (karst_dead)
 		message = karst_dead == 1 ? "Lower target defeated\nFind the glowing death knight in the upper gallery."
 								  : "Upper target defeated\nFind the glowing ogre in the lower gallery.";
 	else
-		message = "Karst Survey\nDefeat both glowing targets, then reach extraction.\nTake the shotgun. Left climbs, right descends.";
+		message = sv_karst_version == TERRAIN_KARST_CAMPAIGN_VERSION ?
+			"Karst Survey\nDefeat both glowing targets, then reach extraction.\nTake the shotgun. The route splits after the first cavern." :
+			"Karst Survey\nDefeat both glowing targets, then reach extraction.\nTake the shotgun. Left climbs, right descends.";
 	if (client->message.cursize + strlen (message) + 2 <= client->message.maxsize)
 	{
 		MSG_WriteByte (&client->message, svc_centerprint);

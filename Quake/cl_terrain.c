@@ -45,13 +45,15 @@ static void CL_Terrain_Init_f (void)
 	}
 	const uint32_t seed = (uint32_t)strtoul (Cmd_Argv (1), NULL, 10);
 	const int	   recipe = Cmd_Argc () == 12 ? atoi (Cmd_Argv (10)) : 0;
-	if (Cmd_Argc () == 12 && recipe != TERRAIN_KARST_VERSION)
+	if (Cmd_Argc () == 12 && recipe != TERRAIN_KARST_VERSION && recipe != TERRAIN_KARST_CAMPAIGN_VERSION)
 	{
 		Con_Warning ("terrain_init: unsupported cave recipe %d\n", recipe);
 		return;
 	}
 	terrain_t *t = Terrain_Create (origin, size, seed);
-	if (recipe)
+	if (recipe == TERRAIN_KARST_CAMPAIGN_VERSION)
+		Terrain_GenerateKarstCampaign (t);
+	else if (recipe == TERRAIN_KARST_VERSION)
 		Terrain_GenerateKarst (t);
 	else
 		Terrain_Generate (t);

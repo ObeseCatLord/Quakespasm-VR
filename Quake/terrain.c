@@ -431,6 +431,167 @@ void Terrain_GenerateKarst (terrain_t *t)
 	}
 }
 
+static void KarstCampaignPoint (const terrain_t *t, const int offset[3], int point[3])
+{
+	for (int axis = 0; axis < 3; ++axis)
+		point[axis] = offset[axis] + t->size[axis] * TERRAIN_CHUNK_UNITS / 2;
+}
+
+void Terrain_KarstCampaignAnchors (const terrain_t *t, int anchors[KARST_CAMPAIGN_ANCHORS][3])
+{
+	static const int offsets[KARST_CAMPAIGN_ANCHORS][3] = {
+		[KARST_START] = {-1432, 16, -144},
+		[KARST_LOWER] = {-240, -744, -144},
+		[KARST_UPPER] = {-240, 700, 0},
+		[KARST_EXIT] = {1408, 650, -112},
+		[KARST_SUPPLY] = {170, -105, -144},
+		[KARST_APPROACH] = {-876, 16, -144},
+		[KARST_JUNCTION] = {826, 190, -112},
+		[KARST_RIM] = {-10, 914, 112},
+	};
+	for (int i = 0; i < KARST_CAMPAIGN_ANCHORS; ++i)
+		KarstCampaignPoint (t, offsets[i], anchors[i]);
+}
+
+typedef struct
+{
+	int offset[3];
+	int width, height;
+} karst_section_t;
+
+static void KarstCampaignSweep (terrain_t *t, const karst_section_t *sections, size_t count)
+{
+	int before[3], after[3];
+	KarstCampaignPoint (t, sections[0].offset, before);
+	for (size_t i = 1; i < count; ++i)
+	{
+		KarstCampaignPoint (t, sections[i].offset, after);
+		KarstSweep (t, before, after, sections[i - 1].width, sections[i].width, sections[i - 1].height, sections[i].height);
+		for (int axis = 0; axis < 3; ++axis)
+			before[axis] = after[axis];
+	}
+}
+
+static void KarstCampaignRock (terrain_t *t, int x, int y, int floor, int radius, int height)
+{
+	const int offset[3] = {x, y, floor + height / 2 - 8};
+	int p[3];
+	KarstCampaignPoint (t, offset, p);
+	terrain_op_t rock = {TERRAIN_OP_DISK, TERRAIN_MAT_GOLD, radius * TERRAIN_SUB / TERRAIN_CELL,
+		{p[0] * TERRAIN_SUB / TERRAIN_CELL, p[1] * TERRAIN_SUB / TERRAIN_CELL, p[2] * TERRAIN_SUB / TERRAIN_CELL},
+		{0, 0, 1}, (height / 2 + 8) * TERRAIN_SUB / TERRAIN_CELL, 0};
+	Terrain_ApplyOp (t, &rock);
+}
+
+// Grade both ends of the shelf inside the gallery. A separate solid floor
+// keeps the rises continuous where the lower and upper air volumes overlap.
+static void KarstCampaignTerrace (terrain_t *t)
+{
+	const int start[3] = {-520, 832, -16}, end[3] = {476, 1200, 112};
+	int lo[3], hi[3];
+	KarstCampaignPoint (t, start, lo);
+	KarstCampaignPoint (t, end, hi);
+	for (int x = (lo[0] - 16) / TERRAIN_CELL; x <= (hi[0] + 16) / TERRAIN_CELL; ++x)
+	{
+		const int wx = x * TERRAIN_CELL;
+		const int rise = Clamp (KarstMin (wx - lo[0], hi[0] - wx) * 112 / 240, 0, 112);
+		for (int y = (lo[1] - 16) / TERRAIN_CELL; y <= (hi[1] + 16) / TERRAIN_CELL; ++y)
+			for (int z = (lo[2] - 16) / TERRAIN_CELL; z <= (hi[2] + 16) / TERRAIN_CELL; ++z)
+			{
+				const int wy = y * TERRAIN_CELL, wz = z * TERRAIN_CELL;
+				const int edge = KarstMax (KarstMax (lo[0] - wx, wx - hi[0]), KarstMax (lo[1] - wy, wy - hi[1]));
+				const int field = KarstMax (edge, KarstMax (lo[2] - wz, wz - (lo[2] + 16 + rise)));
+				const int sdf = Clamp (field * TERRAIN_SUB / TERRAIN_CELL, -TERRAIN_SDF_MAX, TERRAIN_SDF_MAX);
+				if (sdf < Terrain_Sample (t, x, y, z, NULL))
+					Terrain_SetSample (t, x, y, z, sdf, TERRAIN_MAT_GOLD);
+			}
+	}
+}
+
+void Terrain_GenerateKarstCampaign (terrain_t *t)
+{
+	const int bend = 48 * ((int)(t->seed % 5) - 2);
+	const int span = 16 * (int)((t->seed / 5) % 4);
+	const karst_section_t entry[] = {
+		{{-1456, 16, -144}, 126, 178}, {{-1232, 120 + bend / 2, -144}, 93, 140},
+		{{-1104, -23, -144}, 85, 154}, {{-940, 16, -144}, 208, 256},
+		{{-762, 16, -144}, 207, 270}
+	};
+	const karst_section_t lower[] = {
+		{{-762, 16, -144}, 136, 180}, {{-840, -280, -144}, 100, 130},
+		{{-642 + bend, -490, -144}, 88, 150}, {{-552, -720, -144}, 106, 182},
+		{{-365, -744, -144}, 264 + span, 368}, {{210, -744, -144}, 264 + span, 350},
+		{{550, -848 + bend, -144}, 104, 145}, {{806, -716, -144}, 98, 160},
+		{{1040, -434, -144}, 108, 154}, {{920, -206, -128}, 105, 164},
+		{{826, 110, -112}, 228, 298}
+	};
+	const karst_section_t upper[] = {
+		{{-836, 106, -144}, 132, 166}, {{-956, 390, -64}, 91, 150},
+		{{-786, 649 + bend, 0}, 92, 164}, {{-484, 700, 0}, 248 + span, 385},
+		{{286, 700, 0}, 248 + span, 372}, {{536, 830 - bend, 0}, 98, 161},
+		{{770, 872, -32}, 101, 162}, {{961, 595, -72}, 99, 160},
+		{{826, 368, -112}, 106, 172}, {{826, 110, -112}, 228, 298}
+	};
+	const karst_section_t rim[] = {
+		{{-420, 885, 0}, 125, 278}, {{-252, 931, 64}, 143, 269},
+		{{32, 956 + bend / 3, 92}, 154, 278}, {{270, 904, 64}, 139, 253},
+		{{403, 823, 0}, 105, 211}
+	};
+	const karst_section_t supplies[] = {
+		{{-61, -670, -144}, 122, 174}, {{-45, -423, -144}, 91, 140},
+		{{170, -314, -144}, 92, 151}, {{170, -105, -144}, 150, 209},
+		{{401, -84, -144}, 94, 145}, {{562, 49, -128}, 94, 163},
+		{{765, 93, -112}, 144, 180}
+	};
+	const karst_section_t exit[] = {
+		{{826, 110, -112}, 230, 290}, {{962, 243, -112}, 227, 276},
+		{{1200, 226, -112}, 93, 147}, {{1411, 374, -112}, 95, 145},
+		{{1408, 650, -112}, 164, 220}
+	};
+	const karst_section_t pocket[] = {
+		{{-261, -874, -144}, 121, 200}, {{-345 + bend, -1092, -108}, 82, 146},
+		{{-464 + bend, -1168, -76}, 125, 188}
+	};
+	KarstCampaignSweep (t, entry, sizeof (entry) / sizeof (*entry));
+	KarstCampaignSweep (t, lower, sizeof (lower) / sizeof (*lower));
+	KarstCampaignSweep (t, upper, sizeof (upper) / sizeof (*upper));
+	KarstCampaignSweep (t, rim, sizeof (rim) / sizeof (*rim));
+	KarstCampaignSweep (t, supplies, sizeof (supplies) / sizeof (*supplies));
+	KarstCampaignSweep (t, exit, sizeof (exit) / sizeof (*exit));
+	KarstCampaignSweep (t, pocket, sizeof (pocket) / sizeof (*pocket));
+
+	KarstCampaignTerrace (t);
+	KarstCampaignRock (t, -900, -56, -144, 51, 110);
+	KarstCampaignRock (t, -670, 76, -144, 44, 69);
+	KarstCampaignRock (t, -420, -658, -144, 58, 149);
+	KarstCampaignRock (t, 46 + bend / 2, -848, -144, 67, 115);
+	KarstCampaignRock (t, 262, -679, -144, 51, 74);
+	KarstCampaignRock (t, 840, 108, -112, 56, 147);
+	KarstCampaignRock (t, 997, 299, -112, 46, 93);
+	KarstCampaignRock (t, 1320, 592, -112, 41, 83);
+
+	// Two sets of cover candidates on opposite sides of the main floor.
+	// Leave a generous lateral passing lane and a gap through the two rocks.
+	const int candidate_x[] = {-346, -151, 19, 211};
+	const int candidate_y[] = {607, 578, 782, 794};
+	const int candidate_radius[] = {58, 52, 64, 48};
+	const int candidate_height[] = {130, 84, 152, 106};
+	int pairs[4][2], count = 0;
+	for (int a = 0; a < 2; ++a)
+		for (int b = 2; b < 4; ++b)
+			if (abs (candidate_x[a] - candidate_x[b]) >= 192)
+			{
+				pairs[count][0] = a;
+				pairs[count++][1] = b;
+			}
+	const int pair = (int)((t->seed * 2654435761u >> 16) % (unsigned)count);
+	for (int k = 0; k < 2; ++k)
+	{
+		const int i = pairs[pair][k];
+		KarstCampaignRock (t, candidate_x[i], candidate_y[i], 0, candidate_radius[i], candidate_height[i]);
+	}
+}
+
 static uint32_t XorShift (uint32_t *s)
 {
 	*s ^= *s << 13;

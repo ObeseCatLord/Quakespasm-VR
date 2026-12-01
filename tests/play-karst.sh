@@ -6,6 +6,11 @@ build="${KARST_BUILD_DIR:-$repo/build-drg}"
 assets="${KARST_ASSETS:-$repo/run}"
 play="${KARST_PLAY_DIR:-$build/karst-play}"
 seed="${KARST_SEED:-1}"
+recipe="${KARST_RECIPE:-2}"
+if [[ "$recipe" != 1 && "$recipe" != 2 ]]; then
+    printf "KARST_RECIPE must be 1 or 2\n" >&2
+    exit 2
+fi
 if [[ ! "$seed" =~ ^([1-9]|[1-7][0-9]|80)$ ]]; then
     printf "KARST_SEED must be an integer from 1 to 80\n" >&2
     exit 2
@@ -28,7 +33,7 @@ mkdir -p "$capture_root"
 capture="$(mktemp -d "$capture_root/seed-$seed-XXXXXXXX")"
 demo="karst-runs/${capture##*/}/playthrough"
 {
-    printf 'started_utc=%s\nterrain_seed=%s\nmap=drgbox\nskill=1\n' "$(date -u +%FT%TZ)" "$seed"
+    printf 'started_utc=%s\nterrain_seed=%s\nterrain_recipe=%s\nmap=drgbox\nskill=1\n' "$(date -u +%FT%TZ)" "$seed" "$recipe"
     printf 'launcher_revision=%s\n' "$(git -C "$repo" rev-parse HEAD 2>/dev/null || printf unknown)"
     printf 'launcher_command='
     printf '%q ' "$0" "$@"
@@ -38,5 +43,5 @@ demo="karst-runs/${capture##*/}/playthrough"
 printf 'Karst recording directory: %s\n' "$capture"
 cd "$build"
 exec ./vkquake -basedir "$play" -userdir "$play" -novr -window -width 1600 -height 900 \
-    +terrain_karst 1 +terrain_seed "$seed" +terrain_jetpack 0 +terrain_vault 0 +skill 1 \
+    +terrain_karst "$recipe" +terrain_seed "$seed" +terrain_jetpack 0 +terrain_vault 0 +skill 1 \
     +record "$demo" drgbox +bind f terrain_flare "$@" > >(tee "$capture/console.log") 2>&1

@@ -91,8 +91,9 @@ typedef struct
 
 terrain_t *Terrain_Create (const int32_t origin[3], const int32_t size_chunks[3], uint32_t seed);
 void	   Terrain_Free (terrain_t *t);
-// Version 1 of the shared Workshop mission recipe. Anchors are region-centred.
+// Wire versions of the shared Workshop mission recipes. Anchors are region-centred.
 #define TERRAIN_KARST_VERSION 1
+#define TERRAIN_KARST_CAMPAIGN_VERSION 2
 typedef enum
 {
 	KARST_START,
@@ -100,10 +101,16 @@ typedef enum
 	KARST_UPPER,
 	KARST_EXIT,
 	KARST_SUPPLY,
-	KARST_ANCHORS
+	KARST_ANCHORS,
+	KARST_APPROACH = KARST_ANCHORS,
+	KARST_JUNCTION,
+	KARST_RIM,
+	KARST_CAMPAIGN_ANCHORS
 } terrain_karst_anchor_t;
 void		Terrain_KarstAnchors (const terrain_t *t, int anchors[KARST_ANCHORS][3]);
 void		Terrain_GenerateKarst (terrain_t *t);
+void		Terrain_KarstCampaignAnchors (const terrain_t *t, int anchors[KARST_CAMPAIGN_ANCHORS][3]);
+void		Terrain_GenerateKarstCampaign (terrain_t *t);
 const char *SV_Terrain_MapEntities (const char *original);
 
 void	   Terrain_Generate (terrain_t *t); // carves the seed's cave with ordinary dig ops
