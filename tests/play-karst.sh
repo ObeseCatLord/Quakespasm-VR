@@ -3,16 +3,18 @@
 set -euo pipefail
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 default_build="$repo/build-drg"
-if [[ -x "$default_build/karst-relief/vkquake" ]]; then
+if [[ -x "$default_build/karst-full/vkquake" ]]; then
+    default_build="$default_build/karst-full"
+elif [[ -x "$default_build/karst-relief/vkquake" ]]; then
     default_build="$default_build/karst-relief"
 fi
 build="${KARST_BUILD_DIR:-$default_build}"
 assets="${KARST_ASSETS:-$repo/run}"
 play="${KARST_PLAY_DIR:-$build/karst-play}"
 seed="${KARST_SEED:-1}"
-recipe="${KARST_RECIPE:-4}"
-if [[ ! "$recipe" =~ ^[1234]$ ]]; then
-    printf "KARST_RECIPE must be 1, 2, 3, or 4\n" >&2
+recipe="${KARST_RECIPE:-5}"
+if [[ ! "$recipe" =~ ^[12345]$ ]]; then
+    printf "KARST_RECIPE must be 1, 2, 3, 4, or 5\n" >&2
     exit 2
 fi
 if [[ ! "$seed" =~ ^([1-9]|[1-7][0-9]|80)$ ]]; then
@@ -20,7 +22,7 @@ if [[ ! "$seed" =~ ^([1-9]|[1-7][0-9]|80)$ ]]; then
     exit 2
 fi
 relief=()
-if [[ "$recipe" == 4 ]]; then
+if (( recipe >= 4 )); then
     names=(warp roughness fit fractures ice)
     values=("${KARST_WARP:-100}" "${KARST_ROUGHNESS:-100}" "${KARST_FIT:-6}" "${KARST_FRACTURES:-1}" "${KARST_ICE:-1}")
     maxima=(150 150 12 1 1)
@@ -32,6 +34,19 @@ if [[ "$recipe" == 4 ]]; then
         fi
         relief+=("+terrain_relief_${names[i]}" "$value")
     done
+fi
+if [[ "$recipe" == 5 ]]; then
+    features="${KARST_FEATURES:-63}"
+    fiends="${KARST_FIENDS:-12}"
+    if [[ ! "$features" =~ ^(0|[1-9][0-9]?)$ ]] || (( features > 63 )); then
+        printf 'KARST_FEATURES needs an integer from 0 to 63\n' >&2
+        exit 2
+    fi
+    if [[ ! "$fiends" =~ ^(0|[1-9][0-9]?)$ ]] || (( fiends > 24 )); then
+        printf 'KARST_FIENDS needs an integer from 0 to 24\n' >&2
+        exit 2
+    fi
+    relief+=(+terrain_karst_features "$features" +terrain_karst_fiends "$fiends")
 fi
 for file in "$build/vkquake" "$assets/id1/pak0.pak" "$assets/id1/maps/drgbox.bsp"; do
     if [[ ! -r "$file" ]]; then
@@ -63,10 +78,14 @@ demo="karst-runs/${capture##*/}/playthrough"
 } > "$capture/run.txt"
 printf 'Karst recording directory: %s\n' "$capture"
 lighting=()
-if [[ "$recipe" == 4 ]]; then
+controls=()
+if [[ "$recipe" == 5 ]]; then
+    controls=(+bind F8 karst_rebuild +bind F9 karst_next)
+fi
+if (( recipe >= 4 )); then
     lighting=(+r_terrain_ambient 0.045 +r_terrain_lamp 150)
 fi
 cd "$build"
 exec ./vkquake -basedir "$play" -userdir "$play" -novr -window -width 1600 -height 900 \
     +terrain_karst "$recipe" +terrain_seed "$seed" +terrain_jetpack 0 +terrain_vault 0 +skill 1 \
-    "${lighting[@]}" "${relief[@]}" +record "$demo" drgbox +bind f terrain_flare "$@" > >(tee "$capture/console.log") 2>&1
+    "${lighting[@]}" "${relief[@]}" +record "$demo" drgbox +bind f terrain_flare "${controls[@]}" "$@" > >(tee "$capture/console.log") 2>&1

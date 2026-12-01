@@ -36,3 +36,7 @@ For changes to floor removal or monster grounding, run
 `tests/terrain_karst_support.gdb` against a dedicated engine with the Workshop
 shell and `+terrain_karst 2 +terrain_seed 1 +skill 1 +map drgbox`.
 The monster must settle below the removed floor without needing to chase.
+
+For recipe 5, use `--full` and set `KARST_TEST_FEATURES` to compare the default
+mask with optional features removed. Check the 41-actor roster, player spawn
+clearance, and crawler replacement count on the native server.

@@ -269,6 +269,12 @@ qboolean SV_movestep (edict_t *ent, vec3_t move, qboolean relink)
 		return false; // walked off an edge
 	}
 
+	// Ground monsters can descend from bad footing. Do not let an uphill
+	// retry gain height against a steep wall the nav grid treats as floor.
+	const float walk_normal = SV_Terrain_MonsterFloorNormal ();
+	if (walk_normal > 0.0f && trace.endpos[2] > oldorg[2] + 1.0f && trace.plane.normal[2] < walk_normal)
+		return false;
+
 	// check point traces down for dangling corners
 	VectorCopy (trace.endpos, ent->v.origin);
 

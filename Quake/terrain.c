@@ -958,6 +958,252 @@ void Terrain_GenerateKarstSlices (terrain_t *t, const int relief[RELIEF_PARAM_CO
 	KarstSliceGrade (t, 640, 1344, -128, 48, -128, -128);
 }
 
+static uint32_t XorShift (uint32_t *s);
+static void KarstFullIce (terrain_t *t, int x, int y, int z, bool floor);
+
+static uint32_t KarstFullGallerySeed (const terrain_t *t, int index)
+{
+	return (t->seed ^ ((uint32_t)index + 1u) * 0xa98ea73du) | 1u;
+}
+
+static const int karst_full_axes[][2] = {{1,0},{0,1},{-1,0},{0,-1}};
+
+void Terrain_KarstFullLayout (const terrain_t *t, unsigned features, terrain_karst_layout_t *layout)
+{
+	static const int center[KARST_CAMPAIGN_ANCHORS][3] = {
+		[KARST_START] = {-1472, 0, -240}, [KARST_APPROACH] = {-1056, 0, -240},
+		[KARST_LOWER] = {-656, -768, -240}, [KARST_UPPER] = {-400, 800, -80},
+		[KARST_RIM] = {-400, 800, -80}, [KARST_JUNCTION] = {896, 352, -160},
+		[KARST_SUPPLY] = {304, -496, -192}, [KARST_EXIT] = {1104, -1104, -176},
+	};
+	memcpy (layout->point, center, sizeof (layout->point));
+	uint32_t rng = (t->seed ^ 0xef0a8ce5u) | 1u;
+	const int galleries[] = {KARST_LOWER, KARST_UPPER, KARST_JUNCTION};
+	for (int i = 0; i < 3; ++i)
+	{
+		int *p = layout->point[galleries[i]];
+		p[0] += 16 * ((int)(XorShift (&rng) % 11) - 5);
+		p[1] += 16 * ((int)(XorShift (&rng) % 13) - 6);
+		p[2] += 16 * ((int)(XorShift (&rng) % 5) - 2);
+	}
+	int *rim = layout->point[KARST_RIM];
+	memcpy (rim, layout->point[KARST_UPPER], sizeof (layout->point[0]));
+	uint32_t gallery_rng = KarstFullGallerySeed (t, 1);
+	const int *axis = karst_full_axes[XorShift (&gallery_rng) % 4];
+	const int form = features & KARST_FULL_GALLERIES ? (int)(XorShift (&gallery_rng) % 3) : 0;
+	if (form)
+	{
+		rim[0] -= axis[1] * 336;
+		rim[1] += axis[0] * 336;
+		rim[2] += form == 1 ? 104 : 72;
+	}
+	else
+	{
+		rim[0] += axis[0] * 227;
+		rim[1] += axis[1] * 227;
+		rim[2] += 8;
+	}
+	layout->graph = features & KARST_FULL_GRAPH ? (int)((t->seed ^ (t->seed >> 3)) % 4) : 0;
+}
+
+// Sample a chain of overlapping brushes between control points. Explicit elbows
+// can stay tight while the roomlets beyond them swell or gain a high side pocket.
+static void KarstFullRun (terrain_t *t, const int points[][3], int count, int width, int height, uint32_t *rng,
+	const int relief[RELIEF_PARAM_COUNT])
+{
+	karst_lobe_t brushes[32];
+	for (int leg = 1; leg < count; ++leg)
+	{
+		const int *a = points[leg - 1], *b = points[leg];
+		const int dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+		const int length = (int)ISqrt64 (dx * dx + dy * dy);
+		const int sections = Clamp ((length + 63) / 64, 1, 30);
+		for (int i = 0; i <= sections; ++i)
+		{
+			const int wobble = i && i != sections ? (int)(XorShift (rng) % 29) - 14 : 0;
+			const int narrow = i && i != sections ? (int)(XorShift (rng) % 41) - 18 : 0;
+			brushes[i] = (karst_lobe_t){
+				a[0] + dx * i / sections - dy * wobble / KarstMax (1, length),
+				a[1] + dy * i / sections + dx * wobble / KarstMax (1, length),
+				a[2] + dz * i / sections, width + narrow, height + narrow * 2};
+		}
+		KarstFitLobes (t, brushes, sections + 1, relief);
+	}
+}
+
+static void KarstFullLink (terrain_t *t, const int a[3], const int b[3], unsigned features, uint32_t *rng,
+	const int relief[RELIEF_PARAM_COUNT])
+{
+	const int dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+	const int length = KarstMax (1, (int)ISqrt64 (dx * dx + dy * dy));
+	const bool bend = (features & KARST_FULL_BENDS) && length > 460;
+	const int turn = (XorShift (rng) & 1) ? 1 : -1;
+	const int bow = bend ? turn * (120 + (int)(XorShift (rng) % 91)) : 0;
+	int points[][3] = {
+		{a[0], a[1], a[2]},
+		{a[0] + dx / 3 - dy * bow / length, a[1] + dy / 3 + dx * bow / length, a[2] + dz / 3},
+		{a[0] + 2 * dx / 3 - dy * bow / length, a[1] + 2 * dy / 3 + dx * bow / length, a[2] + 2 * dz / 3},
+		{b[0], b[1], b[2]},
+	};
+	const int profile = bend ? (int)(XorShift (rng) % 3) : 0;
+	if (profile == 1)
+	{
+		points[2][0] += dy * bow / (2 * length);
+		points[2][1] -= dx * bow / (2 * length);
+	}
+	else if (profile == 2)
+	{
+		points[2][0] += dy * bow / length;
+		points[2][1] -= dx * bow / length;
+	}
+	KarstFullRun (t, points, 4, bend ? 103 : 109, profile == 1 ? 152 : 168, rng, relief);
+	if ((features & KARST_FULL_BYPASSES) && length > 780 && profile != 1)
+	{
+		const int offset = (bow ? -turn : turn) * (155 + (int)(XorShift (rng) % 57));
+		const int detour[][3] = {
+			{a[0] + dx / 7, a[1] + dy / 7, a[2] + dz / 7},
+			{a[0] + dx / 3 - dy * offset / length, a[1] + dy / 3 + dx * offset / length, a[2] + dz / 3 + 24},
+			{a[0] + dx / 2 - dy * offset / length, a[1] + dy / 2 + dx * offset / length, a[2] + dz / 2 + 48},
+			{a[0] + 4 * dx / 5, a[1] + 4 * dy / 5, a[2] + 4 * dz / 5},
+		};
+		KarstFullRun (t, detour, 4, 89, 146, rng, relief);
+	}
+
+	if (bend && (features & KARST_FULL_POCKETS))
+	{
+		const karst_lobe_t pocket = {points[1][0] - dy * turn * 98 / length, points[1][1] + dx * turn * 98 / length,
+			points[1][2] + (profile ? 32 : 0), 104, profile == 1 ? 194 : 105};
+		KarstCarveLobe (t, &pocket, relief);
+	}
+}
+
+static void KarstFullGallery (terrain_t *t, const int center[3], int index, unsigned features, uint32_t *rng,
+	const int relief[RELIEF_PARAM_COUNT])
+{
+	const int x = center[0], y = center[1], z = center[2];
+	const int quadrant = (int)(XorShift (rng) % 4);
+	const int u = karst_full_axes[quadrant][0], v = karst_full_axes[quadrant][1];
+	const int form = features & KARST_FULL_GALLERIES ? (int)(XorShift (rng) % 3) : 0;
+	const int spread = 205 + index * 22;
+	const int high = form == 1 ? 104 : 72;
+	const karst_lobe_t chambers[] = {
+		{x, y, z, form == 0 ? 260 : 228, 255 + index * 22},
+		{x + u * spread, y + v * spread, z + 8, 184, 224 + index * 24},
+		{x - u * spread - v * 80, y - v * spread + u * 80, z + 4, 177, 195},
+		{x + v * 165, y - u * 165, z, 185, 232},
+	};
+	for (size_t i = 0; i < sizeof (chambers) / sizeof (*chambers); ++i)
+		KarstCarveLobe (t, &chambers[i], relief);
+	if (form)
+	{
+		const int ledge[][3] = {
+			{x - u * 192, y - v * 192, z},
+			{x - u * 192 - v * 224, y - v * 192 + u * 224, z + high / 2},
+			{x - v * 336, y + u * 336, z + high},
+			{x + u * 208 - v * (form == 1 ? 280 : 128), y + v * 208 + u * (form == 1 ? 280 : 128), z + high / 2},
+			{x + u * 208, y + v * 208, z},
+		};
+		KarstFullRun (t, ledge, form == 1 ? 4 : 5, form == 1 ? 106 : 123, 178, rng, relief);
+	}
+	if (features & KARST_FULL_POCKETS)
+	{
+		const karst_lobe_t cubby = {x + u * 64 + v * 320, y + v * 64 - u * 320, z + (form ? 48 : 0), 112, 132};
+		KarstCarveLobe (t, &cubby, relief);
+	}
+	if (features & KARST_FULL_COVER)
+	{
+		KarstJointStamp (t, x + u * 112 + v * 64, y + v * 112 - u * 64, z - 32, 48, 112 + index * 16, 1, false);
+		KarstJointStamp (t, x - u * 80 - v * 112, y - v * 80 + u * 112, z - 32, 40, 96, -2, false);
+		KarstJointStamp (t, x + v * 144, y - u * 144, z - 32, 38, 74, 2, false);
+	}
+	if (relief[RELIEF_FRACTURES])
+	{
+		KarstJointStamp (t, x - u * 112 + v * 208, y - v * 112 - u * 208, z + 128, 72, 40, 2, true);
+		KarstJointStamp (t, x - u * 64 + v * 208, y - v * 64 - u * 208, z + 176, 55, 48, 2, true);
+		KarstJointStamp (t, x + u * 192 - v * 144, y + v * 192 + u * 144, z + 112, 60, 48, -2, true);
+	}
+	if (relief[RELIEF_ICE])
+	{
+		KarstFullIce (t, x - u * 48 + v * 64, y - v * 48 - u * 64, z + 96, false);
+		KarstFullIce (t, x - u * 80 + v * 64, y - v * 80 - u * 64, z + 96, false);
+		KarstFullIce (t, x + u * 160, y + v * 160, z + 96, true);
+	}
+}
+
+static void KarstFullMouth (const int from[3], const int to[3], int skew, int out[3])
+{
+	const int dx = to[0] - from[0], dy = to[1] - from[1];
+	const int length = KarstMax (1, (int)ISqrt64 (dx * dx + dy * dy));
+	const int reach = KarstMin (146, length / 5);
+	out[0] = from[0] + (dx * reach - dy * skew) / length;
+	out[1] = from[1] + (dy * reach + dx * skew) / length;
+	out[2] = from[2];
+}
+
+static bool KarstFullIsGallery (int node)
+{
+	return node == KARST_LOWER || node == KARST_UPPER || node == KARST_JUNCTION;
+}
+
+static void KarstFullConnect (terrain_t *t, const terrain_karst_layout_t *layout, int a, int b, unsigned features,
+	const int relief[RELIEF_PARAM_COUNT])
+{
+	const int *from = layout->point[a], *to = layout->point[b];
+	int entry[3], exit[3];
+	uint32_t rng = (t->seed ^ (uint32_t)(a + 1) * 1979651443u ^ (uint32_t)(b + 3) * 277803737u) | 1u;
+	const int skew_a = (int)(XorShift (&rng) % 181) - 90;
+	const int skew_b = (int)(XorShift (&rng) % 181) - 90;
+	if (KarstFullIsGallery (a))
+		KarstFullMouth (from, to, skew_a, entry);
+	else
+		memcpy (entry, from, sizeof (entry));
+	if (KarstFullIsGallery (b))
+		KarstFullMouth (to, from, skew_b, exit);
+	else
+		memcpy (exit, to, sizeof (exit));
+	KarstFullLink (t, entry, exit, features, &rng, relief);
+}
+
+void Terrain_GenerateKarstFull (terrain_t *t, const int relief[RELIEF_PARAM_COUNT], unsigned features)
+{
+	static const terrain_karst_anchor_t graphs[4][4][2] = {
+		{{KARST_APPROACH,KARST_LOWER},{KARST_APPROACH,KARST_UPPER},{KARST_LOWER,KARST_JUNCTION},{KARST_UPPER,KARST_JUNCTION}},
+		{{KARST_APPROACH,KARST_LOWER},{KARST_LOWER,KARST_UPPER},{KARST_UPPER,KARST_JUNCTION},{KARST_APPROACH,KARST_JUNCTION}},
+		{{KARST_APPROACH,KARST_UPPER},{KARST_UPPER,KARST_LOWER},{KARST_LOWER,KARST_JUNCTION},{KARST_APPROACH,KARST_JUNCTION}},
+		{{KARST_APPROACH,KARST_LOWER},{KARST_APPROACH,KARST_UPPER},{KARST_LOWER,KARST_UPPER},{KARST_UPPER,KARST_JUNCTION}},
+	};
+	terrain_karst_layout_t layout;
+	Terrain_KarstFullLayout (t, features, &layout);
+	const int (*p)[3] = layout.point;
+	const int side = (t->seed & 4u) ? -1 : 1;
+	const int entrance[][3] = {
+		{p[KARST_START][0], p[KARST_START][1], p[KARST_START][2]},
+		{-1360, side * 40, -240}, {-1328, side * 224, -240},
+		{-1120, side * 224, -240},
+		{p[KARST_APPROACH][0], p[KARST_APPROACH][1], p[KARST_APPROACH][2]},
+	};
+	uint32_t entrance_rng = (t->seed ^ 0xfd10c0bfu) | 1u;
+	KarstFullRun (t, entrance, 5, 100, 160, &entrance_rng, relief);
+	for (int i = 0; i < 4; ++i)
+		KarstFullConnect (t, &layout, graphs[layout.graph][i][0], graphs[layout.graph][i][1], features, relief);
+	KarstFullConnect (t, &layout, KARST_JUNCTION, KARST_EXIT, features, relief);
+	const int supply_entry = (features & KARST_FULL_GRAPH) && layout.graph == 2 ? KARST_JUNCTION : KARST_LOWER;
+	KarstFullConnect (t, &layout, supply_entry, KARST_SUPPLY, features, relief);
+	static const int chambers[] = {KARST_LOWER, KARST_UPPER, KARST_JUNCTION};
+	for (int i = 0; i < 3; ++i)
+	{
+		uint32_t rng = KarstFullGallerySeed (t, i);
+		KarstFullGallery (t, p[chambers[i]], i, features, &rng, relief);
+	}
+	static const int posts[] = {KARST_START, KARST_APPROACH, KARST_SUPPLY, KARST_EXIT};
+	for (size_t i = 0; i < sizeof (posts) / sizeof (*posts); ++i)
+	{
+		const int *q = p[posts[i]];
+		const karst_lobe_t room = {q[0], q[1], q[2], i < 2 ? 169 : 133, i < 2 ? 175 : 198};
+		KarstCarveLobe (t, &room, relief);
+	}
+}
+
 static uint32_t XorShift (uint32_t *s)
 {
 	*s ^= *s << 13;
@@ -1041,6 +1287,21 @@ static void FillColumn (terrain_t *t, int x, int y, int z0, int z1, int r0, int 
 		Terrain_ApplyOp (t, &op);
 		d += dir * (r / 2 > 4 ? r / 2 : 4);
 	}
+}
+
+static void KarstFullIce (terrain_t *t, int x, int y, int z, bool floor)
+{
+	const int at[] = {x, y, z};
+	int p[3];
+	Terrain_KarstSlicesPoint (t, at, p);
+	for (int a = 0; a < 3; ++a)
+		p[a] /= TERRAIN_CELL;
+	if (Terrain_Sample (t, p[0], p[1], p[2], NULL) <= 0)
+		return;
+	const int direction = floor ? -1 : 1;
+	const int surface = SolidAlong (t, p[0], p[1], p[2], direction, 20);
+	if (surface >= 0 && abs (surface - p[2]) >= 4)
+		FillColumn (t, p[0], p[1], surface + direction, surface - direction * (floor ? 3 : 5), 49, 10, 0);
 }
 
 static void KarstReliefIce (terrain_t *t)

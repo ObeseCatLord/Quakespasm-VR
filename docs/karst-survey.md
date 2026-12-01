@@ -19,11 +19,53 @@ To watch a run, start the same engine with the playtest game directory as
 its base and user directory, then use
 `playdemo karst-runs/<run-directory>/playthrough` at the console.
 
-Recipe 4 is the default. It uses a generated ice gallery and winding approach
-for the Works, followed by the LibreQuake court and ring. Press F for a flare.
-The axe digs. On default desktop binds, 9 equips the Workshop grapple. The
-mission prompts explain the targets and extraction. Use `KARST_RECIPE=3` for
-the all-slice comparison, 2 for the swept campaign, or 1 for the original survey.
+Recipe 5 is the default. It builds all three combat galleries from cave
+brushes. Seeds select the gallery connections, shift the tunnel mouths, and
+vary the gallery shapes, bends, and side routes. The two marked targets still
+gate extraction. The entry and supply hub have no enemies. At normal skill
+there are 41 monsters, including 12 lighter crawling fiends by default.
+
+Press **F** for a flare, **F8** to rebuild the current seed with the current
+console settings, and **F9** to go to the next seed. The axe digs. On default
+desktop binds, **9** equips the Workshop grapple. Use `KARST_RECIPE=4` for the
+single generated gallery, 3 for the all-slice comparison, 2 for the swept
+campaign, or 1 for the original survey.
+
+### Change the next run from the console
+
+```text
+karst_features -bypasses -cover
+terrain_karst_fiends 6
+karst_rebuild
+```
+
+`karst_features` by itself lists the settings for the next map. Start from
+`karst_features all` or `karst_features none`, then use `+` and `-` to mix
+the individual features. For example, `karst_features none +galleries +cover`
+keeps the gallery variants and the cover blocks. Use `terrain_seed 42` then
+F8 to compare the same seed. Each rebuild logs its seed, graph, feature mask,
+and terrain checksum in the console capture.
+
+| Console feature | Bit for `KARST_FEATURES` | Changes |
+|---|---:|---|
+| `graph` | 1 | Seed selects the main gallery connections |
+| `galleries` | 2 | Seed selects bowls, high ledges, and loops |
+| `bends` | 4 | Long connectors take different doglegs |
+| `pockets` | 8 | Side alcoves and high pockets |
+| `cover` | 16 | Embedded fractured blocks inside galleries |
+| `bypasses` | 32 | Parallel runs that split off and rejoin a hallway |
+
+All six features are enabled at launch. `KARST_FEATURES=63 KARST_FIENDS=12`
+selects the default mix. `KARST_FIENDS` accepts 0–24 and replaces the same
+number of ordinary monsters. The marked targets keep their stock types.
+
+For enemy movement, `terrain_karst_fiend_health` and
+`terrain_karst_fiend_speed` are read on each map load.
+`terrain_karst_ground_climb` defaults to zero for ordinary enemies. Increase
+it to allow ledge jumps, or adjust `terrain_karst_ground_normal` to tune how
+steep a slope they will step up. `terrain_ents` prints live positions and
+ground-route distance to player 1. A distance of -1 means the ground planner
+has no route. Crawlers use a separate planner.
 
 Use the same seed with different settings to compare the same portals and
 encounter layout.
@@ -50,8 +92,8 @@ Tune lighting at the Quake console during the run.
 
 | Console variable | Starting value | Controls |
 |---|---:|---|
-| `r_terrain_ambient` | `0.045` in the recipe 4 launcher | Light level without a flare or lamp |
-| `r_terrain_lamp` | `150` in the recipe 4 launcher | Reach of the eye lamp in Quake units |
+| `r_terrain_ambient` | `0.045` in the recipe 4 or 5 launcher | Light level without a flare or lamp |
+| `r_terrain_lamp` | `150` in the recipe 4 or 5 launcher | Reach of the eye lamp in Quake units |
 | `terrain_flare_burn` | `75` | Bright and fading time in server seconds |
 | `r_terrain_flare_radius` | `410` | Fresh flare light radius |
 | `r_terrain_flare_strength` | `1` | Fresh flare light intensity |
@@ -65,8 +107,8 @@ The launcher uses its own game directory under the build output. Set `KARST_BUIL
 
 ## What to judge
 
-In the generated Works, try entering behind the first ice blocks and taking
-either side of the central rib. The east side climbs above the lower pockets.
+Try two seeds with noticeably different gallery connections, then turn off
+bypasses or gallery variants and rerun one of those seeds.
 Check whether you can read the floor without a flare, then revisit after one
 burns down and see whether the marker helps distinguish the return route.
 

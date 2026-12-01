@@ -96,6 +96,7 @@ void	   Terrain_Free (terrain_t *t);
 #define TERRAIN_KARST_CAMPAIGN_VERSION 2
 #define TERRAIN_KARST_SLICES_VERSION 3
 #define TERRAIN_KARST_RELIEF_VERSION 4
+#define TERRAIN_KARST_FULL_VERSION 5
 typedef enum
 {
 	KARST_START,
@@ -128,6 +129,23 @@ extern const int terrain_relief_defaults[RELIEF_PARAM_COUNT];
 extern const int terrain_relief_max[RELIEF_PARAM_COUNT];
 // NULL selects the LibreQuake slice comparison.
 void Terrain_GenerateKarstSlices (terrain_t *t, const int relief[RELIEF_PARAM_COUNT]);
+enum
+{
+	KARST_FULL_GRAPH = 1,
+	KARST_FULL_GALLERIES = 2,
+	KARST_FULL_BENDS = 4,
+	KARST_FULL_POCKETS = 8,
+	KARST_FULL_COVER = 16,
+	KARST_FULL_BYPASSES = 32,
+	KARST_FULL_ALL = 63
+};
+typedef struct
+{
+	int point[KARST_CAMPAIGN_ANCHORS][3];
+	int graph;
+} terrain_karst_layout_t;
+void Terrain_KarstFullLayout (const terrain_t *t, unsigned features, terrain_karst_layout_t *layout);
+void Terrain_GenerateKarstFull (terrain_t *t, const int relief[RELIEF_PARAM_COUNT], unsigned features);
 const char *SV_Terrain_MapEntities (const char *original);
 
 void	   Terrain_Generate (terrain_t *t); // carves the seed's cave with ordinary dig ops
@@ -285,6 +303,7 @@ float SV_Terrain_WalkNormal (void); // least floor normal z that counts as groun
 int	 SV_Terrain_CrawlerFrame (struct edict_s *ent); // 1 when the edict is a surface crawler and was moved here
 int	 SV_Terrain_IsCrawler (struct edict_s *ent);
 int	 SV_Terrain_RelaxedSteps (void);
+float SV_Terrain_MonsterFloorNormal (void);
 int		   SV_Terrain_MoveToGoal (struct edict_s *ent, struct edict_s *goal, float dist); // 1 when it stepped the monster along a route
 extern int sv_terrain_step_stats[6]; // monster steps: ok, blocked, edge, bad footing
 void SV_Terrain_WormInit (void);
