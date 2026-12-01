@@ -98,6 +98,7 @@ typedef struct r_vrik_frame_entry_s
 	qboolean qbj3_death;
 	qboolean custom_key_empty;
 	qboolean selection_valid;
+	const char *selection_failure; /* for vrik_status */
 	r_vrik_staged_avatar_t selection;
 	r_vrik_candidate_t candidate;
 	float palette[R_VRIK_RENDER_MAX_JOINTS][12];
@@ -742,10 +743,10 @@ static qboolean R_VRIKRenderStageSelection (r_vrik_frame_entry_t *entry, int id)
 	int generated = -1;
 
 	if (!entry)
-		return false;
+		{ if (entry) entry->selection_failure = "no entry"; return false; }
 	entity = entry->entity;
 	if (!entity)
-		return false;
+		{ if (entry) entry->selection_failure = "no entity"; return false; }
 	qbj3_game = R_VRIKRenderQBJ3Game ();
 	if (id == PLAYER_AVATAR_RANGER)
 	{
@@ -755,7 +756,7 @@ static qboolean R_VRIKRenderStageSelection (r_vrik_frame_entry_t *entry, int id)
 		 * so the peer still has a tracked body instead of a plain model. */
 		if (entry->corpse || !VR_InputVRIKAllowed () ||
 			(!R_VRIKSampleEntityPose (entity, &pose) && !R_VRIKRenderRigUntracked ()))
-			return false;
+			{ if (entry) entry->selection_failure = "corpse, VRIK disabled or no tracked pose"; return false; }
 		/* An installed QBJ3 package keeps precedence over the built rig. */
 		if (qbj3_game && R_VRIKRenderOriginalModelEligible (entity) &&
 			R_VRIKRenderQBJ3LivePlayer (entity) &&
@@ -770,17 +771,17 @@ static qboolean R_VRIKRenderStageSelection (r_vrik_frame_entry_t *entry, int id)
 			implicit_generated = true;
 		}
 		else
-			return false;
+			{ if (entry) entry->selection_failure = "no generated rig for this model"; return false; }
 		if (!R_VRIKRenderOriginalModelEligible (entity))
-			return false;
+			{ if (entry) entry->selection_failure = "model not eligible (after rig)"; return false; }
 	}
 	else if (!R_VRIKRenderOriginalModelEligible (entity))
-		return false;
+		{ if (entry) entry->selection_failure = "model not eligible"; return false; }
 	if (selected_id < 0 || selected_id >= R_VRIK_RENDER_MAX_AVATARS)
-		return false;
+		{ if (entry) entry->selection_failure = "avatar id out of range"; return false; }
 	profile = R_VRIKRenderProfileForId (selected_id);
 	if (!profile)
-		return false;
+		{ if (entry) entry->selection_failure = "no avatar profile"; return false; }
 
 	source = R_VRIKRenderBuiltinModel (PLAYER_AVATAR_RANGER);
 	target = source ? (selected_id < PLAYER_AVATAR_COUNT ? R_VRIKRenderBuiltinModel (selected_id) :
@@ -792,7 +793,7 @@ static qboolean R_VRIKRenderStageSelection (r_vrik_frame_entry_t *entry, int id)
 		!selection.source_skeleton.from_rerelease ||
 		!Mod_GetMD5Skeleton (target, &selection.target_skeleton) ||
 		!R_VRIKRenderResolveRigs (&selection, source, target, profile))
-		return false;
+		{ if (entry) entry->selection_failure = "Ranger skeleton or target rig unavailable"; return false; }
 	selection.base_profile = profile;
 	if (r_avatar_humanoid.value != 0.0f && CustomAvatar_Get (selected_id))
 		R_VRIKRenderStageHumanoidPresentation (&selection);
@@ -801,17 +802,17 @@ static qboolean R_VRIKRenderStageSelection (r_vrik_frame_entry_t *entry, int id)
 		!R_VRIKRenderStageFloor (&selection, source, target))
 	{
 		if (!selection.humanoid)
-			return false;
+			{ if (entry) entry->selection_failure = "presentation or floor staging failed"; return false; }
 		/* Missing optional reference influences leave the original custom
 		 * package available through its generic retargeting policy. */
 		selection.humanoid = false;
 		selection.humanoid_ik = false;
 		if (!R_VRIKRenderStageGenericPresentation (&selection) ||
 			!R_VRIKRenderStageFloor (&selection, source, target))
-			return false;
+			{ if (entry) entry->selection_failure = "presentation or floor staging failed (generic)"; return false; }
 	}
 	if (!isfinite (selection.target_to_canonical[11]))
-		return false;
+		{ if (entry) entry->selection_failure = "non-finite canonical transform"; return false; }
 	selection.source_geometry = (const aliashdr_t *)source->extradata[PV_MD5];
 	selection.target_geometry = (const aliashdr_t *)target->extradata[PV_MD5];
 	if (!selection.source_geometry || !selection.target_geometry ||
@@ -820,13 +821,13 @@ static qboolean R_VRIKRenderStageSelection (r_vrik_frame_entry_t *entry, int id)
 		selection.target_geometry->numjoints != (int)selection.target_skeleton.joint_count ||
 		(selection.source_geometry->poseverttype != PV_MD5 && selection.source_geometry->poseverttype != PV_MD5_8) ||
 		(selection.target_geometry->poseverttype != PV_MD5 && selection.target_geometry->poseverttype != PV_MD5_8))
-		return false;
+		{ if (entry) entry->selection_failure = "MD5 geometry mismatch"; return false; }
 	int surface_count = 0;
 	for (const aliashdr_t *surface = selection.target_geometry; surface; surface = surface->nextsurface)
 		if (++surface_count > MAX_SURFACES ||
 			(surface->poseverttype != PV_MD5 && surface->poseverttype != PV_MD5_8) ||
 			surface->numjoints != (int)selection.target_skeleton.joint_count)
-			return false;
+			{ if (entry) entry->selection_failure = "target surfaces not MD5"; return false; }
 	selection.entity = entity;
 	selection.original_model = entity->model;
 	selection.source_model = source;
@@ -2082,7 +2083,10 @@ void R_VRIKStatus_f (void)
 				if (pose.flags & (VRIK_FLAG_HEAD_TRACKED << t))
 					Con_Printf (" %s (%.1f %.1f %.1f)", names[t], pose.position[t][0],
 						pose.position[t][1], pose.position[t][2]);
-		Con_Printf ("; body %s; drawn %s\n", body, R_VRIKRenderLookup (entity) ? "VRIK" : "default");
+		Con_Printf ("; body %s; drawn %s", body, R_VRIKRenderLookup (entity) ? "VRIK" : "default");
+		if (entry && !entry->selection_valid && entry->selection_failure)
+			Con_Printf (" (%s)", entry->selection_failure);
+		Con_Printf ("\n");
 		++shown;
 	}
 	if (!shown)
