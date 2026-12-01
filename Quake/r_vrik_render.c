@@ -2037,6 +2037,56 @@ void R_VRIKRenderPrepareFrame (uint32_t frame_slot)
 	active_frame_valid = true;
 }
 
+/* vrik_status: how each other player's body is shown, for headset debugging
+ * and automated tests. "drawn VRIK" means the last rendered frame posed the
+ * body from that player's tracked head/hands; "default" means the plain model
+ * animation. */
+void R_VRIKStatus_f (void)
+{
+	static const char *const names[VRIK_TRACKER_COUNT] = {"head", "left", "right"};
+	const int maxclients = q_min (MAX_SCOREBOARD, q_min (cl.maxclients, cl.num_entities - 1));
+	int shown = 0;
+
+	if (cls.state != ca_connected || !cl.entities || !cl.scores)
+	{
+		Con_Printf ("vrik_status: not in a game\n");
+		return;
+	}
+	for (int slot = 0; slot < maxclients; ++slot)
+	{
+		const entity_t *entity = &cl.entities[slot + 1];
+		const r_vrik_frame_entry_t *entry = NULL;
+		const char *body = "none";
+		vrik_pose_t pose;
+		qboolean tracked;
+
+		if (slot + 1 == cl.viewentity || !cl.scores[slot].name[0])
+			continue;
+		for (size_t i = 0; i < frame_entries.count; ++i)
+			if (frame_entries.entries[i].entity == entity && !frame_entries.entries[i].corpse)
+				entry = &frame_entries.entries[i];
+		if (entry && entry->selection_valid)
+			body = entry->selection.implicit_generated ? "generated rig" :
+				entry->selection.implicit_qbj3 ? "qbj3 body" :
+				entry->selection.humanoid ? "humanoid avatar" : "avatar";
+		else if (entity->model && entity->model->type == mod_alias)
+			body = "original model";
+		tracked = R_VRIKSampleEntityPose (entity, &pose);
+		Con_Printf ("vrik_status: %d \"%s\" model %s; pose %s",
+			slot + 1, cl.scores[slot].name, entity->model ? entity->model->name : "none",
+			tracked ? "tracked" : "none");
+		if (tracked)
+			for (int t = 0; t < VRIK_TRACKER_COUNT; ++t)
+				if (pose.flags & (VRIK_FLAG_HEAD_TRACKED << t))
+					Con_Printf (" %s (%.1f %.1f %.1f)", names[t], pose.position[t][0],
+						pose.position[t][1], pose.position[t][2]);
+		Con_Printf ("; body %s; drawn %s\n", body, R_VRIKRenderLookup (entity) ? "VRIK" : "default");
+		++shown;
+	}
+	if (!shown)
+		Con_Printf ("vrik_status: no other players\n");
+}
+
 const r_vrik_prepared_palette_t *R_VRIKRenderLookup (const entity_t *entity)
 {
 	if (!active_frame_valid || !entity || active_frame_slot >= DOUBLE_BUFFERED)

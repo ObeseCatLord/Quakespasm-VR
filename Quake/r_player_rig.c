@@ -1256,4 +1256,5 @@ static void R_PlayerRigs_f (void)
 void R_PlayerRigInit (void)
 {
 	Cmd_AddCommand ("vr_player_rigs", R_PlayerRigs_f);
+	Cmd_AddCommand ("vrik_status", R_VRIKStatus_f);
 }

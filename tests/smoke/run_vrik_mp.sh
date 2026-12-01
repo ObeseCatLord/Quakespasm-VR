@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Two VR clients on one co-op dedicated server: each must see the other with
+# a tracked head and hands, drawn with VRIK (not the default animation), and
+# the pose must change over time (the simulated headset moves).
+#
+#   run_vrik_mp.sh RUNTIME_DIR GAME_DATA_DIR GAME MAP MONADO_PREFIX
+#
+# GAME_DATA_DIR holds id1/ (registered or rerelease data) and GAME/. It is only
+# read: a scratch base links its large files and copies small ones, and never
+# links saves, so nothing the engine writes reaches the game data. Needs Xvfb
+# and a Vulkan driver (lavapipe works); run it in a container or a private
+# display. SMOKE_LOGS keeps the logs.
+set -uo pipefail
+
+runtime=$(realpath "$1"); data=$(realpath "$2"); game=$3; map=$4; monado=$(realpath "$5")
+engine=$runtime/bin/vkquake
+[ -x "$engine" ] || { echo "missing $engine" >&2; exit 2; }
+[ -d "$data/id1" ] && [ -d "$data/$game" ] || { echo "missing $data/id1 or $data/$game" >&2; exit 2; }
+work=$(mktemp -d)
+logs=${SMOKE_LOGS:-$work/logs}
+mkdir -p "$logs" "$work/base"
+pids=()
+cleanup() {
+	for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null; done
+	wait 2>/dev/null
+	rm -rf -- "$work"
+}
+trap cleanup EXIT
+
+# Large data (paks, maps, models) is linked; configs and other small files are
+# copied so engine writes land in the scratch copy; saves are left out.
+mirror() {
+	local src=$1 dst=$2 entry name
+	mkdir -p "$dst"
+	for entry in "$src"/* "$src"/.[!.]*; do
+		[ -e "$entry" ] || continue
+		name=$(basename "$entry")
+		case "$name" in *.sav|*.log|history.txt) continue ;; esac
+		if [ -d "$entry" ] || [ "$(stat -c %s "$entry")" -gt 1048576 ]; then
+			ln -s "$entry" "$dst/$name"
+		else
+			cp -- "$entry" "$dst/$name"
+		fi
+	done
+}
+mirror "$data/id1" "$work/base/id1"
+[ "$game" = id1 ] || mirror "$data/$game" "$work/base/$game"
+
+unset WAYLAND_DISPLAY XDG_SESSION_TYPE XR_RUNTIME_JSON PULSE_SERVER
+export SDL_AUDIODRIVER=dummy XDG_CONFIG_HOME=$work/xdg
+display=:$((90 + RANDOM % 100))
+Xvfb "$display" -screen 0 1280x720x24 -nolisten tcp >"$logs/xvfb.log" 2>&1 &
+pids+=($!)
+for _ in $(seq 50); do xdpyinfo -display "$display" >/dev/null 2>&1 && break; sleep 0.2; done
+export DISPLAY=$display SDL_VIDEODRIVER=x11
+
+wait_for() {
+	local end=$((SECONDS + $3))
+	while ((SECONDS < end)); do
+		grep -qE "$2" "$1" 2>/dev/null && return 0
+		sleep 1
+	done
+	return 1
+}
+console_log() { echo "$work/home-$1/.local/share/vkQuake/qconsole.log"; }
+
+# Dedicated server, console on a FIFO.
+mkdir -p "$work/home-server"; slog=$(console_log server)
+mkfifo "$work/server.fifo"
+HOME=$work/home-server timeout 1800 "$engine" -dedicated 4 -condebug -basedir "$work/base" -game "$game" \
+	-port 26110 +sv_coop_autosave 0 +coop 1 +skill 1 +map "$map" <"$work/server.fifo" >"$logs/server.out" 2>&1 &
+pids+=($!)
+exec {sfd}>"$work/server.fifo"
+sleep 3; echo mapname >&"$sfd"
+wait_for "$slog" "\"mapname\" is \"$map\"" 300 || { echo "FAIL server did not load $map"; exit 1; }
+
+# Two clients, each with its own simulated headset and controllers.
+start_client() {
+	local name=$1 run=$work/xr-$1 json=$monado/share/openxr/1/openxr_monado.json
+	mkdir -p "$run" "$work/home-$name"
+	XDG_RUNTIME_DIR=$run SIMULATED_ENABLE=1 SIMULATED_LEFT=simple SIMULATED_RIGHT=simple \
+		XRT_COMPOSITOR_NULL=1 XRT_NO_STDIN=1 LD_LIBRARY_PATH=$monado/lib \
+		"$monado/bin/monado-service" >"$logs/monado-$name.log" 2>&1 &
+	pids+=($!)
+	wait_for "$logs/monado-$name.log" "service has started" 30 || { echo "FAIL Monado for $name"; exit 1; }
+	mkfifo "$work/$name.fifo"
+	XDG_RUNTIME_DIR=$run XR_RUNTIME_JSON=$json HOME=$work/home-$name "$engine" -vr -consoleinput -condebug \
+		-basedir "$work/base" -game "$game" -window -width 320 -height 240 \
+		+name "$name" +connect 127.0.0.1:26110 <"$work/$name.fifo" >"$logs/client-$name.out" 2>&1 &
+	pids+=($!)
+}
+start_client alpha
+exec {afd}>"$work/alpha.fifo"
+start_client bravo
+exec {bfd}>"$work/bravo.fifo"
+
+joined=0
+for _ in $(seq 120); do
+	sleep 5; echo status >&"$sfd"
+	if grep -q "players: 2 active" "$slog"; then joined=1; break; fi
+done
+[ "$joined" = 1 ] || { echo "FAIL both clients did not join"; exit 1; }
+sleep 20
+for round in 1 2; do
+	echo "echo VRIK_ROUND_$round" >&"$afd"; echo vrik_status >&"$afd"
+	echo "echo VRIK_ROUND_$round" >&"$bfd"; echo vrik_status >&"$bfd"
+	sleep 10
+done
+sleep 5
+failed=0
+for client in alpha bravo; do
+	log=$(console_log "$client"); cp "$log" "$logs/client-$client.log" 2>/dev/null
+	r1=$(sed -n '/VRIK_ROUND_1/,/VRIK_ROUND_2/p' "$log" | grep "^vrik_status: [0-9]" | head -1)
+	r2=$(sed -n '/VRIK_ROUND_2/,$p' "$log" | grep "^vrik_status: [0-9]" | head -1)
+	echo "$client round 1: ${r1:-none}"
+	echo "$client round 2: ${r2:-none}"
+	if [[ ! "$r2" =~ "pose tracked head" ]] || [[ ! "$r2" =~ " left (" ]] || [[ ! "$r2" =~ " right (" ]]; then
+		echo "FAIL $client: the other player has no tracked head and hands"; failed=1
+	elif [[ ! "$r2" =~ "drawn VRIK" ]]; then
+		echo "FAIL $client: the other player is drawn with the default animation"; failed=1
+	elif [ "${r1%%; body*}" = "${r2%%; body*}" ]; then
+		echo "FAIL $client: the other player's pose did not change between samples"; failed=1
+	fi
+done
+grep -hE "Host_Error|Sys_Error|Segmentation" "$logs"/*.out "$logs"/*.log 2>/dev/null | head -3 | sed 's/^/FATAL /'
+echo "logs: $logs"
+[ "$failed" = 0 ] && echo "VRIK multiplayer passed: $game/$map" || { echo "VRIK multiplayer FAILED: $game/$map"; exit 1; }
