@@ -643,8 +643,19 @@ static void M_DrawCheckbox (cb_context_t *cbx, int x, int y, int on)
 
 int m_save_demonum;
 
+/* Single-player starts that do not go through New Game: a co-op or deathmatch
+ * game hosted earlier leaves maxplayers/coop/deathmatch set, which would make
+ * the loaded game a multiplayer server (no pause, co-op respawn delay, co-op
+ * autosaves). maxplayers cannot change while a server runs, so disconnect. */
+static void M_QueueSinglePlayerSettings (void)
+{
+	if (svs.maxclients > 1 || coop.value || deathmatch.value)
+		Cbuf_AddText ("disconnect\nmaxplayers 1\ndeathmatch 0\ncoop 0\n");
+}
+
 static qboolean M_CancelPendingConnection (void)
 {
+	m_return_onerror = false;
 	if (!CL_ConnectionPending ())
 		return false;
 	CL_Disconnect_f ();
@@ -1352,6 +1363,7 @@ static void M_Load_Key (int k)
 		key_dest = key_game;
 
 		// issue the load command
+		M_QueueSinglePlayerSettings ();
 		if (quicksave_selected)
 			Cbuf_AddText ("load quick\n");
 		else if (autosave_selected)
@@ -6144,6 +6156,7 @@ static void M_Mods_PlayInstalled (const char *gamedir)
 	IN_Activate ();
 	key_dest = key_game;
 	m_state = m_none;
+	M_QueueSinglePlayerSettings ();
 	Cbuf_AddText ("playgame \"");
 	Cbuf_AddText (gamedir);
 	Cbuf_AddText ("\"\n");

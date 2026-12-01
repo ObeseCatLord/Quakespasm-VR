@@ -1650,6 +1650,10 @@ static void Host_Map_f (void)
 
 	cls.demonum = -1; // stop demo loop in case this fails
 
+	/* Starting a local game abandons any reconnect a server ordered (save
+	 * load, mod switch); its retries would otherwise end this game. */
+	if (cls.state != ca_dedicated)
+		CL_CancelAutoReconnect ();
 	CL_Disconnect ();
 	Host_ShutdownServer (false);
 

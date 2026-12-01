@@ -3650,6 +3650,16 @@ void COM_SwitchGame (const char *paths)
 	LOC_Load ();
 	VID_Lock ();
 	SV_ResetProtocolDefaults ();
+	{
+		/* Non-archived cvars that mods' quake.rc set; the next mod gets the
+		 * engine defaults unless its own quake.rc sets them again. */
+		extern void Cvar_Reset (const char *name);
+		static const char *const mod_cvars[] = {"max_edicts", "sv_maxvelocity", "temp1",
+			"scratch1", "scratch2", "scratch3", "scratch4"};
+		for (size_t i = 0; i < countof (mod_cvars); ++i)
+			if (Cvar_FindVar (mod_cvars[i]))
+				Cvar_Reset (mod_cvars[i]);
+	}
 	Cbuf_AddText ("exec quake.rc\n");
 	Cbuf_AddText ("vid_unlock\n");
 	Cmd_QueuePostConfigAfterGameChange ();

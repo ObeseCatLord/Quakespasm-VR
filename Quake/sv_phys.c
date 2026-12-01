@@ -514,10 +514,16 @@ static qboolean SV_CoopRespawnInvokeQC (edict_t *ent,
 	coop_respawn_postthink_state_t *state, dfunction_t *func, int argc,
 	const float *parms, edict_t *qc_self, edict_t *qc_other, int *raw_return);
 
+/* Respawn countdown state (see SV_RespawnNoticeFrame), reset with the slot. */
+static double respawn_notice_dead_since[MAX_SCOREBOARD];
+static int respawn_notice_shown[MAX_SCOREBOARD];
+
 void SV_CoopRespawnInventoryResetClientSlot (int slot)
 {
 	if (slot < 0 || slot >= MAX_SCOREBOARD)
 		return;
+	respawn_notice_dead_since[slot] = 0.0;
+	respawn_notice_shown[slot] = 0;
 	memset (&coop_respawn_last_inventory[slot], 0,
 		sizeof (coop_respawn_last_inventory[slot]));
 	coop_respawn_last_inventory_valid[slot] = false;
@@ -691,8 +697,6 @@ static qboolean SV_CoopRespawnModOwnsLifecycle (edict_t *ent)
  * health/deadflag fields, so the server can tell any dead multiplayer client
  * how long the engine's co-op respawn hold still runs, then that respawning
  * is up to them. Sent as centerprints, which every client (and CSQC) shows. */
-static double respawn_notice_dead_since[MAX_SCOREBOARD];
-static int respawn_notice_shown[MAX_SCOREBOARD];
 
 static void SV_RespawnNoticeSend (client_t *client, const char *text)
 {

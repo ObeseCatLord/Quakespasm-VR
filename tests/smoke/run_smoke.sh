@@ -12,6 +12,9 @@
 #              headset (null compositor) and loads e1m1; needs MONADO_PREFIX.
 #              The game asks for protocol 666 (as some mods' quake.rc do); a
 #              local VR game must still run 999 so shots leave the VR hand
+#   transitions  one client: local game (asking for protocol 666) -> joins a
+#              co-op dedicated server -> disconnects -> new local game; each
+#              local game must run protocol 999 as a true single-player game
 # Graphics use whatever Vulkan driver is present; CI uses Mesa lavapipe on Xvfb.
 # The shareware game ignores +commands (the engine only honours them for the
 # registered game), so start-up commands go in id1/autoexec.cfg instead.
@@ -21,7 +24,7 @@ set -uo pipefail
 runtime=$(realpath "$1"); pak=$(realpath "$2"); monado=${3:+$(realpath "$3")}
 engine=$runtime/bin/vkquake
 [ -x "$engine" ] || { echo "missing $engine" >&2; exit 2; }
-tests=${SMOKE_ONLY:-"dedicated render loopback ${monado:+vr}"}
+tests=${SMOKE_ONLY:-"dedicated render loopback transitions ${monado:+vr}"}
 work=$(mktemp -d)
 logs=${SMOKE_LOGS:-$work/logs}
 mkdir -p "$logs" "$work/base/id1"
@@ -38,7 +41,7 @@ trap cleanup EXIT
 unset WAYLAND_DISPLAY XDG_SESSION_TYPE XR_RUNTIME_JSON PULSE_SERVER
 export SDL_AUDIODRIVER=dummy XDG_CONFIG_HOME=$work/xdg
 
-if [[ " $tests " =~ \ (render|loopback|vr)\  ]]; then
+if [[ " $tests " =~ \ (render|loopback|transitions|vr)\  ]]; then
 	display=:$((90 + RANDOM % 100))
 	Xvfb "$display" -screen 0 1280x720x24 -nolisten tcp >"$logs/xvfb.log" 2>&1 &
 	pids+=($!)
@@ -171,6 +174,46 @@ run_loopback() {
 	[ "$joined" = 1 ] || { fail loopback "client never joined the server"; return; }
 	[ "$rejoined" = 1 ] || { fail loopback "client did not rejoin after the server loaded a save"; return; }
 	pass loopback
+}
+
+run_transitions() {
+	local home log out pid joined=0 w
+	startup "coop 1" "map e1m1"
+	start_server tr-server 26103
+	sleep 2; say_server mapname
+	if ! server_has '"mapname" is "e1m1"' 120; then stop_server; fail transitions "server did not start"; return; fi
+	# The client cannot be driven from outside, so its config runs the whole
+	# sequence, paced by frames (wait); the checks below read its log.
+	w=$(printf 'wait;%.0s' $(seq 200))
+	startup "alias w200 \"$w\"" "alias w2k \"w200;w200;w200;w200;w200;w200;w200;w200;w200;w200\"" \
+		"sv_protocol 666" "map e1m1" "w2k" "echo SMOKE_JOIN" "connect 127.0.0.1:26103" "w2k" "w2k" \
+		"echo SMOKE_LEAVE" "disconnect" "map e1m2" "w2k" "maxplayers" "coop" "echo SMOKE_DONE"
+	home=$(engine_home tr-client); log=$(console_log tr-client); out=$logs/tr-client.out
+	HOME=$home "$engine" -novr -condebug -basedir "$work/base" -window -width 320 -height 240 >"$out" 2>&1 &
+	pid=$!; pids+=($pid)
+	if wait_for "$log" "SMOKE_JOIN" 600; then
+		local end=$((SECONDS + 300))
+		while ((SECONDS < end)) && ! grep -q "SMOKE_LEAVE" "$log"; do
+			say_server status
+			server_has "players: 1 active" 5 && { joined=1; break; }
+			sleep 5
+		done
+	fi
+	wait_for "$log" "SMOKE_DONE" 900
+	kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+	cp "$log" "$logs/tr-client.log" 2>/dev/null
+	stop_server
+	check_fatal transitions "$server_out" "$server_log" && check_fatal transitions "$out" "$log" || return
+	local first second
+	first=$(sed -n '1,/SMOKE_JOIN/p' "$log" | grep -m1 "Using protocol")
+	second=$(sed -n '/SMOKE_LEAVE/,$p' "$log" | grep -m1 "Using protocol")
+	[[ "$first" =~ 999 ]] || { fail transitions "first local game used: ${first:-no protocol line}"; return; }
+	[ "$joined" = 1 ] || { fail transitions "client never joined the co-op server"; return; }
+	grep -q "SMOKE_DONE" "$log" || { fail transitions "sequence did not finish"; return; }
+	[[ "$second" =~ 999 ]] || { fail transitions "local game after multiplayer used: ${second:-no protocol line}"; return; }
+	sed -n '/SMOKE_LEAVE/,$p' "$log" | grep -q '"maxplayers" is "1"' || { fail transitions "local game after multiplayer is not single player"; return; }
+	sed -n '/SMOKE_LEAVE/,$p' "$log" | grep -q "Respawn in" && { fail transitions "respawn countdown in single player"; return; }
+	pass transitions
 }
 
 run_vr() {

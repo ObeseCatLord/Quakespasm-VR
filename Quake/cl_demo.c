@@ -799,7 +799,8 @@ void CL_PlayDemo_f (void)
 		return;
 	}
 
-	// disconnect from server
+	// disconnect from server; a pending server-ordered reconnect would end the demo
+	CL_CancelAutoReconnect ();
 	CL_Disconnect ();
 
 	// open the demo file
