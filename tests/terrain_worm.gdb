@@ -14,7 +14,7 @@ break SCR_UpdateScreen
 run
 ignore 1 300
 continue
-call (void)Cbuf_AddText("terrain_crawlers 0; terrain_worm_auto 0; map drgbox\n")
+call (void)Cbuf_AddText("terrain_crawlers 0; terrain_saucers 0; terrain_yetis 0; terrain_worm_auto 0; map drgbox\n")
 ignore 1 40
 continue
 # god as soon as the map is up: in the map-sized cave a monster can reach the start within seconds
