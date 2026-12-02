@@ -1932,7 +1932,7 @@ typedef struct
 
 #define KARST_VAULT_SPOTS 1024
 
-static int KarstVaultSpawnSites (const int center[3], const vec3_t start, const terrain_nav_t *nav, const uint16_t *dist,
+static int KarstVaultSpawnSites (const int center[3], const vec3_t start, const terrain_nav_t *nav, int cls, const uint16_t *dist,
 	karst_vault_spot_t sites[KARST_VAULT_SPOTS])
 {
 	static const int heights[] = {-20, 0, 72, 128, 176, 216};
@@ -1954,7 +1954,7 @@ static int KarstVaultSpawnSites (const int center[3], const vec3_t start, const 
 				if (dx * dx + dy * dy < 640.0f * 640.0f)
 					continue;
 				const vec3_t feet = {spot[0], spot[1], spot[2] - 16.0f};
-				const int cell = Terrain_NavFindStand (nav, 1, feet, 1, 2);
+				const int cell = Terrain_NavFindStand (nav, cls, feet, 1, 2);
 				karst_vault_spot_t *site = &sites[count++];
 				VectorCopy (spot, site->origin);
 				site->ground_route = cell >= 0 && dist[cell] != TERRAIN_NAV_FAR;
@@ -2049,6 +2049,9 @@ static qboolean KarstFullEntities (char *lump, size_t size)
 	int site_counts[3] = {0};
 	if (sv_karst_version >= TERRAIN_KARST_VAULT_VERSION)
 	{
+		// The glacier only promises routes a player-sized body can walk (its own generator check), so
+		// its encounters are placed on those; recipe 6 keeps routes a shambler fits through.
+		const int route_cls = sv_karst_version == TERRAIN_KARST_GLACIER_VERSION ? 0 : 1;
 		terrain_nav_t nav;
 		Terrain_NavInit (&nav, terrain_active);
 		Terrain_NavRefreshAll (&nav, terrain_active);
@@ -2058,16 +2061,16 @@ static qboolean KarstFullEntities (char *lump, size_t size)
 		Terrain_KarstSlicesPoint (terrain_active, layout.point[KARST_START], entry);
 		const vec3_t hub = {terrain_active->origin[0] + p[0], terrain_active->origin[1] + p[1], terrain_active->origin[2] + p[2] + 8};
 		const vec3_t start = {terrain_active->origin[0] + entry[0], terrain_active->origin[1] + entry[1], terrain_active->origin[2] + entry[2]};
-		const int hub_cell = Terrain_NavFindStand (&nav, 1, hub, 1, 1);
+		const int hub_cell = Terrain_NavFindStand (&nav, route_cls, hub, 1, 1);
 		if (!dist || hub_cell < 0)
 		{
 			free (dist);
 			Terrain_NavFree (&nav);
 			return false;
 		}
-		Terrain_NavFlood (&nav, 1, &hub_cell, 1, dist);
+		Terrain_NavFlood (&nav, route_cls, &hub_cell, 1, dist);
 		for (int room = 0; room < 3; ++room)
-			site_counts[room] = KarstVaultSpawnSites (layout.point[galleries[room]], start, &nav, dist, sites[room]);
+			site_counts[room] = KarstVaultSpawnSites (layout.point[galleries[room]], start, &nav, route_cls, dist, sites[room]);
 		free (dist);
 		Terrain_NavFree (&nav);
 	}
