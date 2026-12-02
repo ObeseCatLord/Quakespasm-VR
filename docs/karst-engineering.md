@@ -11,6 +11,7 @@ The base cave is an integer signed-distance field on a 16-Quake-unit lattice. So
 | Area | Entry points |
 | --- | --- |
 | Layout, carving, fracture, terrain checksum | [terrain.c](../Quake/terrain.c), especially `Terrain_KarstFullLayout` and `Terrain_GenerateKarstVaults` |
+| Glacier cave, recipe 7 | [terrain_glacier.c](../Quake/terrain_glacier.c): `Terrain_KarstGlacierLayout` and `Terrain_GenerateKarstGlacier` |
 | Spawn clearance, ground and crawler navigation, extraction | [sv_terrain.c](../Quake/sv_terrain.c), [sv_move.c](../Quake/sv_move.c) |
 | Reconstruction and result commands | [cl_terrain.c](../Quake/cl_terrain.c) |
 | Generation menu and launcher | [menu.c](../Quake/menu.c), [play-karst.sh](../tests/play-karst.sh) |
@@ -28,6 +29,7 @@ The Workshop shell `id1/maps/drgbox.bsp` and local Quake data are runtime inputs
 | First generated gallery, recipe 4 | Replaced one room and connector with warped lobes, bounded local height fitting, plane-bounded blocks, and ice | Seeds 20 and 42 changed about 19% of the union of open samples from recipe 3. The remaining slices and fixed layout dominated the playtest. |
 | Fully generated campaign, recipe 5 | Generated every gallery, seeded portal placement and graph selection, local tunnel variation, pockets, and rejoining bypasses | Seeds 20 and 42 changed about 78% and 81% of open samples from recipe 4. The owner found recognizable rooms and cover. A static 80-seed audit found a route to the hub from every ordinary enemy placement in the wide-body grid. |
 | Vaults and ice joints, recipe 6 | Added taller overlapping void lobes, solid ramped crossings with air below, and a bounded fracture pass | Vault height, arches, bridges, and ice joints can each be reduced to zero. Quake's intermission reports final time and monsters defeated. |
+| Glacier cave, recipe 7 | Ported a browser sketch tool: a mission graph laid out by a small force solve, rooms built from archetypes as signed-distance primitives, braided tunnels, and a three-pass field (noisy cavity union, fracture facets, scallops) with formations read off the finished field | All 80 seeds connect every required anchor in the 7×7×4 fixture region; 23 needed one retry and 4 a second. About one second per attempt on one core. |
 
 The current floor adjustment compares neighboring brush heights and penalizes excessive changes. It is a bounded local search on the brush parameters. On one of eight recipe 4 comparison seeds it restored an anchor connection that was lost with fitting disabled. The current ice-joint pass uses two oblique families with offset bedding. It perturbs a narrow band of the existing wall and ceiling field while skipping upward-facing floor surfaces. The large cover blocks and wall cuts use half-space stamps. These are small deterministic uses of the implicit-block idea. The full fracture-disc clustering and hull pipeline in the research implementation remains a candidate.
 
@@ -47,6 +49,20 @@ probes for seeds 1, 20, and 42, the central arch and bridge samples were solid
 and had air above and below. At those same locations the ceiling rose from
 272–304 units above the gallery floor reference to 624–672. Setting all four
 new sliders to zero reproduced the recipe 5 base hash for those three seeds.
+
+Recipe 7 works in doubles rather than integers. Peers still agree because it
+uses only correctly rounded operations (add, subtract, multiply, divide,
+square root, floor), polynomial trigonometry, and no fused multiply-add: the
+file switches contraction off with a pragma, and the build must not add
+fast-math flags. It writes the field into the shared lattice as integers, so
+the checksum and edits work as for the other recipes. The lab's
+generate-and-test of several candidates per room is not ported; instead the
+whole cave is rebuilt with fresh tunnel, gallery, window and shatter seeds,
+up to three times, when the standing-grid check finds a required anchor
+without floor or a route. Anchors sit on each room's walkways, nearest its
+core, so they never land on a landmark or block. In the smallest region the
+server allows (6×6×3 chunks) 76 of 80 seeds connect; the four failures keep
+an unreachable anchor through every retry.
 
 The starter budget is one recipe, one seed and a paired control, followed by seeds 1–80 once a failure has a repeatable check. Save the launch settings, recipe, map identity, and terrain hash with a demo. Verify a server/client hash before and after a dig. A headless parser round trip is evidence for the wire format. A live two-client playtest is the check for the whole co-op experience. Camera presentation, balance, and how the fractures read under fading flares are owner judgments.
 

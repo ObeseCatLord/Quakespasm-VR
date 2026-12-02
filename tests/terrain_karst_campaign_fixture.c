@@ -25,8 +25,16 @@ static int verify_campaign (unsigned seed, int slices, unsigned features)
 	if (slices >= 3)
 	{
 		terrain_karst_layout_t layout;
-		Terrain_KarstFullLayout (terrain, features, &layout);
-		Terrain_GenerateKarstVaults (terrain, terrain_relief_defaults, features, slices == 4 ? terrain_vault_defaults : NULL);
+		if (slices == 5)
+		{
+			Terrain_KarstGlacierLayout (terrain, features, &layout);
+			Terrain_GenerateKarstGlacier (terrain, terrain_relief_defaults, features);
+		}
+		else
+		{
+			Terrain_KarstFullLayout (terrain, features, &layout);
+			Terrain_GenerateKarstVaults (terrain, terrain_relief_defaults, features, slices == 4 ? terrain_vault_defaults : NULL);
+		}
 		for (int i = 0; i < KARST_CAMPAIGN_ANCHORS; ++i)
 			Terrain_KarstSlicesPoint (terrain, layout.point[i], anchors[i]);
 	}
@@ -95,7 +103,8 @@ done:
 
 int main (int argc, char **argv)
 {
-	const int slices = argc > 1 && !strcmp (argv[1], "--vaults") ? 4 :
+	const int slices = argc > 1 && !strcmp (argv[1], "--glacier") ? 5 :
+		argc > 1 && !strcmp (argv[1], "--vaults") ? 4 :
 		argc > 1 && !strcmp (argv[1], "--full") ? 3 :
 		argc > 1 && !strcmp (argv[1], "--relief") ? 2 : argc > 1 && !strcmp (argv[1], "--slices");
 	const char *mask = getenv ("KARST_TEST_FEATURES");

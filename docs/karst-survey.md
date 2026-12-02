@@ -36,10 +36,36 @@ there are 41 monsters, including 12 lighter crawling fiends by default.
 
 Press **F** for a flare, **F8** to rebuild the current seed with the current
 console settings, and **F9** to go to the next seed. The axe digs. On default
-desktop binds, **9** equips the Workshop grapple. Use `KARST_RECIPE=5` for the
+desktop binds, **9** equips the Workshop grapple. Use `KARST_RECIPE=7` for the
+glacier cave described below, `KARST_RECIPE=5` for the
 fully generated baseline or 4 for the
 single generated gallery, 3 for the all-slice comparison, 2 for the swept
 campaign, or 1 for the original survey.
+
+### Glacier cave, recipe 7
+
+Recipe 7 replaces the brush campaign with a glacier cave: walls, floors and
+roofs of ice. The mission has the same parts (entrance, a hub, three
+galleries, a supply pocket and extraction), but each room is built from one
+of six archetypes (open arena, split hall, stronghold, ring, long rift and
+breakdown), and the hub is a two-tier moulin atrium with a helical ramp, a
+balcony and windows into the tunnels around it. Tunnels between rooms bend,
+change section and sometimes braid into two strands with ambush closets.
+Rifts can carry a gallery behind their long wall. Fallen ice blocks are cut
+into shards; the walls break into flat fracture facets and carry meltwater
+scallops; icefalls, frozen pools, icicle clusters and hourglass columns grow
+where the room's floor and roof call for them.
+
+It is a port of an in-browser generator used to sketch the cave quickly; the
+two are not seed compatible. Start it with `KARST_RECIPE=7` or
+`+terrain_karst 7`. The menu still starts recipe 6. The relief settings
+apply: warp and roughness scale the noise, **fractures** switches the facets
+and **ice** the scallops. The feature mask picks the optional parts: graph
+adds loops, drops and hub windows; galleries adds the rift galleries and
+terraces; bends shapes the rooms; pockets adds alcoves and spurs; cover adds
+blocks, landmarks and formations; bypasses braids some long tunnels on the
+main route into two strands (only together with bends). Recipe 7 places pickups and enemies with the
+recipe 6 navigation-checked search around each room's anchor.
 
 ### Change the next run from the console
 
@@ -155,9 +181,10 @@ The shared integer sweep builds the base on the existing editable 16-unit field.
 ```sh
 cc -O2 -std=c11 -IQuake tests/terrain_karst_fixture.c Quake/terrain.c Quake/terrain_ice.c -lm -o /tmp/terrain_karst_fixture
 /tmp/terrain_karst_fixture
-cc -O2 -std=c11 -IQuake tests/terrain_karst_campaign_fixture.c Quake/terrain.c Quake/terrain_ice.c -lm -o /tmp/terrain_karst_campaign_fixture
+cc -O2 -std=c11 -IQuake tests/terrain_karst_campaign_fixture.c Quake/terrain.c Quake/terrain_ice.c Quake/terrain_glacier.c -lm -o /tmp/terrain_karst_campaign_fixture
 /tmp/terrain_karst_campaign_fixture 1 4 19 20 53 80
 /tmp/terrain_karst_campaign_fixture --slices 1 2 3 4 20 53 80
+/tmp/terrain_karst_campaign_fixture --glacier 1 2 3 4 20 42 80
 DRG_ARGS='+terrain_karst 1 +terrain_seed 1 +terrain_jetpack 0 +terrain_vault 0' tests/run-headless.sh tests/terrain_karst.gdb
 ```
 

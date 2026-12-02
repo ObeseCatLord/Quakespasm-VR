@@ -49,7 +49,7 @@ static void CL_Terrain_Init_f (void)
 	const qboolean vault = recipe == TERRAIN_KARST_VAULT_VERSION;
 	const qboolean full = recipe >= TERRAIN_KARST_FULL_VERSION;
 	const qboolean use_relief = recipe >= TERRAIN_KARST_RELIEF_VERSION;
-	if ((argc >= 12 && (recipe < TERRAIN_KARST_VERSION || recipe > TERRAIN_KARST_VAULT_VERSION)) ||
+	if ((argc >= 12 && (recipe < TERRAIN_KARST_VERSION || recipe > TERRAIN_KARST_GLACIER_VERSION)) ||
 		(use_relief != (argc == (full ? 13 : 12) + RELIEF_PARAM_COUNT + (vault ? VAULT_PARAM_COUNT : 0))))
 	{
 		Con_Warning ("terrain_init: unsupported cave recipe %d or wrong parameter count\n", recipe);
@@ -97,7 +97,9 @@ static void CL_Terrain_Init_f (void)
 			vault_options[i] = (int)value;
 		}
 	terrain_t *t = Terrain_Create (origin, size, seed);
-	if (full)
+	if (recipe == TERRAIN_KARST_GLACIER_VERSION)
+		Terrain_GenerateKarstGlacier (t, relief, features);
+	else if (full)
 		Terrain_GenerateKarstVaults (t, relief, features, vault ? vault_options : NULL);
 	else if (recipe >= TERRAIN_KARST_SLICES_VERSION)
 		Terrain_GenerateKarstSlices (t, use_relief ? relief : NULL);

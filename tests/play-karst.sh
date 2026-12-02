@@ -15,8 +15,8 @@ assets="${KARST_ASSETS:-$repo/run}"
 play="${KARST_PLAY_DIR:-$build/karst-play}"
 seed="${KARST_SEED:-1}"
 recipe="${KARST_RECIPE:-6}"
-if [[ ! "$recipe" =~ ^[123456]$ ]]; then
-    printf "KARST_RECIPE must be 1, 2, 3, 4, 5, or 6\n" >&2
+if [[ ! "$recipe" =~ ^[1234567]$ ]]; then
+    printf "KARST_RECIPE must be an integer from 1 to 7\n" >&2
     exit 2
 fi
 if [[ ! "$seed" =~ ^([1-9]|[1-7][0-9]|80)$ ]]; then
