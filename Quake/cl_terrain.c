@@ -29,7 +29,7 @@ void CL_Terrain_Clear (void)
 }
 
 /*
-//terrain_init <seed> <origin x y z> <size x y z> <ice> <walk_normal>
+//terrain_init <seed> <origin x y z> <size x y z> <ice> <walk_normal> [<arena floor height, -1 for a cave>]
 //terrain_init none
 */
 static void CL_Terrain_Init_f (void)
@@ -38,7 +38,7 @@ static void CL_Terrain_Init_f (void)
 	// come ahead of this line, so clearing it again here would lose it
 	CL_Terrain_Free ();
 	const int argc = Cmd_Argc ();
-	if (argc != 10 && argc != 12 && argc != 12 + RELIEF_PARAM_COUNT && argc != 13 + RELIEF_PARAM_COUNT && argc != 13 + RELIEF_PARAM_COUNT + VAULT_PARAM_COUNT)
+	if (argc != 10 && argc != 11 && argc != 12 && argc != 12 + RELIEF_PARAM_COUNT && argc != 13 + RELIEF_PARAM_COUNT && argc != 13 + RELIEF_PARAM_COUNT + VAULT_PARAM_COUNT)
 	{
 		CL_Workshop_Clear (); // "none": this map has no cave, or terrain_clear removed it
 		return;
@@ -107,7 +107,10 @@ static void CL_Terrain_Init_f (void)
 			vault_options[i] = (int)value;
 		}
 	terrain_t *t = Terrain_Create (origin, size, seed);
-	if (recipe == TERRAIN_KARST_GLACIER_VERSION)
+	const int arena_floor = argc == 11 ? atoi (Cmd_Argv (10)) : -1;
+	if (arena_floor >= 0 && arena_floor <= size[2] * TERRAIN_CHUNK)
+		Terrain_GenerateFlat (t, arena_floor); // a debug arena's flat floor
+	else if (recipe == TERRAIN_KARST_GLACIER_VERSION)
 		Terrain_GenerateKarstGlacier (t, relief, features);
 	else if (full)
 		Terrain_GenerateKarstVaults (t, relief, features, vault ? vault_options : NULL);
@@ -119,7 +122,7 @@ static void CL_Terrain_Init_f (void)
 		Terrain_GenerateKarst (t);
 	else
 		Terrain_Generate (t);
-	if (atoi (Cmd_Argv (8)))
+	if (arena_floor < 0 && atoi (Cmd_Argv (8)))
 		Terrain_GenerateIce (t);
 	t->walk_normal = CLAMP (0.0f, (float)atof (Cmd_Argv (9)), 1.0f);
 	if (recipe && Terrain_Hash (t) != strtoull (Cmd_Argv (11), NULL, 16))
