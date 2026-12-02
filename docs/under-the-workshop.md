@@ -68,9 +68,14 @@ player, arcs through the cave and dives back in. `terrain_worm_hunt` forces a hu
 `r_terrain_worm_xray 1` draws its chain as lines through the rock (X in the runner, which also
 starts with no other monsters), `terrain_worm_info` prints its state, `terrain_worm_hurt <segment> <damage> [qc]` damages a segment.
 Tuning cvars start with `terrain_worm_` (`aim_height`, `hunt_speed`, `launch`, `telegraph`,
-`dig_radius`, `dig_step`). Code: `Quake/sv_terrain_worm.c`. Unproven so far: hits from real
-weapons, whether a player fits through its tunnels everywhere, its warning light and sound, and it
-rarely touches the player at the default aim height.
+`dig_radius`, `dig_step`). Code: `Quake/sv_terrain_worm.c`. Before it bursts, the spot flashes
+faster and faster, a thunder boom marks the onset and a stone-grinding rumble builds, dust and
+pebbles spill from the spot and trickle from the ceiling over the player, and the surface cracks
+about half a second before the burst. The warning is placed where the worm will actually break
+through the surface, with the timing predicted from the worm's own steering, not at the spot it
+planned; `terrain_worm_warnfx 0`
+gives the old warning (light and repeating thunder, at the planned spot). Unproven so far: hits from real weapons, whether a player fits through its tunnels
+everywhere, and it rarely touches the player at the default aim height.
 
 ### Falling ice
 

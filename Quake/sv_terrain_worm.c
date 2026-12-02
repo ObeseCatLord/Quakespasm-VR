@@ -15,6 +15,8 @@
 #define WORM_PATH	  512
 #define WORM_PATH_GAP 8.0f
 #define WORM_MAX_DIGS 512
+#define WORM_OPEN_FIELD 52.0f // beyond what any tunnel stamp can read
+#define FIELD_MAX		((float)TERRAIN_SDF_MAX * TERRAIN_CELL / TERRAIN_SUB) // largest value a field sample reads, in units
 
 #define HEAD_MODEL	 "progs/h_shams.mdl"
 #define BODY_MODEL	 "progs/lavaball.mdl"
@@ -23,6 +25,12 @@
 #define SND_BURST	 "boss1/out1.wav"
 #define SND_SEGDIE	 "zombie/z_gib.wav"
 #define SND_WORMDIE	 "boss1/death.wav"
+#define SND_RUMBLE	 "doors/stndr1.wav" // loops by itself once started
+#define SND_CRACK	 "doors/stndr2.wav"
+#define SND_NULL	 "misc/null.wav" // overrides a channel with silence, as stock QuakeC stops a sound
+#define CHAN_WARN	 1				 // onset boom and the crack thud
+#define CHAN_RUMBLE	 2
+#define WARN_DUST_COLOR 8 // greys to white, as the axe chips
 
 static cvar_t terrain_worm = {"terrain_worm", "1", CVAR_NONE};					  // 1: one worm at map load
 static cvar_t terrain_worm_auto = {"terrain_worm_auto", "1", CVAR_NONE};			  // 0: hunts only on terrain_worm_hunt
@@ -44,6 +52,7 @@ static cvar_t terrain_worm_segments = {"terrain_worm_segments", "14", CVAR_NONE}
 static cvar_t terrain_worm_freeze = {"terrain_worm_freeze", "0", CVAR_NONE};		  // debug: hang in the air so a weapon test has a still target
 static cvar_t terrain_worm_scale = {"terrain_worm_scale", "2", CVAR_NONE};			  // body thickness; 1 is a 44-unit head
 static cvar_t terrain_worm_spacing = {"terrain_worm_spacing", "56", CVAR_NONE};
+static cvar_t terrain_worm_warnfx = {"terrain_worm_warnfx", "1", CVAR_NONE};		  // 0: only the light and repeating thunder
 
 enum { WS_BURROW, WS_AIR };
 enum { SEG_HEAD, SEG_BODY, SEG_TAIL };
@@ -74,9 +83,11 @@ static struct
 	// hunting
 	struct
 	{
-		int	   active, phase, warned;
+		int	   active, phase, warned, cracked, rumble, wp_valid;
 		float  E[3], S[3], T[3], v[3], n[3];
-		double deadline, next_snd;
+		float  wp[3], wn[3]; // where the worm will break through, and the surface normal there
+		double deadline, next_snd, next_dust, next_ceil, warn_t, eta_t, deadline0;
+		float  eta_est; // seconds to the burst as of eta_t
 		edict_t *warn;
 		double warn_off;
 	} hunt;
@@ -104,8 +115,17 @@ static float Dist (const float a[3], const float b[3])
 	return sqrtf (DotProduct (d, d));
 }
 
+// A looping sound goes on until something replaces it, so every path that drops the marker comes here first.
+static void StopRumble (void)
+{
+	if (worm.hunt.rumble && worm.hunt.warn && !worm.hunt.warn->free)
+		SV_StartSound (worm.hunt.warn, worm.hunt.warn->v.origin, CHAN_RUMBLE, SND_NULL, 255, 0.5f);
+	worm.hunt.rumble = 0;
+}
+
 static void FreeWarn (void)
 {
+	StopRumble ();
 	if (worm.hunt.warn && !worm.hunt.warn->free)
 		ED_Free (worm.hunt.warn);
 	worm.hunt.warn = NULL;
@@ -378,17 +398,17 @@ static void ContactDamage (void)
 
 /* ---- movement ---- */
 
-static void Steer (const float want[3], float deg_per_sec, float dt)
+static void SteerDir (float dir[3], const float want[3], float deg_per_sec, float dt)
 {
 	vec3_t w;
 	VectorCopy (want, w);
 	if (VectorNormalize (w) < 1e-4f)
 		return;
-	const float c = CLAMP (-1.0f, DotProduct (worm.dir, w), 1.0f);
+	const float c = CLAMP (-1.0f, DotProduct (dir, w), 1.0f);
 	const float ang = acosf (c) * 180.0f / M_PI, maxa = deg_per_sec * dt;
 	if (ang <= maxa)
 	{
-		VectorCopy (w, worm.dir);
+		VectorCopy (w, dir);
 		return;
 	}
 	const float t = maxa / ang;
@@ -396,14 +416,19 @@ static void Steer (const float want[3], float deg_per_sec, float dt)
 	if (c < -0.99f)
 	{
 		// head-on: pick a side
-		const vec3_t side = {-worm.dir[1], worm.dir[0], 0.0f};
-		VectorMA (worm.dir, t * 2.0f, side, nd);
+		const vec3_t side = {-dir[1], dir[0], 0.0f};
+		VectorMA (dir, t * 2.0f, side, nd);
 	}
 	else
 		for (int i = 0; i < 3; ++i)
-			nd[i] = worm.dir[i] * (1.0f - t) + w[i] * t;
+			nd[i] = dir[i] * (1.0f - t) + w[i] * t;
 	VectorNormalize (nd);
-	VectorCopy (nd, worm.dir);
+	VectorCopy (nd, dir);
+}
+
+static void Steer (const float want[3], float deg_per_sec, float dt)
+{
+	SteerDir (worm.dir, want, deg_per_sec, dt);
 }
 
 static void CruiseTarget (const float player[3], float tgt[3])
@@ -415,8 +440,9 @@ static void CruiseTarget (const float player[3], float tgt[3])
 	tgt[2] = player[2] - 40.0f + 120.0f * sinf (t * 0.31f);
 }
 
-static void HuntEnd (void)
+static void HuntEnd (const char *why)
 {
+	Con_DPrintf ("worm: hunt ends (%s), warned %d\n", why, worm.hunt.warned);
 	worm.hunt.active = 0;
 	worm.hunt.warn_off = qcvm->time + 0.5;
 	worm.next_hunt = qcvm->time + terrain_worm_hunt_min.value + WRand () * (terrain_worm_hunt_max.value - terrain_worm_hunt_min.value);
@@ -449,6 +475,13 @@ static void EnterAir (qboolean by_field)
 	else
 		++worm.air_run_n;
 	worm.air_hunt += worm.hunt.active;
+	if (worm.hunt.active)
+	{
+		if (worm.hunt.warn_t > 0)
+			Con_DPrintf ("worm: burst %.0f from the warning spot, %.2f s after the warning\n", Dist (worm.head, worm.hunt.wp), qcvm->time - worm.hunt.warn_t);
+		else
+			Con_DPrintf ("worm: burst %.0f from the warning spot, %.2f s after the warning\n", -1.0f, -1.0f);
+	}
 	worm.state = WS_AIR;
 	worm.air_run = 0;
 	++worm.bursts;
@@ -478,9 +511,38 @@ static void EnterAir (qboolean by_field)
 	SV_StartSound (worm.seg[0].ent, worm.seg[0].ent->v.origin, 1, SND_BURST, 255, 0.5f);
 }
 
+// Where the worm steers once it is past its run-up point; the breach prediction uses the same.
+static void Phase1Target (float tgt[3])
+{
+	VectorMA (worm.hunt.E, 200.0f, worm.hunt.v, tgt);
+}
+
+// Where a hunting worm at `head` steers; the phase moves from 0 to 1 near the run-up point.
+static void HuntTarget (const float head[3], int *phase, float tgt[3])
+{
+	float lo[3], hi[3];
+	TerrainBounds (lo, hi, 96.0f);
+	qboolean outside = false;
+	for (int i = 0; i < 3; ++i)
+		outside |= head[i] < lo[i] || head[i] > hi[i];
+	if (outside)
+	{
+		for (int i = 0; i < 3; ++i)
+			tgt[i] = (lo[i] + hi[i]) * 0.5f;
+		return;
+	}
+	if (*phase == 0 && Dist (head, worm.hunt.S) < 150.0f)
+		*phase = 1;
+	if (*phase == 0)
+		VectorCopy (worm.hunt.S, tgt);
+	else
+		Phase1Target (tgt);
+	for (int i = 0; i < 3; ++i)
+		tgt[i] = CLAMP (lo[i], tgt[i], hi[i]);
+}
+
 static void StepWorm (float dt, const float player[3])
 {
-	const float open_field = 52.0f; // beyond what any tunnel stamp can read
 	if (worm.state == WS_AIR && terrain_worm_freeze.value)
 		return;
 	if (worm.state == WS_AIR)
@@ -498,34 +560,32 @@ static void StepWorm (float dt, const float player[3])
 			worm.last_dig[0] = worm.last_dig[1] = worm.last_dig[2] = -1e9f; // stamp at once: the tunnel mouth
 			worm.air_run = 0;
 			if (worm.hunt.active)
-				HuntEnd ();
+				HuntEnd ("dived");
 		}
 		return;
 	}
-	float lo[3], hi[3], tgt[3];
-	TerrainBounds (lo, hi, 96.0f);
-	qboolean outside = false;
-	for (int i = 0; i < 3; ++i)
-		outside |= worm.head[i] < lo[i] || worm.head[i] > hi[i];
-	if (outside)
-	{
-		for (int i = 0; i < 3; ++i)
-			tgt[i] = (lo[i] + hi[i]) * 0.5f;
-	}
-	else if (worm.hunt.active)
-	{
-		if (worm.hunt.phase == 0 && Dist (worm.head, worm.hunt.S) < 150.0f)
-			worm.hunt.phase = 1;
-		if (worm.hunt.phase == 0)
-			VectorCopy (worm.hunt.S, tgt);
-		else
-			VectorMA (worm.hunt.E, 200.0f, worm.hunt.v, tgt);
-	}
+	float tgt[3];
+	if (worm.hunt.active)
+		HuntTarget (worm.head, &worm.hunt.phase, tgt);
 	else
-		CruiseTarget (player, tgt);
-	if (!outside)
+	{
+		float lo[3], hi[3];
+		TerrainBounds (lo, hi, 96.0f);
+		qboolean outside = false;
 		for (int i = 0; i < 3; ++i)
-			tgt[i] = CLAMP (lo[i], tgt[i], hi[i]);
+			outside |= worm.head[i] < lo[i] || worm.head[i] > hi[i];
+		if (outside)
+		{
+			for (int i = 0; i < 3; ++i)
+				tgt[i] = (lo[i] + hi[i]) * 0.5f;
+		}
+		else
+		{
+			CruiseTarget (player, tgt);
+			for (int i = 0; i < 3; ++i)
+				tgt[i] = CLAMP (lo[i], tgt[i], hi[i]);
+		}
+	}
 	const qboolean hunt = worm.hunt.active;
 	worm.speed = hunt ? terrain_worm_hunt_speed.value : terrain_worm_speed.value;
 	vec3_t want;
@@ -544,9 +604,9 @@ static void StepWorm (float dt, const float player[3])
 			worm.air_run += worm.speed * dt;
 		else if (s <= 0.0f)
 			worm.air_run = 0;
-		if (s > open_field || worm.air_run >= 96.0f)
+		if (s > WORM_OPEN_FIELD || worm.air_run >= 96.0f)
 		{
-			EnterAir (s > open_field);
+			EnterAir (s > WORM_OPEN_FIELD);
 			return;
 		}
 	}
@@ -621,6 +681,8 @@ static void StartHunt (void)
 	if (!worm.active)
 		return;
 	FreeWarn ();
+	if (worm.hunt.active)
+		Con_DPrintf ("worm: hunt ends (replaced), warned %d\n", worm.hunt.warned);
 	worm.hunt.active = 0;
 	if (!PlanHunt ())
 	{
@@ -630,9 +692,167 @@ static void StartHunt (void)
 	worm.hunt.active = 1;
 	worm.hunt.phase = 0;
 	worm.hunt.warned = 0;
+	worm.hunt.cracked = 0;
+	worm.hunt.rumble = 0;
+	worm.hunt.wp_valid = 0;
+	worm.hunt.warn_t = 0;
 	worm.hunt.next_snd = 0;
+	worm.hunt.next_dust = 0;
+	worm.hunt.next_ceil = 0;
 	worm.hunt.deadline = qcvm->time + 16.0;
 	++worm.hunts;
+}
+
+// Runs the worm's hunt steering and burst rule forward on the original field (no digging) to find when and where
+// it opens the surface. P is the last solid point before the head first went into open air on the way to the
+// burst, N the normal there, into the open side, t the seconds from now. Returns false when it does not burst in time.
+static qboolean SimulateBurst (float P[3], float N[3], float *t_out)
+{
+	const float	dt = 1.0f / 30.0f, dig_r = terrain_worm_dig_radius.value, speed = terrain_worm_hunt_speed.value;
+	const int	steps = (int)((terrain_worm_telegraph.value + 1.0f) / dt);
+	const qboolean can_dig = worm.ops < (int)terrain_worm_max_ops.value;
+	float		head[3], dir[3], last_dig[3], solid[3] = {0, 0, 0}, open_at[3] = {0, 0, 0}, air_run = worm.air_run;
+	int			phase = worm.hunt.phase;
+	qboolean	have_solid = false, streak = false;
+	VectorCopy (worm.head, head);
+	VectorCopy (worm.dir, dir);
+	VectorCopy (worm.last_dig, last_dig);
+	for (int i = 0; i < steps; ++i)
+	{
+		float tgt[3], want[3];
+		HuntTarget (head, &phase, tgt);
+		VectorSubtract (tgt, head, want);
+		SteerDir (dir, want, terrain_worm_hunt_turn.value, dt);
+		VectorMA (head, speed * dt, dir, head);
+		const float s = Terrain_SampleWorld (terrain_active, head);
+		const float dl = Dist (head, last_dig);
+		if (s <= 1.0f)
+		{
+			VectorCopy (head, solid);
+			have_solid = true;
+			streak = false;
+		}
+		else if (s > 8.0f && !streak && dl >= dig_r + 4.0f)
+		{
+			VectorCopy (head, open_at);
+			streak = true;
+			if (!have_solid)
+				VectorCopy (head, solid);
+		}
+		if (dl >= dig_r + 4.0f)
+		{
+			if (s > 8.0f && can_dig)
+				air_run += speed * dt;
+			else if (s <= 0.0f)
+				air_run = 0;
+			if (s > WORM_OPEN_FIELD || air_run >= 96.0f)
+			{
+				float lo[3], hi[3];
+				VectorCopy (streak ? solid : head, lo);
+				VectorCopy (streak ? open_at : head, hi);
+				for (int j = 0; j < 5 && streak; ++j)
+				{
+					float mid[3];
+					VectorAdd (lo, hi, mid);
+					VectorScale (mid, 0.5f, mid);
+					if (Terrain_SampleWorld (terrain_active, mid) <= 1.0f)
+						VectorCopy (mid, lo);
+					else
+						VectorCopy (mid, hi);
+				}
+				VectorCopy (lo, P);
+				Gradient (P, N);
+				float to_b[3];
+				VectorSubtract (hi, P, to_b);
+				if (DotProduct (N, to_b) < 0 || (DotProduct (to_b, to_b) < 1e-4f && DotProduct (N, dir) < 0))
+					VectorScale (N, -1.0f, N);
+				*t_out = (i + 1) * dt;
+				return true;
+			}
+		}
+		// the real worm stamps here when it is in rock: the sim only moves the stamp marker
+		// samples saturate, so rock between ~63 and dig_radius away is not seen; the real worm may stamp a little longer there
+		if (dl >= terrain_worm_dig_step.value && (can_dig ? s < q_min (dig_r, FIELD_MAX - 0.5f) : true))
+			VectorCopy (head, last_dig);
+	}
+	return false;
+}
+
+// Keep a hunt alive long enough for its warning to finish, but not forever: never past the deadline it had at
+// onset or warn_t + telegraph + 4, whichever is later, and never lower than it is now.
+static void ExtendDeadline (double now, double eta)
+{
+	const double cap = q_max (worm.hunt.deadline0, worm.hunt.warn_t + terrain_worm_telegraph.value + 4.0);
+	worm.hunt.deadline = q_max (worm.hunt.deadline, q_min (now + eta + 2.0, cap));
+}
+
+// Dust trickling from the rock above the player's head.
+static void CeilingDust (float k)
+{
+	edict_t *pl = EDICT_NUM (1);
+	float	 p[3];
+	VectorAdd (pl->v.origin, pl->v.view_ofs, p);
+	p[0] += (WRand () - 0.5f) * 96.0f;
+	p[1] += (WRand () - 0.5f) * 96.0f;
+	if (Terrain_SampleWorld (terrain_active, p) <= 1.0f)
+		return;
+	float up = 0;
+	while (up < 384.0f)
+	{
+		const float d = Terrain_SampleWorld (terrain_active, p);
+		if (d <= 1.0f)
+			break;
+		const float step = q_max (d * 0.8f, 3.0f);
+		p[2] += step;
+		up += step;
+	}
+	if (up >= 384.0f)
+		return;
+	p[2] -= 6.0f; // a little below the rock
+	vec3_t dir = {0.0f, 0.0f, -1.0f};
+	SV_StartParticle (p, dir, WARN_DUST_COLOR, 4 + (int)(6.0f * k));
+}
+
+// Rumble, dust at the spot and from the ceiling, and the crack, all keyed to k (0 at the start of the warning, 1 at the burst).
+static void WarnEffects (float k, double now)
+{
+	if (worm.state != WS_BURROW)
+	{
+		StopRumble ();
+		return;
+	}
+	if (!worm.hunt.rumble)
+	{
+		SV_StartSound (worm.hunt.warn, worm.hunt.warn->v.origin, CHAN_RUMBLE, SND_RUMBLE, 255, 0.5f);
+		worm.hunt.rumble = 1;
+	}
+	if (now >= worm.hunt.next_dust)
+	{
+		vec3_t org, dir;
+		VectorMA (worm.hunt.wp, 8.0f, worm.hunt.wn, org);
+		VectorScale (worm.hunt.wn, 2.0f + 4.0f * k, dir);
+		for (int i = 0; i < 3; ++i)
+			dir[i] += (WRand () - 0.5f) * 2.0f;
+		SV_StartParticle (org, dir, WARN_DUST_COLOR, 6 + (int)(18.0f * k));
+		worm.hunt.next_dust = now + 0.15 - 0.10 * k;
+	}
+	if (now >= worm.hunt.next_ceil)
+	{
+		if (Dist (EDICT_NUM (1)->v.origin, worm.hunt.wp) <= 1200.0f)
+			CeilingDust (k);
+		worm.hunt.next_ceil = now + 0.3 - 0.18 * k;
+	}
+	if (!worm.hunt.cracked && k >= 0.8f)
+	{
+		worm.hunt.cracked = 1;
+		Con_DPrintf ("worm: crack, eta %.2f\n", (1.0f - k) * terrain_worm_telegraph.value);
+		SV_Terrain_Edit (TERRAIN_OP_DIG, worm.hunt.wp, 20.0f);
+		vec3_t org, dir;
+		VectorMA (worm.hunt.wp, 8.0f, worm.hunt.wn, org);
+		VectorScale (worm.hunt.wn, 6.0f, dir);
+		SV_StartParticle (org, dir, WARN_DUST_COLOR, 32);
+		SV_StartSound (worm.hunt.warn, worm.hunt.warn->v.origin, CHAN_WARN, SND_CRACK, 255, 0.5f);
+	}
 }
 
 static void UpdateWarning (void)
@@ -644,28 +864,78 @@ static void UpdateWarning (void)
 		return;
 	if (now > worm.hunt.deadline)
 	{
-		HuntEnd ();
+		HuntEnd ("deadline");
 		return;
 	}
-	const float dist = Dist (worm.head, worm.hunt.E);
-	const float eta = dist / q_max (terrain_worm_hunt_speed.value, 1.0f);
-	if (!worm.hunt.warned && worm.state == WS_BURROW && eta <= terrain_worm_telegraph.value)
+	const qboolean fx = terrain_worm_warnfx.value != 0;
+	const float	   hunt_speed = q_max (terrain_worm_hunt_speed.value, 1.0f);
+	float		   eta = Dist (worm.head, worm.hunt.E) / hunt_speed;
+	qboolean	   start = worm.state == WS_BURROW && eta <= terrain_worm_telegraph.value;
+	if (fx)
+	{
+		// warn where and when the worm will open the surface, from a run of its own steering
+		if (worm.state == WS_BURROW)
+		{
+			float P[3], N[3], t;
+			if (SimulateBurst (P, N, &t)) // if it sees no burst after the warning began, keep the last one
+			{
+				VectorCopy (P, worm.hunt.wp);
+				VectorCopy (N, worm.hunt.wn);
+				worm.hunt.wp_valid = 1;
+				worm.hunt.eta_est = t;
+				worm.hunt.eta_t = now;
+				if (worm.hunt.warned)
+					ExtendDeadline (now, t);
+				if (worm.hunt.warn && !worm.hunt.warn->free)
+				{
+					VectorMA (P, 24.0f, N, worm.hunt.warn->v.origin);
+					SV_LinkEdict (worm.hunt.warn, false);
+				}
+			}
+			else if (!worm.hunt.warned)
+				worm.hunt.wp_valid = 0;
+		}
+		eta = 1e9f;
+		if (worm.hunt.wp_valid)
+			eta = q_max (0.0f, worm.hunt.eta_est - (float)(now - worm.hunt.eta_t));
+		start = worm.hunt.wp_valid && worm.state == WS_BURROW && eta <= terrain_worm_telegraph.value;
+	}
+	if (!worm.hunt.warned && start)
 	{
 		worm.hunt.warned = 1;
 		worm.hunt.warn = SpawnEdict ("terrain_worm_warn", WARN_MODEL, 4.0f, 1.0f);
 		worm.hunt.warn->v.solid = SOLID_NOT;
-		VectorMA (worm.hunt.E, 24.0f, worm.hunt.n, worm.hunt.warn->v.origin);
+		if (fx)
+			VectorMA (worm.hunt.wp, 24.0f, worm.hunt.wn, worm.hunt.warn->v.origin);
+		else
+			VectorMA (worm.hunt.E, 24.0f, worm.hunt.n, worm.hunt.warn->v.origin);
 		SV_LinkEdict (worm.hunt.warn, false);
+		if (fx)
+		{
+			worm.hunt.warn_t = now;
+			worm.hunt.deadline0 = worm.hunt.deadline; // what the hunt had before the warning
+			ExtendDeadline (now, eta);
+			Con_DPrintf ("worm: warn at %.0f %.0f %.0f, phase %d, eta %.2f\n", worm.hunt.wp[0], worm.hunt.wp[1], worm.hunt.wp[2], worm.hunt.phase, eta);
+			SV_StartSound (worm.hunt.warn, worm.hunt.warn->v.origin, CHAN_WARN, SND_WARN, 255, 0.5f); // onset boom, once
+		}
 	}
 	if (worm.hunt.warn && !worm.hunt.warn->free)
 	{
 		const float k = CLAMP (0.0f, 1.0f - eta / terrain_worm_telegraph.value, 1.0f);
 		const float hz = 2.0f + 8.0f * k;
 		worm.hunt.warn->v.effects = sinf (now * hz * 2.0 * M_PI) > 0 ? EF_BRIGHTLIGHT : 0;
-		if (now >= worm.hunt.next_snd && worm.state == WS_BURROW)
+		if (fx && worm.hunt.wp_valid)
+			WarnEffects (k, now);
+		else if (fx)
+			StopRumble ();
+		else
 		{
-			SV_StartSound (worm.hunt.warn, worm.hunt.warn->v.origin, 1, SND_WARN, 255, 0.5f);
-			worm.hunt.next_snd = now + 0.55 - 0.43 * k;
+			StopRumble (); // the cvar was turned off mid-warning
+			if (now >= worm.hunt.next_snd && worm.state == WS_BURROW)
+			{
+				SV_StartSound (worm.hunt.warn, worm.hunt.warn->v.origin, 1, SND_WARN, 255, 0.5f);
+				worm.hunt.next_snd = now + 0.55 - 0.43 * k;
+			}
 		}
 	}
 	if (worm.state == WS_AIR)
@@ -687,6 +957,8 @@ void SV_Terrain_WormFrame (void)
 		return;
 	if (!terrain_active || !sv.active)
 	{
+		if (sv.active)
+			FreeWarn (); // the map goes on without terrain: do not leave the rumble looping
 		SV_Terrain_WormReset ();
 		return;
 	}
@@ -782,6 +1054,9 @@ void SV_Terrain_WormMapLoad (const float start[3])
 	SV_Precache_Sound (SND_BURST);
 	SV_Precache_Sound (SND_SEGDIE);
 	SV_Precache_Sound (SND_WORMDIE);
+	SV_Precache_Sound (SND_RUMBLE);
+	SV_Precache_Sound (SND_CRACK);
+	SV_Precache_Sound (SND_NULL);
 	(void)start;
 	worm_pending = terrain_worm.value != 0;
 }
@@ -915,7 +1190,7 @@ void SV_Terrain_WormInit (void)
 {
 	cvar_t *all[] = {&terrain_worm, &terrain_worm_auto, &terrain_worm_speed, &terrain_worm_hunt_speed, &terrain_worm_turn, &terrain_worm_hunt_turn, &terrain_worm_dig_radius,
 					 &terrain_worm_dig_step, &terrain_worm_max_ops, &terrain_worm_launch, &terrain_worm_gravity, &terrain_worm_telegraph, &terrain_worm_hunt_min,
-					 &terrain_worm_hunt_max, &terrain_worm_damage, &terrain_worm_aim_height, &terrain_worm_segments, &terrain_worm_freeze, &terrain_worm_spacing, &terrain_worm_scale};
+					 &terrain_worm_hunt_max, &terrain_worm_damage, &terrain_worm_aim_height, &terrain_worm_segments, &terrain_worm_freeze, &terrain_worm_spacing, &terrain_worm_scale, &terrain_worm_warnfx};
 	for (size_t i = 0; i < sizeof (all) / sizeof (all[0]); ++i)
 		Cvar_RegisterVariable (all[i]);
 	Cmd_AddCommand ("terrain_worm_spawn", Spawn_f);
