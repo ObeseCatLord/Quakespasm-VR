@@ -157,7 +157,9 @@ void SV_Terrain_SpawnAt (const float center[3], uint32_t seed, const int32_t siz
 		if (sv_karst_version >= TERRAIN_KARST_FULL_VERSION)
 		{
 			sv_karst_features = KarstFeatureMask ();
-			if (sv_karst_version == TERRAIN_KARST_VAULT_VERSION)
+			if (sv_karst_version == TERRAIN_KARST_GLACIER_VERSION)
+				Terrain_GenerateKarstGlacier (t, sv_relief, sv_karst_features);
+			else if (sv_karst_version == TERRAIN_KARST_VAULT_VERSION)
 			{
 				for (int i = 0; i < VAULT_PARAM_COUNT; ++i)
 				{
@@ -207,7 +209,8 @@ void SV_Terrain_NewMap (void)
 	SV_Workshop_Clear ();
 	sv_karst_version = 0;
 	if (!strcmp (sv.name, "drgbox") && terrain_karst.value && !deathmatch.value)
-		sv_karst_version = terrain_karst.value >= 6 ? TERRAIN_KARST_VAULT_VERSION :
+		sv_karst_version = terrain_karst.value >= 7 ? TERRAIN_KARST_GLACIER_VERSION :
+			terrain_karst.value >= 6 ? TERRAIN_KARST_VAULT_VERSION :
 			terrain_karst.value >= 5 ? TERRAIN_KARST_FULL_VERSION :
 			terrain_karst.value >= 4 ? TERRAIN_KARST_RELIEF_VERSION :
 			terrain_karst.value >= 3 ? TERRAIN_KARST_SLICES_VERSION :
@@ -1733,12 +1736,21 @@ static void KarstReliefSpawnOffset (int x, int y, int offset[3])
 		}
 }
 
+// Recipe 7 lays out its own rooms; recipes 5 and 6 share one layout.
+static void KarstLayout (terrain_karst_layout_t *layout)
+{
+	if (sv_karst_version == TERRAIN_KARST_GLACIER_VERSION)
+		Terrain_KarstGlacierLayout (terrain_active, sv_karst_features, layout);
+	else
+		Terrain_KarstFullLayout (terrain_active, sv_karst_features, layout);
+}
+
 static void KarstSpawnPoint (terrain_karst_anchor_t anchor, int x, int y, const int anchors[KARST_CAMPAIGN_ANCHORS][3], int point[3])
 {
 	if (sv_karst_version >= TERRAIN_KARST_FULL_VERSION)
 	{
 		terrain_karst_layout_t layout;
-		Terrain_KarstFullLayout (terrain_active, sv_karst_features, &layout);
+		KarstLayout (&layout);
 		Terrain_KarstSlicesPoint (terrain_active, layout.point[anchor], point);
 	}
 	else if (sv_karst_version >= TERRAIN_KARST_SLICES_VERSION)
@@ -1939,7 +1951,7 @@ static qboolean KarstVaultPickups (const int center[3], int dx, int dy, vec3_t o
 static qboolean KarstFullEntities (char *lump, size_t size)
 {
 	terrain_karst_layout_t layout;
-	Terrain_KarstFullLayout (terrain_active, sv_karst_features, &layout);
+	KarstLayout (&layout);
 	const int turn = (int)((terrain_active->seed - 1u) & 3) * 90;
 	static const struct { int where, x, y; const char *name; } supplies[] = {
 		{KARST_START,0,0,"info_player_start"}, {KARST_START,-48,0,"info_player_coop"},
@@ -1959,7 +1971,7 @@ static qboolean KarstFullEntities (char *lump, size_t size)
 	{
 		const int *center = layout.point[supplies[i].where];
 		vec3_t spot = {0};
-		const qboolean found = sv_karst_version == TERRAIN_KARST_VAULT_VERSION ?
+		const qboolean found = sv_karst_version >= TERRAIN_KARST_VAULT_VERSION ?
 			KarstVaultPickups (center, supplies[i].x, supplies[i].y, spot) :
 			KarstFullGround (center, supplies[i].x, supplies[i].y, false, spot);
 		if (!found)
@@ -1976,7 +1988,7 @@ static qboolean KarstFullEntities (char *lump, size_t size)
 	static const int galleries[] = {KARST_LOWER, KARST_UPPER, KARST_JUNCTION};
 	karst_vault_spot_t sites[3][KARST_VAULT_SPOTS];
 	int site_counts[3] = {0};
-	if (sv_karst_version == TERRAIN_KARST_VAULT_VERSION)
+	if (sv_karst_version >= TERRAIN_KARST_VAULT_VERSION)
 	{
 		terrain_nav_t nav;
 		Terrain_NavInit (&nav, terrain_active);
@@ -2017,7 +2029,7 @@ static qboolean KarstFullEntities (char *lump, size_t size)
 			++ordinary;
 		vec3_t spot = {0};
 		qboolean found = false;
-		if (sv_karst_version == TERRAIN_KARST_VAULT_VERSION)
+		if (sv_karst_version >= TERRAIN_KARST_VAULT_VERSION)
 		{
 			// Keep the marked targets in their own galleries. An ordinary
 			// enemy can join another encounter if its gallery has no room.

@@ -10,7 +10,7 @@ directory and run both against the shared terrain generator.
 work="$(mktemp -d)"
 trap 'rm -r -- "$work"' EXIT
 for fixture in terrain_karst_fixture terrain_karst_campaign_fixture; do
-    cc -O2 -std=c11 -IQuake "tests/$fixture.c" Quake/terrain.c Quake/terrain_ice.c -lm -o "$work/$fixture"
+    cc -O2 -std=c11 -IQuake "tests/$fixture.c" Quake/terrain.c Quake/terrain_ice.c Quake/terrain_glacier.c -lm -o "$work/$fixture"
     "$work/$fixture" || exit
 done
 ```
@@ -46,3 +46,11 @@ launch through Single Player → New Karst Cave and exercise both options pages.
 Check that map completion opens the intermission with the server's time and
 kill count and freezes the mission until a rebuild or new map. Use
 `KARST_MENU=0` for scripted launches.
+
+For recipe 7, the glacier cave, use `--glacier` with seeds 1–80. Each seed
+takes about a second, and the generator itself retries up to three times
+when its own route check fails. Run the seeds in parallel, for example
+`seq 1 80 | xargs -P 4 -I{} "$work/terrain_karst_campaign_fixture" --glacier {}`.
+Check that the hash is the same from a `-O0` and an `-O2` build and from gcc
+and clang: the generator uses doubles, so a stray fused multiply-add or
+fast-math flag shows up here first.

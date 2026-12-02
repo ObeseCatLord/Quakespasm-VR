@@ -305,6 +305,7 @@ srcs = [
     'Quake/sv_terrain_ice.c',
     'Quake/terrain.c',
     'Quake/terrain_ice.c',
+    'Quake/terrain_glacier.c',
     'Quake/r_ssao.c',
     'Quake/gl_screen.c',
     'Quake/gl_sky.c',

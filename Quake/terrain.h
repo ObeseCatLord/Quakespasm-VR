@@ -98,6 +98,7 @@ void	   Terrain_Free (terrain_t *t);
 #define TERRAIN_KARST_RELIEF_VERSION 4
 #define TERRAIN_KARST_FULL_VERSION 5
 #define TERRAIN_KARST_VAULT_VERSION 6
+#define TERRAIN_KARST_GLACIER_VERSION 7
 typedef enum
 {
 	KARST_START,
@@ -158,6 +159,10 @@ enum
 };
 extern const int terrain_vault_defaults[VAULT_PARAM_COUNT];
 void Terrain_GenerateKarstVaults (terrain_t *t, const int relief[RELIEF_PARAM_COUNT], unsigned features, const int vault[VAULT_PARAM_COUNT]);
+// Recipe 7: a glacier cave (terrain_glacier.c). The features pick the same
+// optional parts as recipe 5; relief sets warp, roughness, fractures and scallops.
+void Terrain_KarstGlacierLayout (const terrain_t *t, unsigned features, terrain_karst_layout_t *layout);
+void Terrain_GenerateKarstGlacier (terrain_t *t, const int relief[RELIEF_PARAM_COUNT], unsigned features);
 int SV_Terrain_KarstComplete (void);
 const char *SV_Terrain_MapEntities (const char *original);
 
