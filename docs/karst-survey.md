@@ -22,10 +22,12 @@ its base and user directory, then use
 The launcher opens **Single Player → New Karst Cave**. Choose a seed, difficulty,
 and 1–4 players, then select **Start expedition**. A host choosing more than one
 player starts a listen co-op game. Peers join that host with the same build and
-local Workshop assets. The menu has separate pages for cave shape and ice and
-floors. It keeps edits local until Start.
+local Workshop assets. **Cave type** picks Glacier (recipe 7, the default) or
+Vaults (recipe 6). Each type has its own pages for cave shape and for ice and
+walls (glacier) or ice and floors (vaults). The menu keeps edits local until
+Start.
 
-Recipe 6 is the default. It adds **Vault height**, **Rock arches**,
+Recipe 6, Vaults, adds **Vault height**, **Rock arches**,
 **High bridges**, and **Ice joint strength** controls, each from 0–150%.
 Zero disables that addition. Recipes 5 and 6 build all three combat galleries
 from cave brushes. Seeds select the gallery connections, shift the tunnel mouths, and
@@ -36,8 +38,8 @@ there are 41 monsters, including 12 lighter crawling fiends by default.
 
 Press **F** for a flare, **F8** to rebuild the current seed with the current
 console settings, and **F9** to go to the next seed. The axe digs. On default
-desktop binds, **9** equips the Workshop grapple. Use `KARST_RECIPE=7` for the
-glacier cave described below, `KARST_RECIPE=5` for the
+desktop binds, **9** equips the Workshop grapple. `play-karst.sh` starts the
+glacier cave described below; use `KARST_RECIPE=6` for vaults, `KARST_RECIPE=5` for the
 fully generated baseline or 4 for the
 single generated gallery, 3 for the all-slice comparison, 2 for the swept
 campaign, or 1 for the original survey.
@@ -58,7 +60,7 @@ where the room's floor and roof call for them.
 
 It is a port of an in-browser generator used to sketch the cave quickly; the
 two are not seed compatible. Start it with `KARST_RECIPE=7` or
-`+terrain_karst 7`. The menu still starts recipe 6. The relief settings
+`+terrain_karst 7`; it is also the menu default. The relief settings
 apply: warp and roughness scale the noise, **fractures** switches the facets
 and **ice** the scallops. The feature mask picks the optional parts: graph
 adds loops, drops and hub windows; galleries adds the rift galleries and

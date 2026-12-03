@@ -42,7 +42,7 @@ The current floor adjustment compares neighboring brush heights and penalizes ex
 - **Measure encounters at the scale of decisions.** Sample an entrant's reachable cover, move between two firing positions, and compare exposed stretches with actual enemy placements. Isovists and visibility graphs are starting points. A visibility metric by itself cannot tell whether the next foothold is useful.
 - **Keep the learned variants behind an offline comparison.** Train a shape or repair proposal on small pairs of raw and repaired terrain patches only after a deterministic collision and visibility evaluator exists. Scene diffusion and flow matching establish feasible 3D representations, rather than a guarantee of playable terrain. WFC or a solver could help assign motifs and entrances. Neither was adopted as the current mission generator.
 
-With the default recipe 6 sliders, the 80-seed sweep passed all required anchor
+With recipe 6 at its default sliders, the 80-seed sweep passed all required anchor
 connections. The spawn audit found all 41 positions for each of those seeds and
 a wide-body route to the hub from all 2,320 sampled ground enemies. In section
 probes for seeds 1, 20, and 42, the central arch and bridge samples were solid
