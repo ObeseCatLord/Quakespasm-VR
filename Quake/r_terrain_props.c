@@ -26,6 +26,7 @@ typedef struct
 	float	  yaw;
 	int		  skin;
 	int		  frame;
+	byte	  scale; // ENTSCALE_ENCODE: 16 is the model's own size
 } terrain_prop_t;
 
 typedef struct
@@ -150,6 +151,7 @@ static void AddProp (qmodel_t *model, const vec3_t origin, float yaw, int skin)
 	p->yaw = yaw;
 	p->skin = skin;
 	p->frame = 0;
+	p->scale = ENTSCALE_DEFAULT;
 }
 
 static void AddGlow (const vec3_t origin, float radius, float r, float g, float b, float flicker)
@@ -216,6 +218,42 @@ static void BuildStrings (const terrain_t *t, uint32_t *rng)
 		VectorCopy (str->bulbs[str->num_bulbs / 2], mid);
 		const float *c = bulb_colors[terrain_num_strings % 4];
 		AddGlow (mid, 240.0f, 0.55f + 0.45f * c[0], 0.55f + 0.45f * c[1], 0.55f + 0.45f * c[2], 0.15f);
+	}
+}
+
+/*
+Viking statues from Mjolnir (progs/hyperborea in the engine pak), a few to a cave whatever its look:
+a kneeling horned warrior on his axe and a stone raven, made larger than life. They have their own
+random stream, so the style's own props stay where they were.
+*/
+static void AddStatues (const terrain_t *t)
+{
+	static const struct
+	{
+		const char *model;
+		float		scale;
+	} statues[] = {{"progs/hyperborea/statue_axeman.mdl", 2.4f}, {"progs/hyperborea/statue_raven.mdl", 1.5f}};
+	uint32_t rng = t->seed * 0x9e3779b1u + 0x7f4a7c15u;
+	if (!rng)
+		rng = 1;
+	const qboolean glacier = R_TerrainStyle_Get ()->props == TERRAIN_PROPS_GLACIER;
+	const int	   count = (int)(PropRandom (&rng) % 3) + (glacier ? 1 : 0); // 0 to 2, the glacier's 1 to 3
+	for (int i = 0; i < count; ++i)
+	{
+		const int kind = (int)(PropRandom (&rng) % 2);
+		qmodel_t *model = PropModel (statues[kind].model);
+		vec3_t	  spot;
+		if (!model || !PropFloor (t, &rng, 48.0f, spot)) // (the field saturates near 63 units)
+			continue;
+		const float scale = statues[kind].scale;
+		spot[2] -= model->mins[2] * scale + 4.0f; // its base on the floor, a little sunk
+		AddProp (model, spot, PropFrac (&rng) * 360.0f, 0);
+		terrain_props[terrain_num_props - 1].scale = (byte)ENTSCALE_ENCODE (scale);
+		if (glacier)
+		{
+			spot[2] += model->maxs[2] * scale * 0.5f;
+			AddGlow (spot, 260.0f, 0.35f, 0.6f, 1.0f, 0.04f); // a cold light on the stone
+		}
 	}
 }
 
@@ -305,6 +343,8 @@ void R_TerrainProps_Rebuild (const terrain_t *t)
 				}
 			}
 	}
+	if (set != TERRAIN_PROPS_NONE)
+		AddStatues (t);
 	Con_DPrintf ("terrain: style %d props %d strings %d lights %d\n", R_TerrainStyle_Current (), terrain_num_props, terrain_num_strings, terrain_num_glows);
 }
 
@@ -327,6 +367,7 @@ void R_Terrain_AddEntities (void)
 		ent->angles[1] = p->yaw;
 		ent->skinnum = p->skin;
 		ent->frame = p->frame;
+		ent->netstate.scale = p->scale;
 	}
 	for (int i = 0; i < terrain_num_glows; ++i)
 	{
