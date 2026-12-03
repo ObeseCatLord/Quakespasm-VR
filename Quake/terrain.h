@@ -336,6 +336,9 @@ int	 SV_Ruins_Place (const float start[3]);		// after the map's things are place
 int	 SV_Ruins_PointSolid (const float p[3]);	// inside a building's player hull
 int	 SV_Ruins_BoxOverlaps (const float origin[3], const float mins[3], const float maxs[3]);
 void SV_Ruins_Report (void);					// terrain_ents
+void SV_Ruins_LoadingSave (void);				// a saved game is being loaded over this map
+void SV_Ruins_Frame (void);						// once a server frame
+void SV_Terrain_InvalidateNav (void);			// solids changed outside the op log
 void	   SV_Workshop_PlayerFrame (struct edict_s *ent, int num);										// once a frame, before the player's commands
 void	   SV_Workshop_PreThink (struct edict_s *ent);													// per command, right before PlayerPreThink
 void	   SV_Workshop_Frame (void);																	// once a server frame, after physics

@@ -141,10 +141,10 @@ static qmodel_t *PropModel (const char *name)
 	return Mod_ForName (path, false);
 }
 
-static void AddProp (qmodel_t *model, const vec3_t origin, float yaw, int skin)
+static terrain_prop_t *AddProp (qmodel_t *model, const vec3_t origin, float yaw, int skin)
 {
 	if (!model || terrain_num_props == MAX_TERRAIN_PROPS)
-		return;
+		return NULL;
 	terrain_prop_t *p = &terrain_props[terrain_num_props++];
 	p->model = model;
 	VectorCopy (origin, p->origin);
@@ -152,6 +152,7 @@ static void AddProp (qmodel_t *model, const vec3_t origin, float yaw, int skin)
 	p->skin = skin;
 	p->frame = 0;
 	p->scale = ENTSCALE_DEFAULT;
+	return p;
 }
 
 static void AddGlow (const vec3_t origin, float radius, float r, float g, float b, float flicker)
@@ -232,7 +233,7 @@ static void AddStatues (const terrain_t *t)
 	{
 		const char *model;
 		float		scale;
-	} statues[] = {{"progs/hyperborea/statue_axeman.mdl", 2.4f}, {"progs/hyperborea/statue_raven.mdl", 1.5f}};
+	} statues[] = {{"progs/hyperborea/statue_axeman.mdl", 2.4f}, {"progs/hyperborea/statue_raven.mdl", 1.25f}};
 	uint32_t rng = t->seed * 0x9e3779b1u + 0x7f4a7c15u;
 	if (!rng)
 		rng = 1;
@@ -242,13 +243,30 @@ static void AddStatues (const terrain_t *t)
 	{
 		const int kind = (int)(PropRandom (&rng) % 2);
 		qmodel_t *model = PropModel (statues[kind].model);
-		vec3_t	  spot;
-		if (!model || !PropFloor (t, &rng, 48.0f, spot)) // (the field saturates near 63 units)
+		if (!model)
 			continue;
 		const float scale = statues[kind].scale;
-		spot[2] -= model->mins[2] * scale + 4.0f; // its base on the floor, a little sunk
-		AddProp (model, spot, PropFrac (&rng) * 360.0f, 0);
-		terrain_props[terrain_num_props - 1].scale = (byte)ENTSCALE_ENCODE (scale);
+		// room for it whole, larger than life: its box's corners in the open (a few tries)
+		const float reach = scale * 0.6f * q_max (q_max (fabsf (model->mins[0]), fabsf (model->maxs[0])), q_max (fabsf (model->mins[1]), fabsf (model->maxs[1])));
+		vec3_t		spot;
+		qboolean	room = false;
+		for (int attempt = 0; attempt < 12 && !room; ++attempt)
+		{
+			if (!PropFloor (t, &rng, 48.0f, spot)) // (the field saturates near 63 units)
+				break;
+			spot[2] -= model->mins[2] * scale + 4.0f; // its base on the floor, a little sunk
+			room = true;
+			for (int k = 0; k < 8 && room; ++k)
+			{
+				const vec3_t q = {spot[0] + ((k & 1) ? reach : -reach), spot[1] + ((k & 2) ? reach : -reach),
+								  spot[2] + ((k & 4) ? model->maxs[2] : model->mins[2] + 24.0f) * scale};
+				room = Terrain_SampleWorld (t, q) > 0.0f;
+			}
+		}
+		terrain_prop_t *p = room ? AddProp (model, spot, PropFrac (&rng) * 360.0f, 0) : NULL;
+		if (!p)
+			continue;
+		p->scale = (byte)ENTSCALE_ENCODE (scale);
 		if (glacier)
 		{
 			spot[2] += model->maxs[2] * scale * 0.5f;
@@ -352,6 +370,27 @@ void R_TerrainProps_Rebuild (const terrain_t *t)
 Client frame, from CL_UpdateTEnts: the props go into the visible entity list as temporary
 entities and their lights into cl_dlights, so monsters and the player's weapon see them too.
 */
+/*
+A point inside one of the cave's buildings (sv_ruins.c: brush models from maps/hyperborea/): the props
+are placed from the seed alone and do not know where the server stood them, so they are left out
+there when drawn.
+*/
+static qboolean InRuin (const vec3_t p)
+{
+	for (int i = 1; i < cl.num_entities; ++i)
+	{
+		const entity_t *e = &cl.entities[i];
+		if (!e->model || e->model->type != mod_brush || strncmp (e->model->name, "maps/hyperborea/", 16))
+			continue;
+		int a = 0;
+		while (a < 3 && p[a] > e->origin[a] + e->model->mins[a] - 16.0f && p[a] < e->origin[a] + e->model->maxs[a] + 16.0f)
+			++a;
+		if (a == 3)
+			return true;
+	}
+	return false;
+}
+
 void R_Terrain_AddEntities (void)
 {
 	if (!terrain_props_for || terrain_props_for != terrain_client || !r_terrain_props.value || R_TerrainStyle_Current () == 0)
@@ -359,7 +398,9 @@ void R_Terrain_AddEntities (void)
 	for (int i = 0; i < terrain_num_props; ++i)
 	{
 		const terrain_prop_t *p = &terrain_props[i];
-		entity_t			 *ent = CL_NewTempEntity ();
+		if (InRuin (p->origin))
+			continue;
+		entity_t *ent = CL_NewTempEntity ();
 		if (!ent)
 			break;
 		ent->model = p->model;
@@ -372,7 +413,9 @@ void R_Terrain_AddEntities (void)
 	for (int i = 0; i < terrain_num_glows; ++i)
 	{
 		const terrain_glow_t *g = &terrain_glows[i];
-		dlight_t			 *dl = CL_AllocDlight (TERRAIN_LIGHT_KEY + i);
+		if (InRuin (g->origin))
+			continue;
+		dlight_t *dl = CL_AllocDlight (TERRAIN_LIGHT_KEY + i);
 		VectorCopy (g->origin, dl->origin);
 		const float wobble = 1.0f - g->flicker * (0.5f + 0.5f * sinf ((float)cl.time * 9.0f + (float)i * 2.3f) * sinf ((float)cl.time * 3.7f + (float)i));
 		dl->radius = g->radius * wobble;

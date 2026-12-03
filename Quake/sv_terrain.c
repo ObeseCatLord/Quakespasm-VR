@@ -746,6 +746,14 @@ extern cvar_t sv_gravity;
 // landing) can take no step at all. Push it out along the field's gradient, a little at a time.
 static float CrawlerGradient (const terrain_t *t, const float p[3], float g[3]);
 
+// Something solid came or went outside the op log (a building): the walking grid and the crawlers'
+// flow field are built again when next asked.
+void SV_Terrain_InvalidateNav (void)
+{
+	WalkReset ();
+	nav_ops_seen = -1;
+}
+
 int SV_Terrain_BoxInBrushes (const float origin[3], const float mins[3], const float maxs[3])
 {
 	for (int k = 0; k < 9; ++k)

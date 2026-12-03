@@ -244,11 +244,17 @@ Now and then a generated cave holds a building of the far north (`Quake/sv_ruins
 Each is a small brush model (`maps/hyperborea/*.bsp` in the engine pak) on a server entity, so it
 collides, is networked with the map, and is saved like any entity:
 
-- **Placement:** while a drg* map loads, from its own stream of the seed, so a seed's monsters,
-  items and props land where they always did. The spot is the floor spot whose box the cave fills
-  least, well clear of the start and the map's things.
+- **Placement:** while a drg* map loads, from its own stream of the seed, after the map's own
+  monsters and items are placed, so those land where they always did. The crawlers, saucers, yetis
+  and props placed after it see the room dug for a building and keep out of it, so in a seed that
+  gets ruins they move. With `terrain_ruins 0` nothing changes. The spot is the floor spot whose
+  box the cave fills least, with floor under most of its footprint, well clear of the start and
+  the map's things.
 - **Room:** the cave is dug back where it still fills the box, with ordinary logged dig ops, so
-  every client sees the same room. The digs stay inside the region and away from the map's brushes.
+  every client sees the same room. The digs stay inside the region and away from the map's brushes,
+  and never reach below a building's foundation. Props are never drawn inside a building.
+- **Saved games:** after a load, the list of buildings (for routes and spawns) is made again from
+  the saved entities.
 - **Routes:** walking routes and the crawlers' air routes treat the buildings as solid, and
   monster and item spots stay out of them. This holds on both the generator's and Karst's maps.
 - **Heading:** buildings keep the one they had in their map, because rotated brush models collide

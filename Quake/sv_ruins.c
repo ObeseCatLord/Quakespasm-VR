@@ -51,7 +51,7 @@ typedef struct
 // room dug for them) in the same places, so these stay right across loads.
 static ruin_t	ruins[MAX_RUINS];
 static int		num_ruins;
-static qboolean ruins_precached;
+static qboolean ruins_precached, ruins_resync;
 
 static uint32_t RuinRandom (uint32_t *s)
 {
@@ -63,13 +63,20 @@ static uint32_t RuinRandom (uint32_t *s)
 
 static float RuinFrac (uint32_t *s)
 {
-	return (float)(RuinRandom (s) & 0xffff) / 65535.0f;
+	return (float)(RuinRandom (s) & 0xffff) / 65536.0f; // 0 <= f < 1
 }
 
 void SV_Ruins_Clear (void)
 {
 	num_ruins = 0;
-	ruins_precached = false;
+	ruins_precached = ruins_resync = false;
+}
+
+// A saved game is being loaded: its edicts say where the buildings stand (the seed usually puts them
+// in the same places, but not with other cvars, nor for ones put down by hand).
+void SV_Ruins_LoadingSave (void)
+{
+	ruins_resync = true;
 }
 
 // The kind's model when it is in the game path and precached, else NULL.
@@ -98,8 +105,8 @@ int SV_Ruins_PointSolid (const float p[3])
 	for (int i = 0; i < num_ruins; ++i)
 	{
 		const ruin_t *r = &ruins[i];
-		if (p[0] < r->mins[0] - 16 || p[1] < r->mins[1] - 16 || p[2] < r->mins[2] - 24 || p[0] > r->maxs[0] + 16 || p[1] > r->maxs[1] + 16 ||
-			p[2] > r->maxs[2] + 32)
+		if (p[0] < r->mins[0] - 16 || p[1] < r->mins[1] - 16 || p[2] < r->mins[2] - 32 || p[0] > r->maxs[0] + 16 || p[1] > r->maxs[1] + 16 ||
+			p[2] > r->maxs[2] + 24)
 			continue;
 		qmodel_t *mod = RuinModel (r->kind);
 		if (!mod)
@@ -142,9 +149,9 @@ static float RuinFilled (const terrain_t *t, const vec3_t lo, const vec3_t hi)
 }
 
 // Things already on the map (the start, monsters, items, Karst's targets) the box must keep clear of.
-static qboolean RuinCrowds (const vec3_t lo, const vec3_t hi, const float start[3])
+static qboolean RuinCrowds (const vec3_t lo, const vec3_t hi, const float start[3], float reach)
 {
-	const float m = 96.0f;
+	const float m = q_max (96.0f, reach + 32.0f); // what the digs round the box may take away
 	if (start && start[0] > lo[0] - 640 && start[0] < hi[0] + 640 && start[1] > lo[1] - 640 && start[1] < hi[1] + 640 && start[2] > lo[2] - 256 &&
 		start[2] < hi[2] + 256)
 		return true;
@@ -153,7 +160,9 @@ static qboolean RuinCrowds (const vec3_t lo, const vec3_t hi, const float start[
 		const edict_t *ed = EDICT_NUM (e);
 		if (ed->free || (!ed->v.classname && !ed->v.modelindex))
 			continue;
-		const float *o = ed->v.origin;
+		vec3_t o;
+		for (int a = 0; a < 3; ++a) // a brush entity's middle, a point entity's origin
+			o[a] = ed->v.solid == SOLID_BSP ? (ed->v.absmin[a] + ed->v.absmax[a]) * 0.5f : ed->v.origin[a];
 		if (!strncmp (PR_GetString (ed->v.classname), "info_player", 11) && o[0] > lo[0] - 512 && o[0] < hi[0] + 512 && o[1] > lo[1] - 512 &&
 			o[1] < hi[1] + 512 && o[2] > lo[2] - 256 && o[2] < hi[2] + 256)
 			return true; // room to look round at the start
@@ -193,17 +202,30 @@ static qboolean RuinDigHitsBrushes (const float p[3], float r)
 }
 
 // Digs the cave back out of the box, where it still fills it: a few overlapping logged dig ops.
-static int RuinDig (const terrain_t *t, const vec3_t lo, const vec3_t hi)
+// The dig spheres' radius for a footprint: a 3 x 3 grid of them, overlapping.
+static float RuinDigRadius (const vec3_t lo, const vec3_t hi)
+{
+	return CLAMP (48.0f, 0.8f * q_max (hi[0] - lo[0], hi[1] - lo[1]) / 3.0f, 512.0f);
+}
+
+/*
+Digs the cave back out of the box, where it still fills it: overlapping logged dig ops, sized by the
+footprint, in as many layers as the height needs. base is the building's base and below how far
+under it a sphere may reach (its foundation's depth).
+*/
+static int RuinDig (const terrain_t *t, const vec3_t lo, const vec3_t hi, float base, float below)
 {
 	int			ops = 0;
-	const int	nx = 3, ny = 3, nz = 2;
+	const int	nx = 3, ny = 3;
+	const float radius = RuinDigRadius (lo, hi);
+	const int	nz = CLAMP (1, (int)ceilf ((hi[2] - lo[2]) / radius), 8);
 	const float sx = (hi[0] - lo[0]) / nx, sy = (hi[1] - lo[1]) / ny, sz = (hi[2] - lo[2]) / nz;
-	const float radius = CLAMP (48.0f, 0.8f * q_max (q_max (sx, sy), sz), 512.0f);
+	const float lowest = base - below + radius; // a sphere's bottom never deeper than the foundation
 	for (int z = 0; z < nz; ++z)
 		for (int y = 0; y < ny; ++y)
 			for (int x = 0; x < nx; ++x)
 			{
-				const float p[3] = {lo[0] + sx * (x + 0.5f), lo[1] + sy * (y + 0.5f), lo[2] + q_max (sz * (z + 0.5f), radius * 0.6f)};
+				const float p[3] = {lo[0] + sx * (x + 0.5f), lo[1] + sy * (y + 0.5f), q_max (lo[2] + sz * (z + 0.5f), lowest)};
 				// only where the cave still fills this part of the box (the field saturates near 63
 				// units, so its distance alone cannot tell)
 				qboolean solid = false;
@@ -282,13 +304,24 @@ static qboolean RuinPlace (const terrain_t *t, uint32_t *rng, int kind, const fl
 			continue;
 		vec3_t origin = {p[0] - (mod->mins[0] + mod->maxs[0]) * 0.5f, p[1] - (mod->mins[1] + mod->maxs[1]) * 0.5f, 0};
 		origin[2] = p[2] - 768.0f * hit.fraction - 16.0f; // the base (model z 0) a little into the floor
+		for (int a = 0; a < 3; ++a)
+			origin[a] = floorf (origin[a] + 0.5f); // whole units: drawn and collided exactly alike
 		VectorAdd (origin, mod->mins, lo);
 		VectorAdd (origin, mod->maxs, hi);
 		lo[2] = origin[2]; // the foundation below the base may sit in the floor
 		qboolean inside = true;
 		for (int a = 0; a < 3 && inside; ++a)
 			inside = lo[a] > (float)t->origin[a] + RUIN_MARGIN && hi[a] < (float)(t->origin[a] + t->size[a] * TERRAIN_CHUNK_UNITS) - RUIN_MARGIN;
-		if (!inside || RuinCrowds (lo, hi, start))
+		if (!inside || RuinCrowds (lo, hi, start, RuinDigRadius (lo, hi)))
+			continue;
+		// floor under most of the footprint, not a ledge's lip or a pinnacle
+		int under = 0;
+		for (int k = 0; k < 9; ++k)
+		{
+			const float q[3] = {lo[0] + (hi[0] - lo[0]) * (0.1f + 0.4f * (k % 3)), lo[1] + (hi[1] - lo[1]) * (0.1f + 0.4f * (k / 3)), origin[2] - 8.0f};
+			under += Terrain_SampleWorld (t, q) < 0.0f;
+		}
+		if (under < 7)
 			continue;
 		lo[2] += 24.0f;
 		const float filled = RuinFilled (t, lo, hi);
@@ -307,7 +340,7 @@ static qboolean RuinPlace (const terrain_t *t, uint32_t *rng, int kind, const fl
 	VectorAdd (best_origin, mod->maxs, hi);
 	lo[2] = best_origin[2] + 24.0f;
 	hi[2] += 24.0f;
-	const int dug = RuinDig (t, lo, hi);
+	const int dug = RuinDig (t, lo, hi, best_origin[2], q_max (8.0f, -mod->mins[2] - 8.0f));
 	if (!RuinSpawn (kind, best_origin))
 		return false;
 	Con_DPrintf ("terrain: %s ruin at %.0f %.0f %.0f (%.0f%% filled, %d digs)\n", ruin_kinds[kind].name, best_origin[0], best_origin[1], best_origin[2], best * 100.0f, dug);
@@ -316,7 +349,8 @@ static qboolean RuinPlace (const terrain_t *t, uint32_t *rng, int kind, const fl
 
 /*
 While a drg* map loads, after its things are where they will be: maybe a building or two. Its own
-random stream, so a seed's monsters, items and props do not move because of it.
+random stream, and after the map's own monsters and items are placed, so those do not move because
+of it (the crawlers, saucers, yetis and props placed after it see the room dug and stay out of it).
 */
 int SV_Ruins_Place (const float start[3])
 {
@@ -326,9 +360,9 @@ int SV_Ruins_Place (const float start[3])
 	uint32_t rng = t->seed * 2654435761u ^ 0x5bd1e995u;
 	if (!rng)
 		rng = 1;
-	if (RuinFrac (&rng) >= terrain_ruins.value)
+	if (!(RuinFrac (&rng) < terrain_ruins.value)) // (and none for a NaN)
 		return 0;
-	const int max = CLAMP (0, (int)terrain_ruins_max.value, MAX_RUINS);
+	const int max = (int)CLAMP (0.0f, terrain_ruins_max.value, (float)MAX_RUINS);
 	int		  want = max ? 1 + (int)(RuinRandom (&rng) % (uint32_t)max) : 0, made = 0;
 	const int first = (int)(RuinRandom (&rng) % NUM_RUIN_KINDS);
 	for (int i = 0; i < want; ++i)
@@ -336,6 +370,34 @@ int SV_Ruins_Place (const float start[3])
 	if (made)
 		Con_Printf ("terrain: %d hyperborean ruin%s\n", made, made == 1 ? "" : "s");
 	return made;
+}
+
+// Once a server frame: after a load, the list of buildings is made again from the edicts that hold them.
+void SV_Ruins_Frame (void)
+{
+	if (!ruins_resync)
+		return;
+	ruins_resync = false;
+	num_ruins = 0;
+	for (int e = 1; e < qcvm->num_edicts && num_ruins < MAX_RUINS; ++e)
+	{
+		const edict_t *ed = EDICT_NUM (e);
+		if (ed->free || strcmp (PR_GetString (ed->v.classname), "terrain_ruin"))
+			continue;
+		for (int k = 0; k < NUM_RUIN_KINDS; ++k)
+		{
+			qmodel_t *mod = RuinModel (k);
+			if (!mod || strcmp (PR_GetString (ed->v.model), ruin_kinds[k].model))
+				continue;
+			ruin_t *r = &ruins[num_ruins++];
+			r->kind = k;
+			VectorCopy (ed->v.origin, r->origin);
+			VectorAdd (ed->v.origin, mod->mins, r->mins);
+			VectorAdd (ed->v.origin, mod->maxs, r->maxs);
+			break;
+		}
+	}
+	SV_Terrain_InvalidateNav ();
 }
 
 /*
@@ -377,6 +439,10 @@ static void SV_Ruins_Spawn_f (void)
 		origin[2] = sv_player->v.origin[2] + sv_player->v.mins[2] - 8.0f;
 	}
 	edict_t *ed = RuinSpawn (kind, origin);
+	if (!ed)
+		Con_Printf ("terrain_spawnruin: no room for more than %d buildings\n", MAX_RUINS);
+	else
+		SV_Terrain_InvalidateNav (); // monsters route round it from now on
 	if (ed)
 		Con_Printf ("terrain_spawnruin: %s at %.0f %.0f %.0f (entity %d)\n", ruin_kinds[kind].name, origin[0], origin[1], origin[2], NUM_FOR_EDICT (ed));
 	PR_SwitchQCVM (NULL);
@@ -447,9 +513,9 @@ static void SV_Ruins_View_f (void)
 }
 
 /*
-terrain_ents: where each building stands, and whether it is solid there: a player-sized move from
-outside its box toward its middle must stop on it (its entity is the one the map's save brought back,
-when a game was loaded).
+terrain_ents: where each building stands, and whether its entity is there and solid: linked as a
+SOLID_BSP, and a player-sized move from beside its box toward its middle stops on it (tested against
+the entity alone, so the cave round it does not get in the way).
 */
 void SV_Ruins_Report (void)
 {
@@ -457,18 +523,28 @@ void SV_Ruins_Report (void)
 	for (int i = 0; i < num_ruins; ++i)
 	{
 		const ruin_t *r = &ruins[i];
-		vec3_t		  mid, from;
-		const vec3_t  mins = {-16, -16, -24}, maxs = {16, 16, 32};
-		for (int a = 0; a < 3; ++a)
-			mid[a] = (r->mins[a] + r->maxs[a]) * 0.5f;
-		mid[2] = r->origin[2] + 64.0f;
-		qboolean solid = false;
-		for (int side = 0; side < 4 && !solid; ++side) // from each side, in case the cave is in the way of one
+		edict_t		 *ent = NULL;
+		for (int e = 1; e < qcvm->num_edicts && !ent; ++e)
 		{
-			VectorCopy (mid, from);
-			from[side >> 1] = (side & 1) ? r->maxs[side >> 1] + 64.0f : r->mins[side >> 1] - 64.0f;
-			const trace_t tr = SV_Move (from, (float *)mins, (float *)maxs, mid, MOVE_NOMONSTERS, NULL);
-			solid = tr.ent && tr.ent != qcvm->edicts && !strcmp (PR_GetString (tr.ent->v.classname), "terrain_ruin");
+			edict_t *ed = EDICT_NUM (e);
+			if (!ed->free && !strcmp (PR_GetString (ed->v.classname), "terrain_ruin") && VectorCompare (ed->v.origin, r->origin))
+				ent = ed;
+		}
+		qboolean solid = false;
+		if (ent && ent->v.solid == SOLID_BSP && ent->area.prev)
+		{
+			vec3_t		 mid, from;
+			vec3_t		 mins = {-16, -16, -24}, maxs = {16, 16, 32};
+			for (int a = 0; a < 3; ++a)
+				mid[a] = (r->mins[a] + r->maxs[a]) * 0.5f;
+			mid[2] = r->origin[2] + 64.0f;
+			for (int side = 0; side < 4 && !solid; ++side)
+			{
+				VectorCopy (mid, from);
+				from[side >> 1] = (side & 1) ? r->maxs[side >> 1] + 64.0f : r->mins[side >> 1] - 64.0f;
+				const trace_t tr = SV_ClipMoveToEntity (ent, from, mins, maxs, mid, ~0u);
+				solid = tr.fraction < 1.0f || tr.startsolid;
+			}
 		}
 		Con_Printf ("terrain_ruin: %s at %.0f %.0f %.0f, %s\n", ruin_kinds[r->kind].name, r->origin[0], r->origin[1], r->origin[2], solid ? "solid" : "NOT SOLID");
 	}
