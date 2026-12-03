@@ -1159,13 +1159,14 @@ static void M_SinglePlayer_Key (int key)
 //=============================================================================
 enum
 {
-	KM_START, KM_SEED, KM_RANDOM, KM_SKILL, KM_PLAYERS, KM_FIENDS, KM_SHAPE, KM_ICE, KM_RESET, KM_BACK,
+	KM_START, KM_TYPE, KM_SEED, KM_RANDOM, KM_SKILL, KM_PLAYERS, KM_FIENDS, KM_SHAPE, KM_ICE, KM_RESET, KM_BACK,
 	KM_VAULTS, KM_ARCHES, KM_BRIDGES, KM_GRAPH, KM_GALLERIES, KM_BENDS, KM_POCKETS, KM_COVER, KM_BYPASSES,
 	KM_JOINTS, KM_WARP, KM_ROUGHNESS, KM_FIT, KM_CUTS, KM_FORMATIONS, KM_NUM
 };
 
 static const struct { const char *label, *cvar; int min, max, step, initial; unsigned bit; } karst_rows[KM_NUM] = {
 	[KM_START] = {"Start expedition"},
+	[KM_TYPE] = {"Cave type", NULL, 0, 1, 1, 0}, // 0: glacier (recipe 7), 1: Karst vaults (recipe 6)
 	[KM_SEED] = {"Seed", "terrain_seed", 1, 80, 1, 1},
 	[KM_RANDOM] = {"Randomize seed"},
 	[KM_SKILL] = {"Difficulty", "skill", 0, 3, 1, 1},
@@ -1192,21 +1193,45 @@ static const struct { const char *label, *cvar; int min, max, step, initial; uns
 	[KM_FORMATIONS] = {"Ice formations", "terrain_relief_ice", 0, 1, 1, 1},
 };
 
-static const int karst_page_main[] = {KM_START, KM_SEED, KM_RANDOM, KM_SKILL, KM_PLAYERS, KM_FIENDS, KM_SHAPE, KM_ICE, KM_RESET, KM_BACK};
+// What the shared rows mean in a glacier cave (terrain_glacier.c, Params).
+static const char *const karst_glacier_labels[KM_NUM] = {
+	[KM_GRAPH] = "Loops and windows",
+	[KM_GALLERIES] = "Rifts and terraces",
+	[KM_BENDS] = "Tunnel bends",
+	[KM_POCKETS] = "Wall nooks",
+	[KM_COVER] = "Icefalls and blocks",
+	[KM_BYPASSES] = "Braided tunnels",
+	[KM_ROUGHNESS] = "Ice roughness",
+	[KM_CUTS] = "Fracture facets",
+	[KM_FORMATIONS] = "Meltwater scallops",
+	[KM_ICE] = "Ice and walls >",
+};
+
+static const int karst_page_main[] = {KM_START, KM_TYPE, KM_SEED, KM_RANDOM, KM_SKILL, KM_PLAYERS, KM_FIENDS, KM_SHAPE, KM_ICE, KM_RESET, KM_BACK};
 static const int karst_page_shape[] = {KM_VAULTS, KM_ARCHES, KM_BRIDGES, KM_GRAPH, KM_GALLERIES, KM_BENDS, KM_POCKETS, KM_COVER, KM_BYPASSES, KM_BACK};
 static const int karst_page_ice[] = {KM_JOINTS, KM_WARP, KM_ROUGHNESS, KM_FIT, KM_CUTS, KM_FORMATIONS, KM_BACK};
-static const struct { const char *title; const int *rows; int count; } karst_pages[] = {
+// The glacier has no vaults, arches, bridges, ice joints or floor fitting.
+static const int karst_page_glacier_shape[] = {KM_GRAPH, KM_GALLERIES, KM_BENDS, KM_POCKETS, KM_COVER, KM_BYPASSES, KM_BACK};
+static const int karst_page_glacier_ice[] = {KM_WARP, KM_ROUGHNESS, KM_CUTS, KM_FORMATIONS, KM_BACK};
+typedef struct { const char *title; const int *rows; int count; } karst_page_t;
+static const karst_page_t karst_pages_glacier[] = {
+	{"NEW KARST CAVE", karst_page_main, countof (karst_page_main)},
+	{"CAVE SHAPE", karst_page_glacier_shape, countof (karst_page_glacier_shape)},
+	{"ICE AND WALLS", karst_page_glacier_ice, countof (karst_page_glacier_ice)},
+};
+static const karst_page_t karst_pages_vault[] = {
 	{"NEW KARST CAVE", karst_page_main, countof (karst_page_main)},
 	{"CAVE SHAPE", karst_page_shape, countof (karst_page_shape)},
 	{"ICE AND FLOORS", karst_page_ice, countof (karst_page_ice)},
 };
 
+#define KARST_PAGES (m_karst_values[KM_TYPE] ? karst_pages_vault : karst_pages_glacier)
 static int m_karst_page, m_karst_cursor, m_karst_values[KM_NUM], m_karst_players = 1, m_karst_demo_count, m_karst_seed_digits;
 static cvar_t karst_menu_demo = {"karst_menu_demo", "", CVAR_NONE};
 
 static int M_KarstRow (void)
 {
-	return karst_pages[m_karst_page].rows[m_karst_cursor];
+	return KARST_PAGES[m_karst_page].rows[m_karst_cursor];
 }
 
 static void M_KarstSettings (qboolean defaults)
@@ -1225,6 +1250,8 @@ static void M_KarstSettings (qboolean defaults)
 				value = (mask & item->bit) != 0;
 			else if (row == KM_PLAYERS)
 				value = m_karst_players;
+			else if (row == KM_TYPE)
+				value = Cvar_VariableValue ("terrain_karst") == TERRAIN_KARST_VAULT_VERSION;
 		}
 		m_karst_values[row] = isfinite (value) ? (int)CLAMP ((double)item->min, value, (double)item->max) : item->initial;
 	}
@@ -1245,10 +1272,17 @@ static void M_Menu_Karst_f (void)
 	M_KarstSettings (false);
 }
 
+static const char *M_KarstLabel (int row)
+{
+	if (!m_karst_values[KM_TYPE] && karst_glacier_labels[row])
+		return karst_glacier_labels[row];
+	return karst_rows[row].label;
+}
+
 static void M_KarstDraw (cb_context_t *cbx)
 {
 	const int top = 40, row_height = 13;
-	const __typeof__ (karst_pages[0]) *page = &karst_pages[m_karst_page];
+	const karst_page_t *page = &KARST_PAGES[m_karst_page];
 	M_PrintWhite (cbx, 24, 15, page->title);
 	M_Mouse_UpdateListCursor (&m_karst_cursor, 16, 306, top, row_height, page->count, 0);
 	if (M_KarstRow () != KM_SEED)
@@ -1260,16 +1294,18 @@ static void M_KarstDraw (cb_context_t *cbx)
 		if (i == m_karst_cursor)
 		{
 			Draw_Character (cbx, 12, y, 12 + ((int)(realtime * 4) & 1));
-			M_PrintWhite (cbx, 27, y, item->label);
+			M_PrintWhite (cbx, 27, y, M_KarstLabel (row));
 		}
 		else
-			M_Print (cbx, 27, y, item->label);
+			M_Print (cbx, 27, y, M_KarstLabel (row));
 		if (!item->step)
 			continue;
 		char label[24];
 		static const char *skills[] = {"Easy", "Normal", "Hard", "Nightmare"};
 		if (row == KM_SKILL)
 			q_strlcpy (label, skills[value], sizeof (label));
+		else if (row == KM_TYPE)
+			q_strlcpy (label, value ? "Vaults" : "Glacier", sizeof (label));
 		else if (item->max == 1)
 			q_strlcpy (label, value ? "On" : "Off", sizeof (label));
 		else if (item->max == 150)
@@ -1281,9 +1317,9 @@ static void M_KarstDraw (cb_context_t *cbx)
 		M_PrintWhite (cbx, 298, y, ">");
 	}
 	if (M_KarstRow () == KM_SEED)
-		M_Print (cbx, 24, 180, "Type a seed from 1 to 80");
+		M_Print (cbx, 24, 192, "Type a seed from 1 to 80");
 	else
-		M_Print (cbx, 24, 180, "Arrows change values");
+		M_Print (cbx, 24, 192, "Arrows change values");
 }
 
 static void M_KarstLaunch (void)
@@ -1304,7 +1340,7 @@ static void M_KarstLaunch (void)
 			mask |= karst_rows[row].bit;
 	}
 	m_karst_players = m_karst_values[KM_PLAYERS];
-	Cvar_SetValue ("terrain_karst", TERRAIN_KARST_VAULT_VERSION);
+	Cvar_SetValue ("terrain_karst", m_karst_values[KM_TYPE] ? TERRAIN_KARST_VAULT_VERSION : TERRAIN_KARST_GLACIER_VERSION);
 	Cvar_SetValue ("terrain_karst_features", (float)mask);
 
 	SCR_BeginLoadingPlaque ();
@@ -1340,8 +1376,11 @@ static void M_KarstBack (void)
 {
 	if (m_karst_page)
 	{
-		m_karst_cursor = m_karst_page == 1 ? 6 : 7;
+		const int back_to = m_karst_page == 1 ? KM_SHAPE : KM_ICE;
 		m_karst_page = 0;
+		for (int i = 0; i < (int)countof (karst_page_main); ++i)
+			if (karst_page_main[i] == back_to)
+				m_karst_cursor = i;
 	}
 	else
 		M_Menu_SinglePlayer_f ();
@@ -1349,7 +1388,7 @@ static void M_KarstBack (void)
 
 static void M_KarstKey (int key)
 {
-	const int row = M_KarstRow (), count = karst_pages[m_karst_page].count;
+	const int row = M_KarstRow (), count = KARST_PAGES[m_karst_page].count;
 	switch (key)
 	{
 	case K_ESCAPE:

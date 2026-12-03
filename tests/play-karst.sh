@@ -14,7 +14,7 @@ build="${KARST_BUILD_DIR:-$default_build}"
 assets="${KARST_ASSETS:-$repo/run}"
 play="${KARST_PLAY_DIR:-$build/karst-play}"
 seed="${KARST_SEED:-1}"
-recipe="${KARST_RECIPE:-6}"
+recipe="${KARST_RECIPE:-7}"
 if [[ ! "$recipe" =~ ^[1234567]$ ]]; then
     printf "KARST_RECIPE must be an integer from 1 to 7\n" >&2
     exit 2
@@ -50,7 +50,7 @@ if (( recipe >= 5 )); then
     fi
     relief+=(+terrain_karst_features "$features" +terrain_karst_fiends "$fiends")
 fi
-menu="${KARST_MENU:-$(( recipe == 6 ))}"
+menu="${KARST_MENU:-$(( recipe >= 6 ))}"
 if [[ "$menu" != 0 && "$menu" != 1 ]]; then
     printf 'KARST_MENU needs 0 or 1\n' >&2
     exit 2
