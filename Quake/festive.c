@@ -14,7 +14,7 @@
  *    texture (progs/workshop/elf_hat_*.lmp) is added as rows under the skin.
  * The grunt's model keeps its own frames, so the progs' animations play on it unchanged.
  *
- * Seal: the Thunderbolt becomes a glowing baby harp seal held in both hands
+ * Seal: the Thunderbolt becomes a glowing Baikal seal pup held in both hands
  * (progs/workshop/v_seal.mdl). It wriggles while held, squirms while it fires, and fires the
  * lightning from its eyes as two magenta beams (progs/workshop/bolt_seal.mdl, made when it loads from
  * the player's own progs/bolt2.mdl in pink and white, and drawn glowing). Now and then it barks.

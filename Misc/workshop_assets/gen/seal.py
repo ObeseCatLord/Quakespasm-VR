@@ -1,4 +1,4 @@
-"""v_seal: a glowing baby harp seal held in both hands; it fires the lightning beam from its eyes.
+"""v_seal: a glowing Baikal seal (nerpa) held in both hands; it fires the lightning beam from its eyes.
 
 Same conventions as v_lavagun (+X forward, +Y left, +Z up, 1 unit = 1 Quake unit, view origin at 0,0,0,
 model inside the lavagun's box). Frames: idle1..idle8 (wriggle loop) then fire1..fire4 (head raised and
@@ -6,14 +6,44 @@ held still, eyes wide, mouth open, body squirming). Everything forward of the ne
 four fire frames, so the eye centres do not move while firing.
 
 The body is one loft of elliptical rings along X; eyes, mouth and the four flippers are separate pieces so
-they can be animated. Fur is painted in greys 11-15 with a little blue-grey (45, 46) in the belly shadow; fullbright
-whites (254, some 253 and 246) cover the back and dither out down the flanks, plus a thin rim along the sides and
-the cheeks, so it reads as glowing even in the dark. Eyes are black (0-2) with a fullbright iris ring of
-alternating 251/254 (reads pink-red) and 254 catchlights."""
-import math, sys
+they can be animated. The coat is a Baikal seal's: a dark brownish silver-grey back shading to a pale silver belly,
+with the fine fur strokes of a generated swatch (../v_seal/baikal_fur.png, a seamless texture from an image model;
+hash noise without it) and a faint sheen of fullbright silver along the back, each pixel the nearest non-fullbright
+palette colour. Eyes are big and black (0-2) with a fullbright iris ring of alternating 251/254 (reads pink-red)
+and 254 catchlights."""
+import math, os, sys
 from kit import *
 
-FUR = [11, 12, 13, 14, 15]
+FUR = [6, 7, 8, 9, 10]            # flippers and tail: darker greys
+SWATCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'v_seal', 'baikal_fur.png')
+_swatch = None
+def fur_detail(ix, iy):
+    """the swatch's lightness about its mean (-1..1), tiled at one swatch pixel per skin pixel"""
+    global _swatch
+    if _swatch is None:
+        try:
+            im = Image.open(SWATCH).convert('L')
+            px = list(im.getdata()); mean = sum(px) / len(px); dev = (sum((p - mean) ** 2 for p in px) / len(px)) ** 0.5 or 1
+            _swatch = (im.width, im.height, [(p - mean) / (2.5 * dev) for p in px])
+        except OSError:
+            _swatch = False
+    if not _swatch:
+        return None
+    w, h, d = _swatch
+    return max(-1.0, min(1.0, d[(iy % h) * w + (ix % w)]))
+_near = {}
+def nearest(rgb):
+    """nearest non-fullbright palette colour, weighted for the eye"""
+    key = tuple(int(c) // 3 for c in rgb)
+    if key not in _near:
+        best, bd = 0, 1 << 30
+        for i in range(224):
+            p = PAL[i]
+            d = (p[0] - rgb[0]) ** 2 * 3 + (p[1] - rgb[1]) ** 2 * 4 + (p[2] - rgb[2]) ** 2 * 2
+            if d < bd: best, bd = i, d
+        _near[key] = best
+    return _near[key]
+BACK, FLANK, BELLY = (58, 56, 52), (112, 110, 104), (176, 176, 172)   # a nerpa's coat
 DARK = [0, 1, 2, 3]
 CREAM = [160, 14, 15]
 SKIN = [7, 8, 9, 10]
@@ -173,26 +203,23 @@ def seal():
         # whisker pads: cream with rows of dark whisker dots
         if 21.0 < x < 23.6 and -0.6 < nz < 0.5 and abs(ny) > 0.2:
             if ix % 3 == 0 and iy % 3 == 1 and 21.5 < x < 23.3: return 5
-            if r < 0.3: return (253 if r < 0.2 else 254, True)            # glowing cheeks
-            return m.pick(CREAM, 0.55 + 0.4 * nz, 0.2)
+            return nearest(tuple(c * (0.95 + 0.1 * r) for c in BELLY))     # pale silver muzzle
         # whiskers trailing back from the pads
         if 19.0 < x < 21.2 and abs(ny) > 0.55 and -0.6 < nz < 0.1:
             for wz in (-0.45, -0.2, 0.05):
                 if abs(nz - wz + (21.2 - x) * 0.05) < 0.03: return 8
-        # glowing fur: soft fullbright back and side rim, white-grey flanks, blue-grey belly shadow
-        lvl = 0.62 + 0.38 * nz + (blob - 0.5) * 0.2
-        dash = ((ix + int(hn(0, iy, 3) * 5)) % 5) < 2 and hn(ix // 5, iy, 5) < 0.2   # short strokes along the body
-        if dash: lvl -= 0.12
-        top = min(max((nz + 0.05) / 0.65, 0.0), 1.0) ** 1.5                         # 0..1 going over the back
-        rim = (abs(ny) - 0.9) / 0.08 if -0.3 < nz < 0.45 else 0
-        pfb = max(top * 0.95, min(rim, 1.0) * 0.3, 0.0)
-        if x < -8.0: pfb *= 0.5
-        if pfb > 0.6 and dash: return (253, True)                       # warm fur strokes on the glowing back
-        if r < pfb and not dash:
-            h = hn(ix, iy, 9)
-            return (254 if h < 0.88 else (253 if h < 0.96 else 246), True)
-        if nz < -0.35 and blob > 0.8: return 46 if r < 0.5 else 45
-        return m.pick(FUR, lvl, 0.0)
+        # the coat: dark back, silver flanks and belly, the swatch's fur strokes, a faint silver sheen
+        t = min(max((1.0 - nz) / 2.0, 0.0), 1.0)                                    # 0 on the back, 1 under the belly
+        col = [BACK[k] + (FLANK[k] - BACK[k]) * min(t * 2, 1) for k in range(3)] if t < 0.5 else \
+              [FLANK[k] + (BELLY[k] - FLANK[k]) * (t * 2 - 1) for k in range(3)]
+        det = fur_detail(ix, iy)
+        if det is None:
+            det = (blob - 0.5) * 0.8 + (hn(ix, iy) - 0.5) * 0.5
+        shade = 1.0 + 0.32 * det
+        if t < 0.35 and hn(ix // 4, iy // 3, 21) > 0.86: shade *= 0.8                # faint darker mottling on the back
+        if t < 0.3 and det > 0.75 and hn(ix, iy, 9) < 0.35:
+            return (254 if hn(ix, iy, 12) < 0.5 else 253, True)                      # sheen: the seal glows
+        return nearest(tuple(min(255, c * shade) for c in col))
     m.paint(R_body, body)
     m.paint(R_tail, lambda u, v, ix, iy: m.pick(FUR, 0.5 + 0.3 * math.hypot(u - .5, v - .5), 0.4))
 
@@ -217,9 +244,9 @@ def seal():
             if hn(ix, iy, 11) < glow * (1 - u): return (254 if hn(ix, iy, 12) < 0.7 else 253, True)
             return m.pick(FUR, 0.85 - 0.3 * u, 0.15)
         return fn
-    m.paint(R_ffT, flip(lambda v: int(v * 10) % 2 == 1 and 0.1 < v < 0.9, 0.78, 0.5))
+    m.paint(R_ffT, flip(lambda v: int(v * 10) % 2 == 1 and 0.1 < v < 0.9, 0.78, 0.12))
     m.paint(R_ffB, flip(lambda v: False, 0.7, 0.0))
-    m.paint(R_rfT, flip(lambda v: abs(v - 0.5) < 0.04 or abs(abs(v - 0.5) - 0.24) < 0.04, 0.72, 0.5))
+    m.paint(R_rfT, flip(lambda v: abs(v - 0.5) < 0.04 or abs(abs(v - 0.5) - 0.24) < 0.04, 0.72, 0.12))
     m.paint(R_rfB, flip(lambda v: False, 0.6, 0.0))
 
     # ---------------- geometry: body loft, tail cap, nose cone

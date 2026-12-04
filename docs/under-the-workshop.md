@@ -302,7 +302,7 @@ was: no robots, so nothing placed later moves.
 
   They fire a burst of three bolts where the enforcer fires one; the machines beep and clank
   instead of shouting. `terrain_santabot_health` (400) scales them all.
-- **The seal:** the Thunderbolt becomes a glowing baby harp seal held in both hands
+- **The seal:** the Thunderbolt becomes a glowing Baikal seal pup held in both hands
   (`progs/workshop/v_seal.mdl`, made in this repository). It wriggles while held, squirms while it
   fires, and fires the lightning from its eyes as two magenta beams. The beam is the player's own
   `bolt2.mdl` in greys, tinted as it is drawn, since the Quake palette has no strong magenta. It
