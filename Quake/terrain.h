@@ -312,7 +312,8 @@ void		SV_Enemies_Report (void); // terrain_ents: what the saucers and yetis have
 int			SV_Enemies_WantSaucers (void);
 int			SV_Enemies_WantYetis (void);
 int			SV_Enemies_WantRobots (void);
-int			SV_Enemies_NumRobots (void); // the kinds of Santa's robot (SV_Enemies_Adopt kind 2 + which)
+int			SV_Enemies_NumRobots (void);  // the kinds of Santa's robot whose bodies are there
+int			SV_Enemies_RobotKind (int n); // the nth of them, as an SV_Enemies_Adopt kind
 void SV_Terrain_NewMap (void);
 void SV_Terrain_PlaceEntities (void);
 void SV_Terrain_Clear (void);
@@ -340,6 +341,7 @@ struct aliashdr_s;
 void			 SV_Festive_Init (void);
 void			 SV_Festive_Precache (void); // while a drg* map loads, after its entities spawn
 void			 SV_Festive_Frame (void);
+void			 SV_Festive_LoadingSave (void); // a saved game is being loaded over this map
 int				 SV_Festive_ViewModel (struct client_s *client, int *modelindex, float *frame);
 byte			*Mod_GenerateFestiveModel (const char *name, unsigned int *path_id, size_t *generated_size);
 struct qmodel_s *CL_Festive_BeamModel (int ent);

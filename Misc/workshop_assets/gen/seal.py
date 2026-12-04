@@ -7,8 +7,8 @@ four fire frames, so the eye centres do not move while firing.
 
 The body is one loft of elliptical rings along X; eyes, mouth and the four flippers are separate pieces so
 they can be animated. The coat is a Baikal seal's: a dark brownish silver-grey back shading to a pale silver belly,
-with the fine fur strokes of a generated swatch (../v_seal/baikal_fur.png, a seamless texture from an image model;
-hash noise without it) and a faint sheen of fullbright silver along the back, each pixel the nearest non-fullbright
+with fine fur strokes from hash noise (or from a seamless fur swatch at ../v_seal/baikal_fur.png, if one is
+added; none is kept) and a faint sheen of fullbright silver along the back, each pixel the nearest non-fullbright
 palette colour. Eyes are big and black (0-2) with a fullbright iris ring of alternating 251/254 (reads pink-red)
 and 254 catchlights."""
 import math, os, sys

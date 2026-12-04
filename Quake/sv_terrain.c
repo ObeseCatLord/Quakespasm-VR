@@ -1564,7 +1564,7 @@ static void EnemiesSpawnAll (uint32_t *rng, const float start[3])
 			if (ed->free)
 				continue;
 			// which of Santa's robots: the seed picks
-			const int adopt = kind == 2 ? 2 + (int)(PlaceRandom (rng) % (uint32_t)SV_Enemies_NumRobots ()) : kind;
+			const int adopt = kind == 2 ? SV_Enemies_RobotKind ((int)(PlaceRandom (rng) % (uint32_t)SV_Enemies_NumRobots ())) : kind;
 			made[kind] += SV_Enemies_Adopt (ed, adopt);
 		}
 	}
@@ -2915,7 +2915,7 @@ static void SV_Terrain_SpawnEnemy_f (void)
 	static const char *const spawn[3] = {"monster_wizard", "monster_shambler", "monster_enforcer"};
 	const int	plain = !strncmp (Cmd_Argv (1), "monster_", 8); // the progs' own, as it is
 	const int	kind = plain ? 1 : !strcmp (Cmd_Argv (1), "yeti") ? 1 : !strncmp (Cmd_Argv (1), "robot", 5) ? 2 : 0;
-	const int	robot = kind == 2 ? CLAMP (0, atoi (Cmd_Argv (1) + 5), SV_Enemies_NumRobots () - 1) : 0; // robot0, robot1, robot2
+	const int	robot = kind == 2 ? CLAMP (0, atoi (Cmd_Argv (1) + 5), 2) : 0; // robot0, robot1, robot2 (no look: it stays an enforcer)
 	const float distance = Cmd_Argc () == 3 ? (float)atof (Cmd_Argv (2)) : 200.0f;
 	const int	absolute = Cmd_Argc () >= 5; // terrain_spawnenemy <kind> x y z [yaw]: exactly there
 	PR_SwitchQCVM (&sv.qcvm);

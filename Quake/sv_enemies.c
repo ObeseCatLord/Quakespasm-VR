@@ -84,6 +84,7 @@ typedef struct
 	edict_t *ent;
 	int		 kind, last_frame, dead;
 	int		 robot; // KIND_ROBOT: which (robots[])
+	int		 burst; // KIND_ROBOT: the extra bolts fired in this attack (bits), cleared once it ends
 	double	 fire_until, dead_at;
 } enemy_t;
 
@@ -743,9 +744,15 @@ void SV_Enemies_Frame (void)
 		}
 		else if (e->kind == KIND_ROBOT && frame != e->last_frame && ent->v.health > 0)
 		{
-			// the enforcer fires once, at attack6 (frame 36): the robot adds a bolt either side of it
-			if (frame == 34 || frame == 38)
+			// the enforcer's attack (frames 31-40, attack5-8 repeated while it keeps firing): the robot
+			// adds a bolt at attack4 and at attack8, each once an attack
+			if (frame < 31 || frame > 40)
+				e->burst = 0;
+			else if ((frame == 34 && !(e->burst & 1)) || (frame == 38 && !(e->burst & 2)))
+			{
+				e->burst |= frame == 34 ? 1 : 2;
 				Saucer_Bolt (ent, ent);
+			}
 			e->last_frame = frame;
 		}
 		++i;
@@ -778,12 +785,26 @@ int SV_Enemies_WantYetis (void)
 	return (int)terrain_yetis.value;
 }
 
+// Robots to add: none without the festive dressing, or when no robot's body (or the enforcer) is there.
 int SV_Enemies_WantRobots (void)
 {
-	return terrain_festive.value ? (int)terrain_santabots.value : 0; // they are part of the festive dressing
+	return terrain_festive.value && SV_Enemies_NumRobots () ? (int)terrain_santabots.value : 0;
 }
 
+// The robots whose bodies are there (after SV_Enemies_Precache).
 int SV_Enemies_NumRobots (void)
 {
-	return NUM_ROBOTS;
+	int n = 0;
+	for (int r = 0; r < NUM_ROBOTS; ++r)
+		n += have_robot[r];
+	return n;
+}
+
+// The nth of the robots that are there, as an SV_Enemies_Adopt kind.
+int SV_Enemies_RobotKind (int n)
+{
+	for (int r = 0; r < NUM_ROBOTS; ++r)
+		if (have_robot[r] && n-- == 0)
+			return 2 + r;
+	return 2;
 }

@@ -72,6 +72,14 @@ static const elf_recipe_t elf_recipes[] = {
 #define HAT_TRIS  ((HAT_RINGS - 1) * HAT_SIDES * 2 + HAT_SIDES + (HAT_SIDES - 2) + 8)
 #define HAT_ROWS  16 // skin rows under the model's own for the hat's felt and fur
 
+// A little-endian int anywhere in a model file (skins of any size leave what follows unaligned).
+static int Festive_Int (const byte *p)
+{
+	int v;
+	memcpy (&v, p, sizeof (v));
+	return LittleLong (v);
+}
+
 // Owned copies: Mod_LoadModel frees a generated buffer with free; a loaded file is the hunk's.
 static byte *Festive_Owned (const byte *src, size_t size)
 {
@@ -202,6 +210,9 @@ static qboolean Festive_Layout (const byte *buf, size_t size, mdl_layout_t *l)
 	l->w = LittleLong (l->hdr->skinwidth);
 	l->h = LittleLong (l->hdr->skinheight);
 	const int numframes = LittleLong (l->hdr->numframes);
+	for (int a = 0; a < 3; ++a)
+		if (!isfinite (LittleFloat (l->hdr->scale[a])) || !isfinite (LittleFloat (l->hdr->scale_origin[a])))
+			return false;
 	if (l->numverts <= 0 || l->numverts > 2048 || l->numtris <= 0 || l->numtris > 4096 || l->numskins <= 0 || l->numskins > 32 || l->w <= 0 ||
 		l->w > 2048 || l->h <= 0 || l->h > 2048 || numframes <= 0 || numframes > 1024)
 		return false;
@@ -211,14 +222,14 @@ static qboolean Festive_Layout (const byte *buf, size_t size, mdl_layout_t *l)
 	{
 		if (at + 4 > size)
 			return false;
-		const int type = LittleLong (*(const int *)(buf + at));
+		const int type = Festive_Int (buf + at);
 		at += 4;
 		int count = 1;
 		if (type != ALIAS_SKIN_SINGLE)
 		{
 			if (at + 4 > size)
 				return false;
-			count = LittleLong (*(const int *)(buf + at));
+			count = Festive_Int (buf + at);
 			if (count <= 0 || count > 64)
 				return false;
 			at += 4 + 4 * (size_t)count;
@@ -242,14 +253,14 @@ static qboolean Festive_Layout (const byte *buf, size_t size, mdl_layout_t *l)
 	{
 		if (at + 4 > size)
 			return false;
-		const int type = LittleLong (*(const int *)(buf + at));
+		const int type = Festive_Int (buf + at);
 		at += 4;
 		int count = 1;
 		if (type != ALIAS_SINGLE)
 		{
 			if (at + sizeof (daliasgroup_t) > size)
 				return false;
-			count = LittleLong (((const daliasgroup_t *)(buf + at))->numframes);
+			count = Festive_Int (buf + at);
 			if (count <= 0 || count > 256)
 				return false;
 			at += sizeof (daliasgroup_t) + 4 * (size_t)count;
@@ -275,7 +286,8 @@ static void Festive_Decode (const byte *buf, const mdl_layout_t *l, int pose, in
 
 /*
 The elf: the source model with its clothes repainted and a hat. NULL when the source is missing or
-not a model this can read (the elf then is not drawn: the server falls back to the plain grunt).
+not a model this can read; the server tries the elf before it uses it (Festive_Usable), so the
+monster then stays the plain grunt.
 */
 static byte *Festive_Elf (const elf_recipe_t *recipe, unsigned int *path_id, size_t *generated_size)
 {
@@ -454,13 +466,13 @@ static byte *Festive_Elf (const elf_recipe_t *recipe, unsigned int *path_id, siz
 		size_t at = l.skins_at;
 		for (int s = 0; s < l.numskins; ++s)
 		{
-			const int type = LittleLong (*(const int *)(src + at));
+			const int type = Festive_Int (src + at);
 			int		  count = 1;
 			at += 4;
 			skin_meta += 4;
 			if (type != ALIAS_SKIN_SINGLE)
 			{
-				count = LittleLong (*(const int *)(src + at));
+				count = Festive_Int (src + at);
 				at += 4 + 4 * (size_t)count;
 				skin_meta += 4 + 4 * (size_t)count;
 			}
@@ -505,14 +517,14 @@ static byte *Festive_Elf (const elf_recipe_t *recipe, unsigned int *path_id, siz
 	size_t at = l.skins_at, o = sizeof (mdl_t);
 	for (int s = 0; s < l.numskins; ++s)
 	{
-		const int type = LittleLong (*(const int *)(src + at));
+		const int type = Festive_Int (src + at);
 		int		  count = 1;
 		memcpy (out + o, src + at, 4);
 		at += 4;
 		o += 4;
 		if (type != ALIAS_SKIN_SINGLE)
 		{
-			count = LittleLong (*(const int *)(src + at));
+			count = Festive_Int (src + at);
 			memcpy (out + o, src + at, 4 + 4 * (size_t)count);
 			at += 4 + 4 * (size_t)count;
 			o += 4 + 4 * (size_t)count;
@@ -540,10 +552,8 @@ static byte *Festive_Elf (const elf_recipe_t *recipe, unsigned int *path_id, siz
 	o += (size_t)nv * sizeof (stvert_t);
 	for (int i = 0; i < HAT_VERTS; ++i, o += sizeof (stvert_t))
 	{
-		stvert_t *st = (stvert_t *)(out + o);
-		st->onseam = 0;
-		st->s = LittleLong (hat_s[i]);
-		st->t = LittleLong (hat_t[i]);
+		const stvert_t st = {0, LittleLong (hat_s[i]), LittleLong (hat_t[i])};
+		memcpy (out + o, &st, sizeof (st));
 	}
 	memcpy (out + o, src + l.tris_at, (size_t)nt * sizeof (dtriangle_t));
 	o += (size_t)nt * sizeof (dtriangle_t);
@@ -571,10 +581,8 @@ static byte *Festive_Elf (const elf_recipe_t *recipe, unsigned int *path_id, siz
 		}
 		for (int i = 0; i < n; ++i, o += sizeof (dtriangle_t))
 		{
-			dtriangle_t *t = (dtriangle_t *)(out + o);
-			t->facesfront = LittleLong (1);
-			for (int c = 0; c < 3; ++c)
-				t->vertindex[c] = LittleLong (tri[i][c]);
+			const dtriangle_t t = {LittleLong (1), {LittleLong (tri[i][0]), LittleLong (tri[i][1]), LittleLong (tri[i][2])}};
+			memcpy (out + o, &t, sizeof (t));
 		}
 	}
 
@@ -583,19 +591,18 @@ static byte *Festive_Elf (const elf_recipe_t *recipe, unsigned int *path_id, siz
 	int pose = 0;
 	for (int f = 0; f < LittleLong (l.hdr->numframes); ++f)
 	{
-		const int type = LittleLong (*(const int *)(src + at));
+		const int type = Festive_Int (src + at);
 		int		  count = 1;
 		memcpy (out + o, src + at, 4);
 		at += 4;
 		o += 4;
 		if (type != ALIAS_SINGLE)
 		{
-			count = LittleLong (((const daliasgroup_t *)(src + at))->numframes);
+			count = Festive_Int (src + at);
 			const size_t meta = sizeof (daliasgroup_t) + 4 * (size_t)count;
 			memcpy (out + o, src + at, meta);
-			daliasgroup_t *g = (daliasgroup_t *)(out + o);
-			memset (&g->bboxmin, 0, sizeof (g->bboxmin));
-			memset (&g->bboxmax, 255, sizeof (g->bboxmax));
+			memset (out + o + offsetof (daliasgroup_t, bboxmin), 0, sizeof (trivertx_t));
+			memset (out + o + offsetof (daliasgroup_t, bboxmax), 255, sizeof (trivertx_t));
 			at += meta;
 			o += meta;
 		}
@@ -668,12 +675,12 @@ static byte *Festive_SealBolt (unsigned int *path_id, size_t *generated_size)
 		size_t at = l.skins_at;
 		for (int s = 0; out && s < l.numskins; ++s)
 		{
-			const int type = LittleLong (*(const int *)(out + at));
+			const int type = Festive_Int (out + at);
 			int		  count = 1;
 			at += 4;
 			if (type != ALIAS_SKIN_SINGLE)
 			{
-				count = LittleLong (*(const int *)(out + at));
+				count = Festive_Int (out + at);
 				at += 4 + 4 * (size_t)count;
 			}
 			for (size_t p = 0; p < (size_t)count * (size_t)(l.w * l.h); ++p, ++at)
@@ -740,14 +747,47 @@ static int Festive_Precached (const char *name)
 
 static int	   seal_index;
 static double  elves_checked;
+static qboolean festive_reload; // a saved game was loaded: its precache list replaces ours
+
+// True when a generated festive model really loads here (a mod's own grunt may be one it cannot read).
+static qboolean Festive_Usable (const char *name)
+{
+	return Mod_ForName (name, false) != NULL;
+}
+
+// The seal's sounds are all in the precache list (a saved game made without them has not).
+static qboolean Festive_SoundPrecached (void)
+{
+	int found = 0;
+	for (int i = 1; i < MAX_SOUNDS && sv.sound_precache[i]; ++i)
+	{
+		if (!strcmp (sv.sound_precache[i], SEAL_SQUEAL))
+			++found;
+		for (int k = 0; k < NUM_BARKS; ++k)
+			if (!strcmp (sv.sound_precache[i], seal_barks[k]))
+				++found;
+	}
+	return found == NUM_BARKS + 1;
+}
+
+// The fewest models any client in the game can take (an index at or past it would not reach them).
+static unsigned int Festive_ModelLimit (void)
+{
+	unsigned int limit = MAX_MODELS;
+	for (int i = 0; i < svs.maxclients; ++i)
+		if (svs.clients[i].active && svs.clients[i].limit_models)
+			limit = q_min (limit, svs.clients[i].limit_models);
+	return limit;
+}
 
 // Elves for the monsters the map has precached so far (a monster spawned later precaches its own).
 static void Festive_FindElves (void)
 {
 	elves_checked = qcvm ? qcvm->time : 0.0;
 	for (size_t i = 0; i < countof (elf_recipes); ++i)
-		if (!elf_to[i] && COM_FileExists (elf_recipes[i].hat, NULL) && (elf_from[i] = Festive_Precached (elf_recipes[i].source)))
-			elf_to[i] = SV_Precache_Model (elf_recipes[i].name);
+		if (!elf_to[i] && COM_FileExists (elf_recipes[i].hat, NULL) && (elf_from[i] = Festive_Precached (elf_recipes[i].source)) &&
+			Festive_Usable (elf_recipes[i].name))
+			elf_to[i] = Festive_Precached (elf_recipes[i].name) ? Festive_Precached (elf_recipes[i].name) : SV_Precache_Model (elf_recipes[i].name);
 }
 
 static qboolean Festive_Active (void)
@@ -769,7 +809,7 @@ void SV_Festive_Precache (void)
 	Festive_FindElves ();
 	seal_index = COM_FileExists (SEAL_VIEWMODEL, NULL) ? SV_Precache_Model (SEAL_VIEWMODEL) : 0;
 	have_seal = seal_index != 0;
-	if (have_seal && COM_FileExists ("progs/bolt2.mdl", NULL))
+	if (have_seal && COM_FileExists ("progs/bolt2.mdl", NULL) && Festive_Usable (SEAL_BOLT))
 		SV_Precache_Model (SEAL_BOLT); // clients draw the player's lightning with it when they see it precached
 	have_barks = COM_FileExists (va ("sound/%s", SEAL_SQUEAL), NULL);
 	for (int i = 0; i < NUM_BARKS; ++i)
@@ -782,9 +822,12 @@ void SV_Festive_Precache (void)
 	}
 }
 
+// The Thunderbolt itself is out (not some other gun a mod keeps in its slot, nor no weapon at all).
 static qboolean Festive_SealOut (const edict_t *ent)
 {
-	return have_seal && (int)ent->v.weapon == IT_LIGHTNING && ent->v.health > 0;
+	const char *model = PR_GetString (ent->v.weaponmodel);
+	const size_t len = strlen (model);
+	return have_seal && (int)ent->v.weapon == IT_LIGHTNING && ent->v.health > 0 && len >= 11 && !strcmp (model + len - 11, "v_light.mdl");
 }
 
 /*
@@ -794,7 +837,7 @@ as it fires (the progs' weaponframe is not 0 while the lightning fires).
 int SV_Festive_ViewModel (client_t *client, int *modelindex, float *frame)
 {
 	const edict_t *ent = client->edict;
-	if (!Festive_Active () || !ent || !Festive_SealOut (ent))
+	if (!Festive_Active () || !ent || !Festive_SealOut (ent) || !seal_index || (unsigned int)seal_index >= client->limit_models)
 		return 0;
 	*modelindex = seal_index;
 	*frame = ent->v.weaponframe ? 8.0f + (float)((int)(qcvm->time * 12.0) & 3) : (float)((int)(qcvm->time * 10.0) & 7);
@@ -806,8 +849,23 @@ void SV_Festive_Frame (void)
 {
 	if (!Festive_Active ())
 		return;
+	if (festive_reload)
+	{
+		// the save's own list: find our models in it again (or add them)
+		festive_reload = false;
+		memset (elf_from, 0, sizeof (elf_from));
+		memset (elf_to, 0, sizeof (elf_to));
+		seal_index = Festive_Precached (SEAL_VIEWMODEL);
+		if (!seal_index && COM_FileExists (SEAL_VIEWMODEL, NULL))
+			seal_index = SV_Precache_Model (SEAL_VIEWMODEL);
+		have_seal = seal_index != 0;
+		if (have_barks && !Festive_SoundPrecached ())
+			have_barks = false; // a save made without them: no barks rather than a missing sound
+		Festive_FindElves ();
+	}
 	if (qcvm->time > elves_checked + 1.0 || qcvm->time < elves_checked)
 		Festive_FindElves ();
+	const unsigned int limit = Festive_ModelLimit ();
 	for (int e = svs.maxclients + 1; e < qcvm->num_edicts; ++e)
 	{
 		edict_t *ed = EDICT_NUM (e);
@@ -815,7 +873,7 @@ void SV_Festive_Frame (void)
 		if (ed->free || !index)
 			continue;
 		for (size_t i = 0; i < countof (elf_recipes); ++i)
-			if (index == elf_from[i] && elf_to[i])
+			if (index == elf_from[i] && elf_to[i] && (unsigned int)elf_to[i] < limit)
 			{
 				ed->v.model = PR_SetEngineString (elf_recipes[i].name);
 				ed->v.modelindex = elf_to[i];
@@ -846,6 +904,13 @@ void SV_Festive_Frame (void)
 		}
 		festive_players[i].was_firing = firing;
 	}
+}
+
+// A saved game is about to be loaded over this map: its precache list will replace the one our
+// indices point into.
+void SV_Festive_LoadingSave (void)
+{
+	festive_reload = true;
 }
 
 void SV_Festive_Init (void)
