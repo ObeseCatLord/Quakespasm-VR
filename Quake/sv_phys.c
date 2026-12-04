@@ -12948,6 +12948,7 @@ void SV_Physics (void)
 		SV_Workshop_Frame (); // the workshop tools' shots and growing platforms
 		SV_Enemies_Frame ();  // the saucers' bolts and the yetis' snowballs
 		SV_Ruins_Frame ();	  // a loaded game's buildings
+		SV_Festive_Frame ();  // elves' costumes, the seal's barks
 	}
 
 	if (!(sv_freezenonclients.value && qcvm == &sv.qcvm))

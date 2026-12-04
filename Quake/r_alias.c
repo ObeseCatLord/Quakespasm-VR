@@ -1307,6 +1307,8 @@ void R_DrawAliasModel (cb_context_t *cbx, entity_t *e, int *aliaspolys)
 		lightcolor[1] = q_max (lightcolor[1], glow * 0.25f);
 		lightcolor[2] = q_max (lightcolor[2], glow * 0.13f);
 	}
+	CL_Festive_Light (e, lightcolor); // the seal's beams, the seal (festive.c)
+	CL_Festive_NoteViewModel (e, draw_geometry, model_matrix); // where the held seal's eyes are
 	vec3_t attachment_shadevectors[R_VRIK_RENDER_MAX_ATTACHMENTS];
 	for (int i = 0; i < attachment_count; ++i)
 	{

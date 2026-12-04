@@ -223,6 +223,33 @@ static void BuildStrings (const terrain_t *t, uint32_t *rng)
 }
 
 /*
+One statue, on the open floor with room for it whole at its size: its box's corners in the open (a
+few tries). NULL when there was no room.
+*/
+static terrain_prop_t *PlaceStatue (const terrain_t *t, uint32_t *rng, qmodel_t *model, float scale, vec3_t spot)
+{
+	const float reach = scale * 0.6f * q_max (q_max (fabsf (model->mins[0]), fabsf (model->maxs[0])), q_max (fabsf (model->mins[1]), fabsf (model->maxs[1])));
+	qboolean	room = false;
+	for (int attempt = 0; attempt < 12 && !room; ++attempt)
+	{
+		if (!PropFloor (t, rng, 48.0f, spot)) // (the field saturates near 63 units)
+			break;
+		spot[2] -= model->mins[2] * scale + 4.0f; // its base on the floor, a little sunk
+		room = true;
+		for (int k = 0; k < 8 && room; ++k)
+		{
+			const vec3_t q = {spot[0] + ((k & 1) ? reach : -reach), spot[1] + ((k & 2) ? reach : -reach),
+							  spot[2] + ((k & 4) ? model->maxs[2] : model->mins[2] + 24.0f) * scale};
+			room = Terrain_SampleWorld (t, q) > 0.0f;
+		}
+	}
+	terrain_prop_t *p = room ? AddProp (model, spot, PropFrac (rng) * 360.0f, 0) : NULL;
+	if (p)
+		p->scale = (byte)ENTSCALE_ENCODE (scale);
+	return p;
+}
+
+/*
 Viking statues from Mjolnir (progs/hyperborea in the engine pak), a few to a cave whatever its look:
 a kneeling horned warrior on his axe and a stone raven, made larger than life. They have their own
 random stream, so the style's own props stay where they were.
@@ -243,34 +270,44 @@ static void AddStatues (const terrain_t *t)
 	{
 		const int kind = (int)(PropRandom (&rng) % 2);
 		qmodel_t *model = PropModel (statues[kind].model);
-		if (!model)
+		vec3_t	  spot;
+		if (!model || !PlaceStatue (t, &rng, model, statues[kind].scale, spot))
 			continue;
-		const float scale = statues[kind].scale;
-		// room for it whole, larger than life: its box's corners in the open (a few tries)
-		const float reach = scale * 0.6f * q_max (q_max (fabsf (model->mins[0]), fabsf (model->maxs[0])), q_max (fabsf (model->mins[1]), fabsf (model->maxs[1])));
-		vec3_t		spot;
-		qboolean	room = false;
-		for (int attempt = 0; attempt < 12 && !room; ++attempt)
-		{
-			if (!PropFloor (t, &rng, 48.0f, spot)) // (the field saturates near 63 units)
-				break;
-			spot[2] -= model->mins[2] * scale + 4.0f; // its base on the floor, a little sunk
-			room = true;
-			for (int k = 0; k < 8 && room; ++k)
-			{
-				const vec3_t q = {spot[0] + ((k & 1) ? reach : -reach), spot[1] + ((k & 2) ? reach : -reach),
-								  spot[2] + ((k & 4) ? model->maxs[2] : model->mins[2] + 24.0f) * scale};
-				room = Terrain_SampleWorld (t, q) > 0.0f;
-			}
-		}
-		terrain_prop_t *p = room ? AddProp (model, spot, PropFrac (&rng) * 360.0f, 0) : NULL;
-		if (!p)
-			continue;
-		p->scale = (byte)ENTSCALE_ENCODE (scale);
 		if (glacier)
 		{
-			spot[2] += model->maxs[2] * scale * 0.5f;
+			spot[2] += model->maxs[2] * statues[kind].scale * 0.5f;
 			AddGlow (spot, 260.0f, 0.35f, 0.6f, 1.0f, 0.04f); // a cold light on the stone
+		}
+	}
+}
+
+/*
+The festive caves' seals (terrain_festive, festive.c): a carved stone seal on its plinth, a glowing
+ice seal on a pedestal of runes, and a stele carved with a mural of seals firing beams from their
+eyes; up to two to a cave, three in the glacier. Their own random stream too.
+*/
+static void AddSeals (const terrain_t *t)
+{
+	static const char *const seals[] = {"progs/hyperborea/statue_seal.mdl", "progs/hyperborea/statue_iceseal.mdl", "progs/hyperborea/mural_seal.mdl"};
+	if (!terrain_festive.value)
+		return;
+	uint32_t rng = t->seed * 0x85ebca6bu + 0x1b873593u;
+	if (!rng)
+		rng = 1;
+	const qboolean glacier = R_TerrainStyle_Get ()->props == TERRAIN_PROPS_GLACIER;
+	const int	   count = 1 + (int)(PropRandom (&rng) % 2) + (glacier ? 1 : 0); // 1 or 2, the glacier's 2 or 3
+	for (int i = 0; i < count; ++i)
+	{
+		const int kind = (int)(PropRandom (&rng) % 3);
+		qmodel_t *model = PropModel (seals[kind]);
+		vec3_t	  spot;
+		if (!model || !PlaceStatue (t, &rng, model, 1.0f, spot))
+			continue;
+		Con_DPrintf ("terrain: %s at %.0f %.0f %.0f\n", seals[kind], spot[0], spot[1], spot[2]);
+		if (kind == 1)
+		{
+			spot[2] += model->maxs[2] * 0.6f;
+			AddGlow (spot, 220.0f, 0.4f, 0.75f, 1.0f, 0.0f); // the ice seal's own glow
 		}
 	}
 }
@@ -362,7 +399,10 @@ void R_TerrainProps_Rebuild (const terrain_t *t)
 			}
 	}
 	if (set != TERRAIN_PROPS_NONE)
+	{
 		AddStatues (t);
+		AddSeals (t);
+	}
 	Con_DPrintf ("terrain: style %d props %d strings %d lights %d\n", R_TerrainStyle_Current (), terrain_num_props, terrain_num_strings, terrain_num_glows);
 }
 

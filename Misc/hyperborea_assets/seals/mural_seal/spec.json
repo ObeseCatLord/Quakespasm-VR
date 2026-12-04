@@ -1,0 +1,12 @@
+{
+ "frames": [
+  "mural_seal.obj"
+ ],
+ "frame_names": [
+  "base"
+ ],
+ "skins": [
+  "skin.png"
+ ],
+ "fullbright": "fullbright.png"
+}

@@ -1,0 +1,12 @@
+{
+ "frames": [
+  "statue_iceseal.obj"
+ ],
+ "frame_names": [
+  "base"
+ ],
+ "skins": [
+  "skin.png"
+ ],
+ "fullbright": "fullbright.png"
+}

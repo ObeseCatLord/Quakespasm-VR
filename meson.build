@@ -297,6 +297,7 @@ srcs = [
     'Quake/sv_workshop.c',
     'Quake/sv_enemies.c',
     'Quake/sv_ruins.c',
+    'Quake/festive.c',
     'Quake/r_terrain.c',
     'Quake/r_terrain_lava.c',
     'Quake/r_terrain_props.c',
