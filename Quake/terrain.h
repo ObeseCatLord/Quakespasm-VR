@@ -325,6 +325,20 @@ void SV_Terrain_PlayerFrame (struct edict_s *ent, int num);
 void SV_Terrain_UpdateFlare (struct edict_s *flare);
 int	 SV_Terrain_ThrowFlare (struct edict_s *player, const float origin[3], const float velocity[3]); // 0: no flare model on this map
 
+/* The giant (sv_giant.c): a Shadow of the Colossus-scale knight on giant* maps. */
+typedef struct
+{
+	int	  tri;
+	float u, v, side;
+} giant_attach_t;
+void SV_Giant_Init (void);
+void SV_Giant_NewMap (void);
+void SV_Giant_PlaceEntities (void);
+void SV_Giant_Frame (void); // before entities think
+int	 SV_Giant_Active (void);
+int	 SV_Giant_TraceRay (const float start[3], const float end[3], float max_frac, float *frac, giant_attach_t *at);
+int	 SV_Giant_AttachPoint (const giant_attach_t *at, float out[3]);
+
 /* The workshop's tools (sv_workshop.c): platform gun, festive grapple, thrown flares. */
 void	   SV_Workshop_Init (void);
 void	   SV_Workshop_Precache (void); // while a drg* map loads

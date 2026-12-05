@@ -121,6 +121,9 @@ typedef struct
 	edict_t *hook;
 	int		 hook_state; // 0 none, 1 flying, 2 holding
 	vec3_t	 anchor;
+	int		 on_giant; // the hook caught the giant (sv_giant.c) and rides giant_at
+	giant_attach_t giant_at;
+	vec3_t	 anchor_vel; // how fast a riding anchor moves, added to the pull
 	int		 flares;
 	double	 flare_regen_at;
 	int		 flares_sent;
@@ -181,7 +184,7 @@ void SV_Workshop_Clear (void)
 
 static qboolean WS_Active (void)
 {
-	return terrain_active && workshop_tools.value && ws_precached;
+	return (terrain_active || SV_Giant_Active ()) && workshop_tools.value && ws_precached;
 }
 
 void SV_Workshop_LoadingSave (void)
@@ -479,6 +482,8 @@ static void Grapple_Release (ws_player_t *p)
 		ED_Free (p->hook);
 	p->hook = NULL;
 	p->hook_state = 0;
+	p->on_giant = 0;
+	VectorCopy (vec3_origin, p->anchor_vel);
 }
 
 static void Grapple_Throw (edict_t *player, int num, ws_player_t *p)
@@ -517,12 +522,41 @@ static void Grapple_HookFrame (int num, ws_player_t *p)
 		p->hook_state = 0;
 		return;
 	}
+	const float dt = (float)host_frametime;
+	if (p->hook_state == 2 && p->on_giant)
+	{
+		// riding the giant: the anchor follows its triangle as the body moves
+		vec3_t now;
+		if (!SV_Giant_AttachPoint (&p->giant_at, now))
+		{
+			Grapple_Release (p);
+			return;
+		}
+		for (int a = 0; a < 3; ++a)
+			p->anchor_vel[a] = dt > 0 ? (now[a] - p->anchor[a]) / dt : 0;
+		VectorCopy (now, p->anchor);
+		VectorCopy (now, hook->v.origin);
+		SV_LinkEdict (hook, false);
+		return;
+	}
 	if (p->hook_state != 1)
 		return;
-	const float dt = (float)host_frametime;
 	vec3_t		end, from_player;
 	VectorMA (hook->v.origin, dt, hook->v.velocity, end);
 	trace_t tr = SV_Move (hook->v.origin, vec3_origin, vec3_origin, end, MOVE_MISSILE, player);
+	float	giant_frac;
+	if (SV_Giant_TraceRay (hook->v.origin, end, tr.startsolid ? 0.0f : tr.fraction, &giant_frac, &p->giant_at))
+	{
+		// the giant's body is nearer than anything else: the hook bites and rides it
+		p->on_giant = 1;
+		p->hook_state = 2;
+		VectorCopy (vec3_origin, p->anchor_vel);
+		SV_Giant_AttachPoint (&p->giant_at, p->anchor);
+		VectorCopy (p->anchor, hook->v.origin);
+		SV_LinkEdict (hook, false);
+		SV_StartSound (hook, NULL, CHAN_AUTO, "weapons/tink1.wav", 255, ATTN_NORM);
+		return;
+	}
 	VectorSubtract (tr.endpos, player->v.origin, from_player);
 	if (tr.fraction < 1.0f || tr.startsolid)
 	{
@@ -561,6 +595,7 @@ static void Grapple_Pull (edict_t *player, ws_player_t *p)
 		VectorScale (to, workshop_grapple_pull.value, player->v.velocity);
 	else
 		VectorScale (to, dist * 4.0f, player->v.velocity); // hang at the hook
+	VectorAdd (player->v.velocity, p->anchor_vel, player->v.velocity); // carried along by a moving anchor (the giant)
 	// the server's own player move cancels gravity for this frame against the pull
 	player->v.velocity[2] += sv_gravity.value * (float)host_frametime;
 }
@@ -577,6 +612,8 @@ static void WS_SetTool (edict_t *player, ws_player_t *p, int tool)
 {
 	if (p->tool == tool)
 		return;
+	if (!terrain_active && tool != TOOL_NONE && tool != TOOL_GRAPPLE)
+		return; // the platform gun and lava sprayer work on cave terrain only (a giant map has none)
 	if (p->tool == TOOL_GRAPPLE)
 		Grapple_Release (p);
 	if (p->tool == TOOL_LAVAGUN)

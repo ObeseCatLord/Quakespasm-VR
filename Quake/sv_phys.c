@@ -12820,6 +12820,7 @@ void SV_Physics (void)
 		SV_Terrain_WormFrame ();
 		SV_Terrain_IceFrame ();
 		SV_Terrain_LavaFrame ();
+		SV_Giant_Frame (); // before anything thinks, so its frame changes go out with their durations
 	}
 
 	// SV_CheckAllEnts ();
