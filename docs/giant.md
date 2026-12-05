@@ -8,6 +8,7 @@ circle round the middle of the map.
 ## Run
 
     tools/giant/build_giant.py      # once: writes run/id1/progs/giant_hknight.mdl and run/id1/maps/giant.bsp
+                                    # --pak <your pak0.pak> if run/id1 has none; GIANT_TOOLS=<dir> to use your own ericw-tools
     tests/giant-desktop.sh          # desktop; extra engine arguments go on the end
 
 9 takes out the grapple: hold fire to throw it and hang on, let go to drop. 1-8 are the guns, with

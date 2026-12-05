@@ -6,8 +6,9 @@
   maps/giant.bsp           a wide flat plain under a sky box, from giant.map written here
 
 Usage: tools/giant/build_giant.py [--height 6400] [--half 14000] [--sky 12000] [--run run]
-The pak is read from run/id1/pak0.pak; ericw-tools comes from tools/agartha/ericw-tools.nix (as the
-Agartha kit builds it) unless GIANT_TOOLS names a directory holding qbsp and light.
+The pak is read from run/id1/pak0.pak (or --pak: any Quake pak0.pak with progs/hknight.mdl, the
+original or the rerelease). ericw-tools 2.0 alpha is built by nix from tools/giant/ericw-tools.nix,
+unless GIANT_TOOLS names a directory holding its qbsp and light (any recent ericw-tools release works).
 """
 from __future__ import annotations
 
@@ -135,12 +136,8 @@ def write_map(path, half, sky):
 def tool_dir():
     if os.environ.get("GIANT_TOOLS"):
         return os.environ["GIANT_TOOLS"]
-    out = subprocess.run(["nix-build", "--no-out-link", "-E", "import %s" % os.path.join(REPO, "tools", "agartha", "ericw-tools.nix")],
+    out = subprocess.run(["nix-build", "--no-out-link", "-E", "import %s" % os.path.join(HERE, "ericw-tools.nix")],
                          capture_output=True, text=True)
-    if out.returncode:
-        # the Agartha kit lives on its own branch; fall back to a sibling worktree's copy
-        alt = os.path.expanduser("~/code/Quakespasm-VR-agartha/tools/agartha/ericw-tools.nix")
-        out = subprocess.run(["nix-build", "--no-out-link", "-E", "import %s" % alt], capture_output=True, text=True)
     if out.returncode:
         sys.exit("ericw-tools: " + out.stderr[-800:])
     return os.path.join(out.stdout.strip().splitlines()[-1], "bin")
@@ -151,10 +148,11 @@ def main():
     ap.add_argument("--height", type=float, default=6400, help="giant height in units (32 a metre: 6400 is about 200 m)")
     ap.add_argument("--half", type=int, default=14000, help="half the plain's width")
     ap.add_argument("--sky", type=int, default=12000, help="sky height")
-    ap.add_argument("--run", default=os.path.join(REPO, "run"))
+    ap.add_argument("--run", default=os.path.join(REPO, "run"), help="engine basedir; output goes to its id1")
+    ap.add_argument("--pak", help="pak0.pak to read (default: <run>/id1/pak0.pak)")
     a = ap.parse_args()
     id1 = os.path.join(a.run, "id1")
-    files = pak_files(os.path.join(id1, "pak0.pak"))
+    files = pak_files(a.pak or os.path.join(id1, "pak0.pak"))
     factor = a.height / STOCK_HEIGHT
     os.makedirs(os.path.join(id1, "progs"), exist_ok=True)
     os.makedirs(os.path.join(id1, "maps"), exist_ok=True)
