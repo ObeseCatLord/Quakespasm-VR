@@ -230,11 +230,52 @@ The debug arena `tests/maps/drgarena.map`: maps named drgarena* get a flat terra
 height 0, terrain walls 1024 units out, ceiling at 768) instead of a cave, and nothing is placed at
 random, so tests do not depend on the cave's layout.
 
+## Hyperborean ruins
+
+Now and then a generated cave holds a building of the far north (`Quake/sv_ruins.c`):
+
+- **From Mjolnir's fourth episode:** a round hall under a conical, snow-capped roof, a stave gate
+  crowned with spires, and a spired lantern shrine. They are cut out of the Nordic hill fort of
+  `mj4m2`, decompiled, cleaned of the fort's rock and scaled to fit a chamber.
+- **Modelled for this mod:** after a painting of a Hyperborean city of pale stone: a stepped
+  pyramid with a walkable stair and a shrine on top, a snow-domed stupa, and a tiered tower under
+  an onion dome.
+
+Each is a small brush model (`maps/hyperborea/*.bsp` in the engine pak) on a server entity, so it
+collides, is networked with the map, and is saved like any entity:
+
+- **Placement:** while a drg* map loads, from its own stream of the seed, after the map's own
+  monsters and items are placed, so those land where they always did. The crawlers, saucers, yetis
+  and props placed after it see the room dug for a building and keep out of it, so in a seed that
+  gets ruins they move. With `terrain_ruins 0` nothing changes. The spot is the floor spot whose
+  box the cave fills least, with floor under most of its footprint, well clear of the start and
+  the map's things.
+- **Room:** the cave is dug back where it still fills the box, with ordinary logged dig ops, so
+  every client sees the same room. The digs stay inside the region and away from the map's brushes,
+  and never reach below a building's foundation. Props are never drawn inside a building.
+- **Saved games:** after a load, the list of buildings (for routes and spawns) is made again from
+  the saved entities.
+- **Routes:** walking routes and the crawlers' air routes treat the buildings as solid, and
+  monster and item spots stay out of them. This holds on both the generator's and Karst's maps.
+- **Heading:** buildings keep the one they had in their map, because rotated brush models collide
+  only with the extension code path.
+
+Viking statues come with them, as props like the Christmas trees (`r_terrain_props.c`, any styled
+cave, client side): a kneeling horned warrior on his great axe and a stone raven, larger than life.
+There are none to two a cave, and one to three in the glacier, each with a cold light there.
+
+How the pieces were made, and who made what they came from: `Misc/hyperborea_assets/README.md`.
+
+Debug: `terrain_spawnruin <hall|gate|shrine|pyramid|stupa|tower> [distance] | <kind> x y z` puts one down (no
+digging); `terrain_viewruin <n> [variant]` moves the player to where ruin n is seen whole;
+`terrain_ents` ends with each ruin and whether a player-sized move into it stops on it.
+
 ## Where things are
 
 | File | What |
 | --- | --- |
 | `Quake/terrain.c`, `terrain.h` | Sparse signed-distance field (16-unit cells, 32^3 chunks), cave generator, surface-nets mesher, swept-box collision against triangles made on the fly, and the walking navigation grid (32-unit cells a body can stand in, joined where the climb is at most 45 degrees, plus drops of up to four cells off a ledge and, when allowed, jumps of a few cells up onto one; a weighted flood, so routes keep to the floor where they can). No engine dependencies; `tests/terrain_fixture.c` builds it alone. |
+| `Quake/sv_ruins.c` | Hyperborean ruins: the buildings, their placement, the room dug for them, and their part in walking routes. |
 | `Quake/sv_workshop.c`, `cl_workshop.c` | The workshop tools: server side (tool table, wheel and keys, platform gun, grapple, flares) and client side (key binds, light strings, VR wrist and holster). |
 | `Quake/sv_terrain.c` | Server side: owns the region and the op log, entity placement, axe, jetpack, vault, explosion digging, flares, crawlers and their flow field, and walking routes for ordinary monsters. The grid follows the op log and marks cells inside the map's brushes closed. Each chased player has a near field (about 1900 units of walking around them, flooded again the same frame they move or the cave changes) and a whole-cave far field refreshed every second or two, one such flood a frame; the most chased player gets the larger near area and the faster refresh, so the pack keeps after whoever it is chasing. |
 | `Quake/cl_terrain.c` | Client side: the client's own copy of the cave, generated from the seed the server sends and kept up to date by replaying its op stream. |
@@ -283,6 +324,7 @@ random, so tests do not depend on the cave's layout.
 | `terrain_saucers`, `terrain_yetis` | 2, 1 | the cave's own enemies added to a drg* map |
 | `terrain_saucer_health`, `terrain_saucer_speed`, `terrain_saucer_hunt`, `terrain_saucer_laser` | 150, 1.7, 2.6, 15 | |
 | `terrain_yeti_health`, `terrain_yeti_snow`, `terrain_yeti_snow_max` | 2000, 10, 400 | |
+| `terrain_ruins`, `terrain_ruins_max` | 0.4, 2 | chance a generated cave holds ruins, and the most buildings in one |
 | `workshop_tools` | 1 | the platform gun, grapple and lava sprayer on drg* maps |
 | `workshop_platform_radius`, `workshop_platform_thickness` | 60, 20 | platform size |
 | `workshop_platgun_speed`, `workshop_platgun_damage`, `workshop_platgun_regen` | 1250, 40, 10 | |
@@ -312,6 +354,8 @@ Debug commands: `terrain_probe`, `terrain_ents`, `terrain_wake`, `terrain_dig`, 
   a platform in one map and compares the client's copy with the server's at the end.
   `enemies_arena.gdb` runs in the debug arena (`drgarena`): the saucer alone, then the yeti alone,
   with the lasers, snowballs and snow drifts they produced and the client's copy compared.
+  `ruins_cave.gdb` forces ruins into a cave (`drgbox`, seed 3): each is listed as solid, stays put
+  through a fast and a full load of a game saved there, and the client's copy matches throughout.
 
 ## Known gaps
 

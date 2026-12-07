@@ -224,6 +224,7 @@ void SV_Terrain_NewMap (void)
 	karst_result_seconds = karst_result_kills = karst_result_total = 0;
 	memset (karst_reported, 0, sizeof (karst_reported));
 	SV_Enemies_Clear ();
+	SV_Ruins_Clear ();
 	sv_terrain_arena_floor = INT_MIN;
 	if (strncmp (sv.name, "drg", 3))
 		return;
@@ -379,7 +380,7 @@ static qboolean PlaceFindFloor (uint32_t *rng, const float mins[3], const float 
 		}
 		const float d[3] = {p[0] - near[0], p[1] - near[1], p[2] - near[2]};
 		const float dist = sqrtf (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-		if (dist < min_dist || dist > max_dist || Terrain_BoxOverlaps (t, p, mins, maxs))
+		if (dist < min_dist || dist > max_dist || Terrain_BoxOverlaps (t, p, mins, maxs) || SV_Ruins_BoxOverlaps (p, mins, maxs))
 			continue;
 		terrain_hit_t hit;
 		end[0] = p[0];
@@ -390,7 +391,7 @@ static qboolean PlaceFindFloor (uint32_t *rng, const float mins[3], const float 
 		out[0] = p[0];
 		out[1] = p[1];
 		out[2] = p[2] - 768.0f * hit.fraction + 1.0f;
-		if (Terrain_BoxOverlaps (t, out, mins, maxs))
+		if (Terrain_BoxOverlaps (t, out, mins, maxs) || SV_Ruins_BoxOverlaps (out, mins, maxs))
 			continue;
 		return true;
 	}
@@ -540,7 +541,7 @@ static int WalkNavTestCell (int cell)
 	vec3_t p;
 	Terrain_NavCellCenter (&walk_nav, cell, p);
 	const int contents = SV_HullPointContents (&qcvm->worldmodel->hulls[0], 0, p);
-	if (contents != CONTENTS_SOLID && contents != CONTENTS_SKY)
+	if (contents != CONTENTS_SOLID && contents != CONTENTS_SKY && !SV_Ruins_PointSolid (p))
 		return 0;
 	Terrain_NavSetBlocked (&walk_nav, cell, 1);
 	return 1;
@@ -744,6 +745,14 @@ extern cvar_t sv_gravity;
 // A monster whose box ended up inside the terrain (a fill, an explosion's dig next to it, a bad
 // landing) can take no step at all. Push it out along the field's gradient, a little at a time.
 static float CrawlerGradient (const terrain_t *t, const float p[3], float g[3]);
+
+// Something solid came or went outside the op log (a building): the walking grid and the crawlers'
+// flow field are built again when next asked.
+void SV_Terrain_InvalidateNav (void)
+{
+	WalkReset ();
+	nav_ops_seen = -1;
+}
 
 int SV_Terrain_BoxInBrushes (const float origin[3], const float mins[3], const float maxs[3])
 {
@@ -2315,6 +2324,7 @@ void SV_Terrain_PlaceEntities (void)
 		SV_Precache_Model (WORKSHOP_FLARE_MODEL);
 	SV_Workshop_Precache ();
 	SV_Enemies_Precache ();
+	SV_Ruins_Precache ();
 	if (sv_terrain_arena_floor != INT_MIN)
 	{
 		WalkNavUpdate ();
@@ -2324,6 +2334,8 @@ void SV_Terrain_PlaceEntities (void)
 	if (sv_karst_version)
 	{
 		KarstActivate ();
+		if (SV_Ruins_Place (NULL))
+			WalkReset (); // the walking grid closes the buildings' cells when it is next built
 		WalkNavUpdate ();
 		return;
 	}
@@ -2381,6 +2393,8 @@ void SV_Terrain_PlaceEntities (void)
 		SV_LinkEdict (ed, false);
 	}
 	Con_Printf ("terrain: placed %d monsters and %d items on the cave floor (%d found no spot)\n", monsters, items, failed);
+	if (SV_Ruins_Place (start))
+		WalkReset ();
 	WalkNavUpdate (); // while the map loads rather than at the first chase
 	CrawlerSpawnAll (&rng, start);
 	EnemiesSpawnAll (&rng, start);
@@ -2710,6 +2724,7 @@ static void SV_Terrain_Ents_f (void)
 		"terrain_steps: ok %d blocked %d edge %d footing %d (mid %d corners %d) crawlers %d\n", sv_terrain_step_stats[0], sv_terrain_step_stats[1],
 		sv_terrain_step_stats[2], sv_terrain_step_stats[3], sv_terrain_step_stats[4], sv_terrain_step_stats[5], sv_terrain_num_crawlers);
 	SV_Enemies_Report ();
+	SV_Ruins_Report ();
 	PR_SwitchQCVM (NULL);
 }
 
@@ -2996,6 +3011,7 @@ void SV_Terrain_Init (void)
 	SV_Terrain_LavaInit ();
 	SV_Workshop_Init ();
 	SV_Enemies_Init ();
+	SV_Ruins_Init ();
 	Cmd_AddCommand ("terrain_spawnenemy", SV_Terrain_SpawnEnemy_f);
 	Cmd_AddCommand ("terrain_clearmonsters", SV_Terrain_ClearMonsters_f);
 }

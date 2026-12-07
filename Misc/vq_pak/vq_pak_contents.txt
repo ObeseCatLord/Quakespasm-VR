@@ -38,3 +38,11 @@ progs/workshop/saucer.mdl
 progs/workshop/snowball.mdl
 progs/workshop/saucergib.mdl
 progs/workshop/yeti_skin.lmp
+maps/hyperborea/nordic_hall.bsp
+maps/hyperborea/nordic_gate.bsp
+maps/hyperborea/nordic_shrine.bsp
+progs/hyperborea/statue_axeman.mdl
+progs/hyperborea/statue_raven.mdl
+maps/hyperborea/hb_pyramid.bsp
+maps/hyperborea/hb_stupa.bsp
+maps/hyperborea/hb_tower.bsp
