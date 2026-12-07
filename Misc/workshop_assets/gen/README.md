@@ -19,6 +19,8 @@ Needs `python3` with Pillow and Blender on the PATH (or `BLENDER=/path/to/blende
 - `saucer.py` - the saucer enemy, its snowball and hull gib. The saucer and gib skins are cut from the painted
   concept sheet `../concept/saucer_concept.png` (nearest-neighbour, reduced to a few palette ramps); the rune,
   portholes and lens are painted in fullbright colours.
+- `seal.py` - `v_seal`, a glowing Baikal seal pup held in both hands (idle1-8 wriggle loop, fire1-4 with the head held
+  still so the eyes stay put). Fur is greys with fullbright whites (246, 253, 254); eyes have a fullbright 251/254 iris.
 - `bl_build.py` - builds each `.blend` (one mesh, a shape key per frame) and exports `frame_<name>.obj`.
   The OBJ exporter is called with forward=Y, up=Z: that is what keeps coordinates as modelled
   (+X forward, +Y left, +Z up, 1 unit = 1 Quake unit).

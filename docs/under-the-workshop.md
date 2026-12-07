@@ -270,12 +270,67 @@ Debug: `terrain_spawnruin <hall|gate|shrine|pyramid|stupa|tower> [distance] | <k
 digging); `terrain_viewruin <n> [variant]` moves the player to where ruin n is seen whole;
 `terrain_ents` ends with each ruin and whether a player-sized move into it stops on it.
 
+## Festive dressing
+
+With `terrain_festive 1` (the default) a drg* map is dressed for Christmas, in the colours of the
+red-and-green Hyperborean city it was drawn after (`Quake/festive.c`, the robots in
+`sv_enemies.c`, the seals' props in `r_terrain_props.c`). `terrain_festive 0` leaves the cave as it
+was: no robots, so nothing placed later moves.
+
+![Elves and Santa's robots in the debug arena](images/festive/lineup.png)
+
+- **Elves:** the progs' grunts, enforcers and ogres wear elf costumes and pointed hats. The models
+  are made when they load, from the player's own `soldier.mdl`, `enforcer.mdl` and `ogre.mdl`, so
+  nothing of id's is shipped:
+  - **Costume:** a repaint of the clothes only, generated with an image model on each model's own
+    skin layout. Only the repainted pixels ship (`progs/workshop/elf_*.lmp`, 255 where the player's
+    own skin shows through). A mod's grunt with another skin keeps its clothes.
+  - **Hat:** new geometry, a felt cone with a fur band and a pompom (`elf_hat_red.lmp`,
+    `elf_hat_green.lmp`). It sits on the head of the standing frame and is carried through every
+    frame by a best rigid fit of the head's vertices, so it stays on through running, pain and
+    death.
+  - The progs' own animations and AI are untouched.
+- **Santa's robots:** `terrain_santabots` (2) of them are added to a drg* map with the saucers and
+  yetis, each the progs' enforcer in one of three bodies, chosen from the seed. Each body is
+  repainted with Christmas colours and a hat, and its frames are laid out in the enforcer's order
+  so the enforcer's animations play on it:
+  - **Floyd**, Arcane Dimensions' walking robot (from Rubicon 2): 400 health.
+  - **A two-armed walker mech** from the Keep's models. It only had walk frames, so recoil, a
+    shudder for pain and toppling over for death were made for it. 700 health, a 64-unit box.
+  - **An elf on Arcane Dimensions' Centurion hover disc**: 160 health; it keeps the enforcer's
+    voice.
+
+  They fire a burst of three bolts where the enforcer fires one; the machines beep and clank
+  instead of shouting. `terrain_santabot_health` (400) scales them all.
+- **The seal:** the Thunderbolt becomes a glowing Baikal seal pup held in both hands
+  (`progs/workshop/v_seal.mdl`, made in this repository). It wriggles while held, squirms while it
+  fires, and fires the lightning from its eyes as two magenta beams. The beam is the player's own
+  `bolt2.mdl` in greys, tinted as it is drawn, since the Quake palette has no strong magenta. It
+  squeals when it starts firing and barks now and then. Other players see their lightning in
+  magenta from their bodies, as before.
+
+  ![The seal firing](images/festive/seal_firing.png)
+
+- **Seals in the caves:** props, like the Viking statues: a carved stone seal on a plinth, a
+  glowing ice seal on a pedestal of runes, and a stele carved with a mural of seals firing beams
+  from their eyes. There are one or two a cave, and two or three in the glacier.
+
+  ![The mural](images/festive/mural_front.png)
+
+How the pieces were made, and who made what they came from: `Misc/festive_assets/README.md` and
+`Misc/hyperborea_assets/README.md` (the seal props).
+
+Debug: `terrain_spawnenemy robot0|robot1|robot2` puts down Floyd, the walker or the hover-disc elf;
+`terrain_spawnenemy monster_<name>` puts down any progs monster as it is (an elf, for the grunts).
+With `developer 1` the seal props print where they stand.
+
 ## Where things are
 
 | File | What |
 | --- | --- |
 | `Quake/terrain.c`, `terrain.h` | Sparse signed-distance field (16-unit cells, 32^3 chunks), cave generator, surface-nets mesher, swept-box collision against triangles made on the fly, and the walking navigation grid (32-unit cells a body can stand in, joined where the climb is at most 45 degrees, plus drops of up to four cells off a ledge and, when allowed, jumps of a few cells up onto one; a weighted flood, so routes keep to the floor where they can). No engine dependencies; `tests/terrain_fixture.c` builds it alone. |
 | `Quake/sv_ruins.c` | Hyperborean ruins: the buildings, their placement, the room dug for them, and their part in walking routes. |
+| `Quake/festive.c` | Festive dressing: the elves (made as their models load), the seal Thunderbolt, its eye beams and barks. |
 | `Quake/sv_workshop.c`, `cl_workshop.c` | The workshop tools: server side (tool table, wheel and keys, platform gun, grapple, flares) and client side (key binds, light strings, VR wrist and holster). |
 | `Quake/sv_terrain.c` | Server side: owns the region and the op log, entity placement, axe, jetpack, vault, explosion digging, flares, crawlers and their flow field, and walking routes for ordinary monsters. The grid follows the op log and marks cells inside the map's brushes closed. Each chased player has a near field (about 1900 units of walking around them, flooded again the same frame they move or the cave changes) and a whole-cave far field refreshed every second or two, one such flood a frame; the most chased player gets the larger near area and the faster refresh, so the pack keeps after whoever it is chasing. |
 | `Quake/cl_terrain.c` | Client side: the client's own copy of the cave, generated from the seed the server sends and kept up to date by replaying its op stream. |
@@ -325,6 +380,8 @@ digging); `terrain_viewruin <n> [variant]` moves the player to where ruin n is s
 | `terrain_saucer_health`, `terrain_saucer_speed`, `terrain_saucer_hunt`, `terrain_saucer_laser` | 150, 1.7, 2.6, 15 | |
 | `terrain_yeti_health`, `terrain_yeti_snow`, `terrain_yeti_snow_max` | 2000, 10, 400 | |
 | `terrain_ruins`, `terrain_ruins_max` | 0.4, 2 | chance a generated cave holds ruins, and the most buildings in one |
+| `terrain_festive` | 1 | elves, the seal Thunderbolt, seal props and Santa's robots on drg* maps |
+| `terrain_santabots`, `terrain_santabot_health` | 2, 400 | Santa's robots added to a drg* map (with `terrain_festive`), and their health (Floyd's; the walker has 1.75 times it, the hover-disc elf 0.4) |
 | `workshop_tools` | 1 | the platform gun, grapple and lava sprayer on drg* maps |
 | `workshop_platform_radius`, `workshop_platform_thickness` | 60, 20 | platform size |
 | `workshop_platgun_speed`, `workshop_platgun_damage`, `workshop_platgun_regen` | 1250, 40, 10 | |
@@ -356,10 +413,14 @@ Debug commands: `terrain_probe`, `terrain_ents`, `terrain_wake`, `terrain_dig`, 
   with the lasers, snowballs and snow drifts they produced and the client's copy compared.
   `ruins_cave.gdb` forces ruins into a cave (`drgbox`, seed 3): each is listed as solid, stays put
   through a fast and a full load of a game saved there, and the client's copy matches throughout.
+  `festive_arena.gdb` puts a grunt, an enforcer, an ogre and the three robots down in the arena
+  and photographs them, then fires the seal (the weapon model printed is `v_seal.mdl`) and lets
+  them fight (the laser count shows the robots' bursts).
 
 ## Known gaps
 
-- No headset pass (the wrist flares and hip holster are untested in VR), no remote-client pass
+- No headset pass (the wrist flares, the hip holster and the seal's grip and eye beams are untested
+  in VR), no remote-client pass
   of the netsync, no VR-hand digging.
 - A remote client gets every terrain op, ice included, so its cave matches; but the lava
   particles, the falling ice bodies and the worm's debug view are drawn from server memory and

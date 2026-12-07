@@ -121,6 +121,12 @@ static void CL_ParseBeam (qmodel_t *m, const char *trailname, const char *impact
 	end[1] = MSG_ReadCoord (cl.protocolflags);
 	end[2] = MSG_ReadCoord (cl.protocolflags);
 
+	if (!strcmp (trailname, "TE_LIGHTNING2"))
+	{
+		qmodel_t *seal = CL_Festive_BeamModel (ent); // a player's lightning, out of the festive seal's eyes
+		if (seal)
+			m = seal;
+	}
 	CL_UpdateBeam (m, trailname, impactname, ent, start, end);
 }
 
@@ -339,18 +345,71 @@ entity_t *CL_NewTempEntity (void)
 
 /*
 =================
+CL_DrawBeam
+
+One beam's segments, from start to the beam's end. False when the temporary entities ran out.
+=================
+*/
+static qboolean CL_DrawBeam (const beam_t *b, const vec3_t start)
+{
+	vec3_t	  dist, org;
+	float	  d, yaw, pitch, forward;
+	entity_t *ent;
+
+	// calculate pitch and yaw
+	VectorSubtract (b->end, start, dist);
+
+	if (dist[1] == 0 && dist[0] == 0)
+	{
+		yaw = 0;
+		if (dist[2] > 0)
+			pitch = 90;
+		else
+			pitch = 270;
+	}
+	else
+	{
+		yaw = (int)(atan2 (dist[1], dist[0]) * 180 / M_PI);
+		if (yaw < 0)
+			yaw += 360;
+
+		forward = sqrt (dist[0] * dist[0] + dist[1] * dist[1]);
+		pitch = (int)(atan2 (dist[2], forward) * 180 / M_PI);
+		if (pitch < 0)
+			pitch += 360;
+	}
+
+	// add new entities for the lightning
+	VectorCopy (start, org);
+	d = VectorNormalize (dist);
+	while (d > 0)
+	{
+		ent = CL_NewTempEntity ();
+		if (!ent)
+			return false;
+		VectorCopy (org, ent->origin);
+		ent->model = b->model;
+		ent->angles[0] = pitch;
+		ent->angles[1] = yaw;
+		ent->angles[2] = COM_Rand () % 360;
+
+		for (int j = 0; j < 3; j++)
+			org[j] += dist[j] * 30;
+		d -= 30;
+	}
+	return true;
+}
+
+/*
+=================
 CL_UpdateTEnts
 =================
 */
 void CL_UpdateTEnts (void)
 {
-	int		  i, j; // johnfitz -- use j instead of using i twice, so we don't corrupt memory
+	int		  i;
 	beam_t	 *b;
-	vec3_t	  dist, org, beam_start;
-	float	  d;
-	entity_t *ent;
-	float	  yaw, pitch;
-	float	  forward;
+	vec3_t	  org, beam_start;
 	const qboolean tracked = V_TrackedSessionActive ();
 
 	num_temp_entities = 0;
@@ -391,47 +450,14 @@ void CL_UpdateTEnts (void)
 			}
 		}
 
-		// calculate pitch and yaw
-		VectorSubtract (b->end, beam_start, dist);
-
-		if (dist[1] == 0 && dist[0] == 0)
+		// the festive seal fires from both its eyes
+		float eyes[2][3];
+		if (b->entity == cl.viewentity && b->model && !strcmp (b->model->name, "progs/workshop/bolt_seal.mdl") && CL_Festive_SealEyes (eyes))
 		{
-			yaw = 0;
-			if (dist[2] > 0)
-				pitch = 90;
-			else
-				pitch = 270;
-		}
-		else
-		{
-			yaw = (int)(atan2 (dist[1], dist[0]) * 180 / M_PI);
-			if (yaw < 0)
-				yaw += 360;
-
-			forward = sqrt (dist[0] * dist[0] + dist[1] * dist[1]);
-			pitch = (int)(atan2 (dist[2], forward) * 180 / M_PI);
-			if (pitch < 0)
-				pitch += 360;
-		}
-
-		// add new entities for the lightning
-		VectorCopy (beam_start, org);
-		d = VectorNormalize (dist);
-		while (d > 0)
-		{
-			ent = CL_NewTempEntity ();
-			if (!ent)
+			if (!CL_DrawBeam (b, eyes[0]) || !CL_DrawBeam (b, eyes[1]))
 				return;
-			VectorCopy (org, ent->origin);
-			ent->model = b->model;
-			ent->angles[0] = pitch;
-			ent->angles[1] = yaw;
-			ent->angles[2] = COM_Rand () % 360;
-
-			// johnfitz -- use j instead of using i twice, so we don't corrupt memory
-			for (j = 0; j < 3; j++)
-				org[j] += dist[j] * 30;
-			d -= 30;
 		}
+		else if (!CL_DrawBeam (b, beam_start))
+			return;
 	}
 }

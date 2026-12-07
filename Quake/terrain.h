@@ -303,7 +303,7 @@ int	 SV_Terrain_AirRoute (const float p[3], float dir[3]); // toward the nearest
 void		SV_Enemies_Init (void);
 void		SV_Enemies_Clear (void);
 void		SV_Enemies_Precache (void);
-int			SV_Enemies_Adopt (struct edict_s *ent, int yeti);
+int			SV_Enemies_Adopt (struct edict_s *ent, int kind); // 0 saucer, 1 yeti, 2 + n Santa's robot n
 int			SV_Enemies_IsSaucer (const struct edict_s *ent);
 int			SV_Enemies_MoveToGoal (struct edict_s *ent, struct edict_s *goal, float dist);
 const char *SV_Enemies_Sound (const struct edict_s *ent, const char *sample);
@@ -311,6 +311,9 @@ void		SV_Enemies_Frame (void);
 void		SV_Enemies_Report (void); // terrain_ents: what the saucers and yetis have fired
 int			SV_Enemies_WantSaucers (void);
 int			SV_Enemies_WantYetis (void);
+int			SV_Enemies_WantRobots (void);
+int			SV_Enemies_NumRobots (void);  // the kinds of Santa's robot whose bodies are there
+int			SV_Enemies_RobotKind (int n); // the nth of them, as an SV_Enemies_Adopt kind
 void SV_Terrain_NewMap (void);
 void SV_Terrain_PlaceEntities (void);
 void SV_Terrain_Clear (void);
@@ -329,6 +332,23 @@ void	   SV_Workshop_Clear (void);
 void SV_Workshop_LoadingSave (void); // a saved game is being loaded over this map
 void SV_Enemies_LoadingSave (void);  // likewise for the cave's enemies
 /* Hyperborean ruins (sv_ruins.c): Nordic buildings from Mjolnir now and then standing in a cave. */
+// festive.c: elves, the seal Thunderbolt (drg* maps, terrain_festive)
+extern cvar_t		 terrain_festive;
+struct client_s;
+struct entity_s;
+struct qmodel_s;
+struct aliashdr_s;
+void			 SV_Festive_Init (void);
+void			 SV_Festive_Precache (void); // while a drg* map loads, after its entities spawn
+void			 SV_Festive_Frame (void);
+void			 SV_Festive_LoadingSave (void); // a saved game is being loaded over this map
+int				 SV_Festive_ViewModel (struct client_s *client, int *modelindex, float *frame);
+byte			*Mod_GenerateFestiveModel (const char *name, unsigned int *path_id, size_t *generated_size);
+struct qmodel_s *CL_Festive_BeamModel (int ent);
+void			 CL_Festive_NoteViewModel (const struct entity_s *e, const struct aliashdr_s *hdr, const float matrix[16]);
+qboolean		 CL_Festive_SealEyes (float eyes[2][3]);
+void			 CL_Festive_Light (const struct entity_s *e, float light[3]);
+
 void SV_Ruins_Init (void);
 void SV_Ruins_Clear (void);
 void SV_Ruins_Precache (void);					// while a drg* map loads

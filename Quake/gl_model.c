@@ -1198,6 +1198,8 @@ animations play on the yeti. Nothing of id's is shipped: without the shambler th
 */
 #define YETI_MODEL_NAME "progs/workshop/yeti.mdl"
 
+byte *Mod_GenerateFestiveModel (const char *name, unsigned int *path_id, size_t *generated_size); // festive.c
+
 // Generated model buffers are the C heap's (Mod_LoadModel frees them with free); a loaded file is not.
 static byte *Mod_YetiOwned (byte *loaded, size_t size)
 {
@@ -1418,10 +1420,12 @@ static qmodel_t *Mod_LoadModel (qmodel_t *mod, qboolean crash)
 	buf_filesize = com_filesize;
 	generated_buf = Mod_GenerateVRHeldModel (mod->name, &generated_path_id,
 		&generated_size, &skin_source);
-	qboolean yeti_model = false;
+	qboolean yeti_model = false; // (the yeti and the festive models are not held meshes)
 	if (!generated_buf)
 	{
 		generated_buf = Mod_GenerateYetiModel (mod->name, &generated_path_id, &generated_size);
+		if (!generated_buf)
+			generated_buf = Mod_GenerateFestiveModel (mod->name, &generated_path_id, &generated_size); // festive.c
 		yeti_model = generated_buf != NULL;
 	}
 	if (generated_buf)

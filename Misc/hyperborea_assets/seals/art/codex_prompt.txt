@@ -1,0 +1,14 @@
+Use your image generation tool to create two images and save them as PNG files in the current directory. Do not write code to draw them; generate them as images.
+
+Image 1: save as mural_a.png, portrait, aspect ratio about 7:8 (for example 896x1024).
+Image 2: save as mural_b.png, same size and style.
+
+Both are a perfectly flat, straight-on, orthographic view of ONE carved stone relief panel filling the whole image edge to edge (no background, no perspective, no frame shadow, no wall around it, no text, no letters). Style: an ancient Tibetan / Hyperborean temple bas-relief carved in weathered grey-brown stone, with faded deep red and gold paint in the recesses and ice-blue paint on the beams. Bold, simple, chunky shapes with strong dark outlines in the carving so it stays readable when shrunk to 200 pixels wide (like a low-resolution retro game texture). Even, flat lighting.
+
+Layout for both: a thick Greek-key meander border runs all the way around the panel edge (painted gold on dark red). Inside the border:
+
+Image 1: at the top, a big round sun disc with rays above a row of jagged snowy mountains. Below, two large seals (the sea animal: round body, flippers, whiskered face, big round eyes) rearing up on their tails facing each other or facing right, each firing straight ice-blue beams from its eyes towards the right/down where a row of tiny stylised human figures with raised arms are running away in panic. Seals are big (each about a third of the panel height), people are tiny.
+
+Image 2: a single huge seal sitting upright in the centre, front view, wearing a collar with a round gold medallion, twin ice-blue beams from its eyes radiating down and outward to both sides, little stylised humans fleeing at the bottom left and right, a sun disc behind its head like a halo and small mountains at the sides.
+
+After saving, list the files with their pixel sizes.

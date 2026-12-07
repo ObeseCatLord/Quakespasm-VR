@@ -1537,16 +1537,17 @@ static void CrawlerRegister (edict_t *ed, float scale, float health, float speed
 }
 
 /*
-The cave's own enemies: saucers (the progs' scrag, made over) hovering above the floor and yetis
-(the progs' shambler) on it, well away from the start.
+The cave's own enemies: saucers (the progs' scrag, made over) hovering above the floor, yetis (the
+progs' shambler) and Santa's robots (the progs' enforcer) on it, well away from the start.
 */
 static void EnemiesSpawnAll (uint32_t *rng, const float start[3])
 {
-	int made[2] = {0, 0};
-	for (int kind = 0; kind < 2; ++kind)
+	static const char *const spawn[3] = {"monster_wizard", "monster_shambler", "monster_enforcer"};
+	int						 made[3] = {0, 0, 0};
+	for (int kind = 0; kind < 3; ++kind)
 	{
-		const int	 want = q_min (kind ? SV_Enemies_WantYetis () : SV_Enemies_WantSaucers (), 8);
-		dfunction_t *func = ED_FindFunction (kind ? "monster_shambler" : "monster_wizard");
+		const int want = q_min (kind == 2 ? SV_Enemies_WantRobots () : kind ? SV_Enemies_WantYetis () : SV_Enemies_WantSaucers (), 8);
+		dfunction_t *func = want > 0 ? ED_FindFunction (spawn[kind]) : NULL;
 		const float	 mins[3] = {-32, -32, -24}, maxs[3] = {32, 32, 64};
 		for (int i = 0; i < want && func; ++i)
 		{
@@ -1562,11 +1563,13 @@ static void EnemiesSpawnAll (uint32_t *rng, const float start[3])
 			PR_ExecuteProgram (func - qcvm->functions);
 			if (ed->free)
 				continue;
-			made[kind] += SV_Enemies_Adopt (ed, kind);
+			// which of Santa's robots: the seed picks
+			const int adopt = kind == 2 ? SV_Enemies_RobotKind ((int)(PlaceRandom (rng) % (uint32_t)SV_Enemies_NumRobots ())) : kind;
+			made[kind] += SV_Enemies_Adopt (ed, adopt);
 		}
 	}
-	if (made[0] || made[1])
-		Con_Printf ("terrain: %d saucers, %d yetis\n", made[0], made[1]);
+	if (made[0] || made[1] || made[2])
+		Con_Printf ("terrain: %d saucers, %d yetis, %d robots\n", made[0], made[1], made[2]);
 }
 
 static void CrawlerSpawnAll (uint32_t *rng, const float start[3])
@@ -2325,6 +2328,7 @@ void SV_Terrain_PlaceEntities (void)
 	SV_Workshop_Precache ();
 	SV_Enemies_Precache ();
 	SV_Ruins_Precache ();
+	SV_Festive_Precache ();
 	if (sv_terrain_arena_floor != INT_MIN)
 	{
 		WalkNavUpdate ();
@@ -2895,22 +2899,28 @@ static void SV_Karst_Next_f (void)
 }
 
 /*
-terrain_spawnenemy <saucer|yeti> [distance] | <saucer|yeti> x y z [yaw]
-Debug: puts one of the cave's enemies in front of the local player, on the floor (a saucer above
-it), or exactly at x y z.
+terrain_spawnenemy <saucer|yeti|robotN> [distance] | <saucer|yeti|robotN> x y z [yaw]
+(robot0 Floyd, robot1 the walker, robot2 the elf on the hover disc), or any monster_* of the progs
+Debug: puts one of the cave's enemies (or a plain progs monster) in front of the local player, on the
+floor (a saucer above it), or exactly at x y z.
 */
 static void SV_Terrain_SpawnEnemy_f (void)
 {
 	if (!terrain_active || !sv.active || !sv_player || Cmd_Argc () < 2)
 	{
-		Con_Printf ("terrain_spawnenemy <saucer|yeti> [distance]: needs a terrain and a local server\n");
+		Con_Printf ("terrain_spawnenemy <saucer|yeti|robot0-2> [distance]: needs a terrain and a local server\n");
 		return;
 	}
-	const int	yeti = !strcmp (Cmd_Argv (1), "yeti");
+	static const char *const names[3] = {"saucer", "yeti", "robot"}, *const hosts[3] = {"scrag", "shambler", "enforcer"};
+	static const char *const spawn[3] = {"monster_wizard", "monster_shambler", "monster_enforcer"};
+	const int	plain = !strncmp (Cmd_Argv (1), "monster_", 8); // the progs' own, as it is
+	const int	kind = plain ? 1 : !strcmp (Cmd_Argv (1), "yeti") ? 1 : !strncmp (Cmd_Argv (1), "robot", 5) ? 2 : 0;
+	const int	robot = kind == 2 ? CLAMP (0, atoi (Cmd_Argv (1) + 5), 2) : 0; // robot0, robot1, robot2 (no look: it stays an enforcer)
 	const float distance = Cmd_Argc () == 3 ? (float)atof (Cmd_Argv (2)) : 200.0f;
 	const int	absolute = Cmd_Argc () >= 5; // terrain_spawnenemy <kind> x y z [yaw]: exactly there
 	PR_SwitchQCVM (&sv.qcvm);
-	dfunction_t *func = ED_FindFunction (yeti ? "monster_shambler" : "monster_wizard");
+	const char	*classname = plain ? Cmd_Argv (1) : spawn[kind];
+	dfunction_t *func = ED_FindFunction (classname);
 	if (func)
 	{
 		vec3_t forward, right, up, spot, below;
@@ -2923,19 +2933,19 @@ static void SV_Terrain_SpawnEnemy_f (void)
 		const trace_t tr = SV_Move (spot, (float *)mins, (float *)maxs, below, MOVE_NOMONSTERS, sv_player);
 		if (!tr.startsolid)
 			VectorCopy (tr.endpos, spot);
-		if (!yeti)
+		if (!kind)
 			spot[2] += 64.0f;
 		if (absolute)
 			for (int a = 0; a < 3; ++a)
 				spot[a] = (float)atof (Cmd_Argv (2 + a));
 		edict_t *ed = ED_Alloc ();
-		ed->v.classname = PR_SetEngineString (yeti ? "monster_shambler" : "monster_wizard");
+		ed->v.classname = PR_SetEngineString (plain ? (func->s_name ? PR_GetString (func->s_name) : "monster") : spawn[kind]);
 		VectorCopy (spot, ed->v.origin);
 		ed->v.angles[1] = Cmd_Argc () >= 6 ? (float)atof (Cmd_Argv (5)) : anglemod (sv_player->v.v_angle[1] + 180.0f); // facing the player
 		pr_global_struct->self = EDICT_TO_PROG (ed);
 		PR_ExecuteProgram (func - qcvm->functions);
-		if (!ed->free && !SV_Enemies_Adopt (ed, yeti))
-			Con_Printf ("terrain_spawnenemy: no %s look here, it stays a %s\n", yeti ? "yeti" : "saucer", yeti ? "shambler" : "scrag");
+		if (!ed->free && !plain && !SV_Enemies_Adopt (ed, kind + robot))
+			Con_Printf ("terrain_spawnenemy: no %s look here, it stays a %s\n", names[kind], hosts[kind]);
 	}
 	PR_SwitchQCVM (NULL);
 }
@@ -3011,6 +3021,7 @@ void SV_Terrain_Init (void)
 	SV_Terrain_LavaInit ();
 	SV_Workshop_Init ();
 	SV_Enemies_Init ();
+	SV_Festive_Init ();
 	SV_Ruins_Init ();
 	Cmd_AddCommand ("terrain_spawnenemy", SV_Terrain_SpawnEnemy_f);
 	Cmd_AddCommand ("terrain_clearmonsters", SV_Terrain_ClearMonsters_f);

@@ -80,6 +80,44 @@ from a saved file in `blender/`) to build the three buildings, export their OBJs
 | `maps/hyperborea/hb_stupa.bsp` | 310 across, 366 tall |
 | `maps/hyperborea/hb_tower.bsp` | 224 x 224, 448 tall |
 
+## Seal statues and the seal mural
+
+Three static models (one frame each) built by a script, for the temple city's seal cult:
+
+| Built file | What | Size (units) | Tris |
+| --- | --- | --- | --- |
+| `progs/hyperborea/statue_seal.mdl` | a stone seal sitting up on a square plinth, red and gold collar, gold medallion on its chest, Greek key band round the plinth | 92 x 68, 122 tall | 560 |
+| `progs/hyperborea/statue_iceseal.mdl` | a glowing ice seal lying on a stone pedestal whose sides are panels of glowing runes | 92 x 60, 78 tall | 428 |
+| `progs/hyperborea/mural_seal.mdl` | a freestanding stele, a relief mural on each face (+X and -X) in a recessed frame | 16 x 112, 128 tall | 94 |
+
+All three have their base centred on the origin at z = 0 and face +X.
+
+The sources are in `seals/`:
+
+- `seals/build_seals.py`: the whole build. It models the seals as lofted tubes along a curved
+  spine (body, flippers), and the plinths, pedestal and stele as stacked boxes. It paints the
+  skins straight in palette colours. Bands and glyph panels are placed by model-space position,
+  and eyes, whiskers and collars by position along the seal's body. Then it
+  writes `<model>/<model>.obj`, `skin.png`, `fullbright.png` and `spec.json`, and builds the
+  `.mdl` with `../workshop_assets/mdltool.py`:
+
+      QUAKE_PALETTE=/path/to/palette.lmp python3 seals/build_seals.py [statue_seal statue_iceseal mural_seal]
+
+- `seals/render.py`: renders a built `.mdl` for review in Blender. It uses the palette skin with
+  nearest filtering and backface culling, and draws fullbright colours unlit:
+
+      QUAKE_PALETTE=... blender -b --factory-startup --python seals/render.py -- <out_dir> <model.mdl>[:az,el] ...
+
+- `seals/art/mural_a.png`, `mural_b.png`: the two mural paintings (+X face and -X face). They were
+  generated with an image model (OpenAI, through Codex) from the prompt in `seals/art/codex_prompt.txt`
+  and are kept here at the skin's size, 184 x 208. The build maps each colour to the nearest of a
+  few palette ramps (stone, red, gold). The pale blue eye beams become fullbright ice blue.
+
+Fullbright colours: the ice seal's lit side uses 244, 245, 246 and 254, and its shadow side the
+lit blues 41-47. Its runes are 245 and 246, and the mural's eye beams 244 and 245. There is no
+fullbright cyan or green in the palette, so these pale blues are the iciest available. The stone
+seal has no fullbright pixels.
+
 ## Tools
 
 The `tools/` scripts are the ones used above, as written for this work. They expect

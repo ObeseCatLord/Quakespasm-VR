@@ -1,0 +1,34 @@
+{
+ "frames": [
+  "frame_idle1.obj",
+  "frame_idle2.obj",
+  "frame_idle3.obj",
+  "frame_idle4.obj",
+  "frame_idle5.obj",
+  "frame_idle6.obj",
+  "frame_idle7.obj",
+  "frame_idle8.obj",
+  "frame_fire1.obj",
+  "frame_fire2.obj",
+  "frame_fire3.obj",
+  "frame_fire4.obj"
+ ],
+ "frame_names": [
+  "idle1",
+  "idle2",
+  "idle3",
+  "idle4",
+  "idle5",
+  "idle6",
+  "idle7",
+  "idle8",
+  "fire1",
+  "fire2",
+  "fire3",
+  "fire4"
+ ],
+ "skins": [
+  "skin.png"
+ ],
+ "fullbright": "fullbright.png"
+}

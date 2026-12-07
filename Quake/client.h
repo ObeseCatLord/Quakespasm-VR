@@ -485,6 +485,8 @@ void CL_RelinkEntities (void);
 qboolean CL_ReplayPlayerMovement (entity_t *ent, vec3_t origin);
 
 qboolean CL_IsTerrainFlare (const entity_t *ent);
+void	 CL_Festive_Light (const entity_t *e, float light[3]); // festive.c: the seal's beams magenta, the seal aglow
+void	 CL_Festive_NoteViewModel (const entity_t *e, const struct aliashdr_s *hdr, const float matrix[16]);
 void CL_TerrainFlareFrame (entity_t *ent);
 float CL_TerrainFlareMarker (const entity_t *ent);
 void CL_Init (void);

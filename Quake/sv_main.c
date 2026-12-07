@@ -1104,6 +1104,12 @@ void SV_CalcStats (client_t *client, int *statsi, float *statsf, const char **st
 			statsf[STAT_WEAPONFRAME] = tool_frame;
 			statsf[STAT_AMMO] = tool_ammo;
 		}
+		else if (SV_Festive_ViewModel (client, &tool_model, &tool_frame))
+		{
+			// the festive seal in the Thunderbolt's place
+			statsi[STAT_WEAPON] = tool_model;
+			statsf[STAT_WEAPONFRAME] = tool_frame;
+		}
 	}
 	if ((unsigned int)statsi[STAT_WEAPON] >= client->limit_models)
 		statsi[STAT_WEAPON] = 0;
@@ -4581,6 +4587,8 @@ void SV_WriteClientdataToMessage (client_t *client, sizebuf_t *msg)
 		int tool_model;
 		if (SV_Workshop_ViewModel (client, &tool_model, &weaponframe, &currentammo))
 			weaponmodelindex = (unsigned int)tool_model; // a workshop tool is out
+		else if (SV_Festive_ViewModel (client, &tool_model, &weaponframe))
+			weaponmodelindex = (unsigned int)tool_model; // the festive seal, for the Thunderbolt
 	}
 
 	if (weaponmodelindex >= client->limit_models)

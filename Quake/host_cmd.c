@@ -3647,6 +3647,7 @@ static void Host_Loadgame_f (void)
 	SV_Workshop_LoadingSave (); // the saved edicts replace whatever the workshop tools were tracking
 	SV_Enemies_LoadingSave ();	// and whatever the cave's enemies were
 	SV_Ruins_LoadingSave ();	// and where the buildings stand
+	SV_Festive_LoadingSave (); // and which models the festive dressing uses
 
 	if (!sv.active)
 	{
