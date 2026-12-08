@@ -336,6 +336,8 @@ void SV_Giant_NewMap (void);
 void SV_Giant_PlaceEntities (void);
 void SV_Giant_Frame (void); // before entities think
 int	 SV_Giant_Active (void);
+int SV_Giant_FinaleAvailable (void);
+void SV_Giant_RestoreFinale (void);
 int	 SV_Giant_TraceRay (const float start[3], const float end[3], float max_frac, float *frac, giant_attach_t *at);
 int	 SV_Giant_AttachPoint (const giant_attach_t *at, float out[3]);
 

@@ -4307,7 +4307,7 @@ qboolean Mod_LoadMapDescription (char *desc, size_t maxchars, const char *map)
 	char		buf[4 * 1024];
 	char		path[MAX_QPATH];
 	const char *data;
-	FILE	   *f;
+	int			handle;
 	lump_t	   *entlump;
 	dheader_t	header;
 	int			i;
@@ -4321,17 +4321,19 @@ qboolean Mod_LoadMapDescription (char *desc, size_t maxchars, const char *map)
 	if ((size_t)q_snprintf (path, sizeof (path), "maps/%s.bsp", map) >= sizeof (path))
 		return false;
 
-	filesize = COM_FOpenFile (path, &f, NULL);
+	// Use the engine's file handle so embedded maps can be listed as well.
+	filesize = COM_OpenFile (path, &handle, NULL);
 	if (filesize <= (qfileofs_t)sizeof (header))
 	{
-		if (filesize != -1)
-			fclose (f);
+		if (handle >= 0)
+			Sys_FileClose (handle);
 		return false;
 	}
 
-	if (fread (&header, sizeof (header), 1, f) != 1)
+	const qfileofs_t start = Sys_FilePos (handle);
+	if (Sys_FileRead (handle, &header, sizeof (header)) != sizeof (header))
 	{
-		fclose (f);
+		Sys_FileClose (handle);
 		return false;
 	}
 
@@ -4345,7 +4347,7 @@ qboolean Mod_LoadMapDescription (char *desc, size_t maxchars, const char *map)
 	case BSPVERSION_QUAKE64:
 		break;
 	default:
-		fclose (f);
+		Sys_FileClose (handle);
 		return false;
 	}
 
@@ -4353,9 +4355,9 @@ qboolean Mod_LoadMapDescription (char *desc, size_t maxchars, const char *map)
 		((int *)&header)[i] = LittleLong (((int *)&header)[i]);
 
 	entlump = &header.lumps[LUMP_ENTITIES];
-	if (entlump->filelen < 0 || entlump->filelen >= filesize || entlump->fileofs < 0 || entlump->fileofs + entlump->filelen > filesize)
+	if (entlump->filelen < 0 || entlump->filelen >= filesize || entlump->fileofs < 0 || entlump->fileofs > filesize - entlump->filelen)
 	{
-		fclose (f);
+		Sys_FileClose (handle);
 		return false;
 	}
 
@@ -4367,9 +4369,9 @@ qboolean Mod_LoadMapDescription (char *desc, size_t maxchars, const char *map)
 		entlump->filelen = sizeof (buf) - 1;
 	}
 
-	Sys_fseek (f, (qfileofs_t)entlump->fileofs - sizeof (header), SEEK_CUR);
-	i = fread (buf, 1, entlump->filelen, f);
-	fclose (f);
+	Sys_FileSeek (handle, start + entlump->fileofs);
+	i = Sys_FileRead (handle, buf, entlump->filelen);
+	Sys_FileClose (handle);
 
 	if (i <= 0)
 		return false;

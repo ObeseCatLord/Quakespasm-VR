@@ -1,5 +1,6 @@
 # Giant spike
 
+For the finished Glacier encounter, see [The Glacier Titan](glacier-titan.md).
 A feel test for Shadow of the Colossus-scale bosses: one 200 m death knight on a wide plain, to
 grapple onto and shoot at glowing weak points. It has no AI, attacks or health. It plays its
 animations slowly on a loop (stand, walk, sword swings, smash, magic, charge) and walks a wide
