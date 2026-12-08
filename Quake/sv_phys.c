@@ -2065,6 +2065,20 @@ static void SV_Impact (edict_t *e1, edict_t *e2)
 	pr_global_struct->other = old_other;
 }
 
+/* Predictive player movement clips the player's velocity against what it hit
+ * before impacts run. Run the touch with the velocity the player had at the
+ * moment of contact, as SV_FlyMove does (pushable crates copy it), then keep
+ * the clipped result unless the touch changed the velocity itself. */
+static void SV_ImpactWithTouchVelocity (edict_t *player, edict_t *other, const vec3_t touch_velocity)
+{
+	vec3_t final_velocity;
+	VectorCopy (player->v.velocity, final_velocity);
+	VectorCopy (touch_velocity, player->v.velocity);
+	SV_Impact (player, other);
+	if (!player->free && VectorCompare (player->v.velocity, touch_velocity))
+		VectorCopy (final_velocity, player->v.velocity);
+}
+
 /* CSQC #347 captures and retains its positive PMove contacts before trigger
  * QC runs. This is the one narrow path back to the mature impact behavior:
  * engine-network contacts are negative IDs and intentionally never enter it. */
@@ -10157,6 +10171,7 @@ const char *SV_RunStandardPlayerPhysics (edict_t *ent)
 	int saved_self = pr_global_struct->self, saved_other = pr_global_struct->other;
 	const char *failure = NULL;
 	edict_t *contacts[MAX_PHYSENTS];
+	vec3_t contact_velocity[MAX_PHYSENTS];
 	int contact_count = 0;
 	memset (&pmove, 0, sizeof (pmove));
 	movevars = vars;
@@ -10212,6 +10227,7 @@ const char *SV_RunStandardPlayerPhysics (edict_t *ent)
 		edict_t *other = EDICT_NUM (number);
 		if (other != ent && !other->free)
 		{
+			VectorCopy (pmove.touchvel[i], contact_velocity[contact_count]);
 			contacts[contact_count++] = other;
 			ED_Retain (other);
 		}
@@ -10258,7 +10274,7 @@ const char *SV_RunStandardPlayerPhysics (edict_t *ent)
 		{
 			if (ent->free || !VectorCompare (ent->v.origin, moved_origin)) break;
 			if (!contacts[i]->free)
-				SV_Impact (ent, contacts[i]);
+				SV_ImpactWithTouchVelocity (ent, contacts[i], contact_velocity[i]);
 		}
 	}
 done:
@@ -11222,6 +11238,8 @@ static qboolean SV_Physics_ClientPrivateWalkTrial (edict_t *ent, client_t *clien
 	/* Link for QC contact queries, dispatch solid impacts, then let the normal
 	 * trigger owner run once. SV_Impact callback velocity edits remain final. */
 	SV_LinkEdict (ent, false);
+	vec3_t touch_velocity[MAX_PHYSENTS];
+	memcpy (touch_velocity, pmove.touchvel, sizeof (touch_velocity));
 	for (i = 0; i < pmove.numtouch && !ent->free &&
 		(!respawn_policy_started ||
 		 SV_CoopRespawnPolicyOwnerLive (respawn_policy, client, ent)); i++)
@@ -11235,7 +11253,7 @@ static qboolean SV_Physics_ClientPrivateWalkTrial (edict_t *ent, client_t *clien
 		}
 		other = EDICT_NUM (number);
 		if (!other->free && other != ent)
-			SV_Impact (ent, other);
+			SV_ImpactWithTouchVelocity (ent, other, touch_velocity[i]);
 	}
 	if (ent->free || !client->active || client->edict != ent ||
 		(respawn_policy_started &&
