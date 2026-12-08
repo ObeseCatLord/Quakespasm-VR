@@ -124,7 +124,7 @@ for client in alpha bravo; do
 	r2=$(sed -n '/VRIK_ROUND_2/,$p' "$log" | grep "^vrik_status: [0-9]" | head -1)
 	echo "$client round 1: ${r1:-none}"
 	echo "$client round 2: ${r2:-none}"
-	tracked=$(sed -n 's/.*, tracked \([0-9]*\),.*/\1/p' <<<"$r2"); drawn=$(sed -n 's/.*drawn VRIK \([0-9]*\);.*/\1/p' <<<"$r2")
+	tracked=$(sed -n 's/.*, tracked \([0-9]*\),.*/\1/p' <<<"$r2"); drawn=$(sed -n 's/.*drawn VRIK \([0-9]*\)[,;].*/\1/p' <<<"$r2")
 	head1=$(grep -o "; head ([^)]*)" <<<"$r1"); head2=$(grep -o "; head ([^)]*)" <<<"$r2")
 	if [ -n "${SMOKE_EXPECT_DONOR:-}" ] && [ "$donor" != "$SMOKE_EXPECT_DONOR" ]; then
 		echo "FAIL $client: donor is \"${donor:-none}\", expected \"$SMOKE_EXPECT_DONOR\""; failed=1

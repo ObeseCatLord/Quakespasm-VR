@@ -870,7 +870,7 @@ static qboolean R_VRIKRenderStageSelection (r_vrik_frame_entry_t *entry, int id)
  * failure reason and tracked head/hand positions. */
 typedef struct
 {
-	unsigned staged, tracked, drawn;
+	unsigned staged, tracked, drawn, armed;
 	const char *body, *failure;
 	qboolean have_pose;
 	vrik_pose_t pose;
@@ -1393,6 +1393,20 @@ static qboolean R_VRIKRenderAttachRangerProp (
 	return true;
 }
 
+/* A custom package (not a generated rig) declared "equipment native" whose
+ * skeleton has no joints beyond the standard body set (SuperRoot, Root and the
+ * 19 body bones), so it cannot hold a prop of its own. */
+static qboolean R_VRIKRenderNativeWithoutProps (const r_vrik_staged_avatar_t *selection)
+{
+	const custom_avatar_t *custom;
+	if (!selection || selection->implicit_generated || selection->implicit_qbj3)
+		return false;
+	custom = CustomAvatar_Get (selection->id);
+	if (!custom || custom->key[0] == '@')
+		return false;
+	return selection->target_skeleton.joint_count <= 2 + MD5_VRIK_GUN;
+}
+
 static qboolean R_VRIKRenderAttachEquipment (
 	const r_vrik_staged_avatar_t *selection,
 	const r_avatar_rig_t *source_rig, const r_avatar_rig_t *target_rig,
@@ -1401,18 +1415,19 @@ static qboolean R_VRIKRenderAttachEquipment (
 	r_vrik_candidate_t *candidate)
 {
 	R_VRIKRenderClearAttachments (candidate);
-	/* Native custom packages keep their skinned props. The default Ranger
-	 * policy attaches this prop; package authors must omit embedded gear,
-	 * since the custom manifest has no native-equipment joint names to filter. */
-	if (target_rig->profile->equipment_policy != R_AVATAR_EQUIPMENT_ATTACH_HAND)
+	/* "equipment native" packages carry their own skinned weapon props, and
+	 * generated rigs keep the weapon modelled into the player mesh: attach
+	 * nothing. A downloaded package marked native whose skeleton has nothing
+	 * but the body joints has no weapon to show, so it gets the hand weapon
+	 * like any other avatar. */
+	if (target_rig->profile->equipment_policy != R_AVATAR_EQUIPMENT_ATTACH_HAND &&
+		!R_VRIKRenderNativeWithoutProps (selection))
 		return true;
-	if (R_VRIKRenderQBJ3Game ())
-	{
-		/* Pair construction publishes only after both optional props succeed. */
+	if (R_VRIKRenderQBJ3Game () &&
 		R_VRIKRenderAttachQBJ3Pair (selection, target_rig, pose,
-			tracked, target_palette, candidate);
+			tracked, target_palette, candidate))
 		return true;
-	}
+	/* Without the QBJ3 pair (or outside QBJ3): the default hand weapon. */
 	return R_VRIKRenderAttachRangerProp (selection, source_rig, target_rig,
 		pose, tracked, muzzle_valid, source_palette, target_palette, candidate);
 }
@@ -1813,10 +1828,13 @@ static qboolean R_VRIKRenderAlternateCandidate (const entity_t *entity,
 				MD5_VRIK_UPPERARM_L, endpoint, pole);
 		}
 	}
+	/* A weapon that cannot be attached (no Ranger props with the classic
+	 * skeleton, prop geometry not built yet) leaves the body empty-handed
+	 * instead of dropping the whole tracked body. */
 	if (!R_VRIKRenderAttachEquipment(selection, source_rig, target_rig,
 		&pose, tracked, tracked && ranger.muzzle_valid, (const float (*)[12])source_palette,
 		(const float (*)[12])palette, candidate) && !qbj3_death)
-		return false;
+		R_VRIKRenderClearAttachments (candidate);
 	if (qbj3_death)
 	{
 		candidate->tracked_root_yaw = 0.0f;
@@ -2049,7 +2067,11 @@ void R_VRIKRenderPrepareFrame (uint32_t frame_slot)
 		float (*palette)[12] = (float (*)[12])(storage + joint_cursor * sizeof (float[12]));
 		memcpy (palette, entry->palette, candidate->joint_count * sizeof (float[12]));
 		if (!entry->corpse && entry->owner_slot >= 0 && entry->owner_slot < MAX_SCOREBOARD)
+		{
 			++vrik_slot_stats[entry->owner_slot].drawn;
+			if (candidate->attachment_count > 0)
+				++vrik_slot_stats[entry->owner_slot].armed;
+		}
 		r_vrik_prepared_palette_t *record = &entry->prepared[frame_slot];
 		memset (record, 0, sizeof (*record));
 		record->entity = candidate->entity;
@@ -2139,9 +2161,9 @@ void R_VRIKStatus_f (void)
 			memset (stats, 0, sizeof (*stats));
 			continue;
 		}
-		Con_Printf ("vrik_status: %d \"%s\" model %s; frames %u, tracked %u, drawn VRIK %u; body %s",
+		Con_Printf ("vrik_status: %d \"%s\" model %s; frames %u, tracked %u, drawn VRIK %u, with weapon %u; body %s",
 			slot + 1, cl.scores[slot].name, entity->model ? entity->model->name : "none",
-			stats->staged, stats->tracked, stats->drawn, stats->body ? stats->body : "none");
+			stats->staged, stats->tracked, stats->drawn, stats->armed, stats->body ? stats->body : "none");
 		if (stats->failure)
 			Con_Printf (" (%s)", stats->failure);
 		if (stats->have_pose)
