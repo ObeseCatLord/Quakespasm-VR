@@ -26,7 +26,7 @@ parts from other positions while a rider occupies the correct deck.
 
 ## Model and map
 
-The original 160 m Agarthan colossus used two approved front/back model sheets
+The original 250 m Agarthan colossus (8,000 Quake units) used two approved front/back model sheets
 drawn with ImageGen from the supplied references. Tripo Smart Mesh Nexus v2
 produced the textured mesh and Tripo's Mixamo-compatible biped rig. The source
 GLB includes the skin weights and inverse bind matrices. Quake uses a baked

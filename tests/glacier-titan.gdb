@@ -58,7 +58,7 @@ def takeoff(i):
 
 def ride(i):
     takeoff(i)
-    frames(270)
+    frames(320)
     check(on_deck(i + 1),
           f"Jump from deck {i} did not land on deck {i+1}: {position(player + '->v.origin')}")
     print(f"PASS: jump {i+1} landed on deck {i+1}", flush=True)
@@ -77,6 +77,9 @@ def shoot(i):
     check(False, f"Shotgun did not break lock {i} ({health(i) - 1000000:.1f} HP remaining)")
 
 check(bool(read("svs.clients[0].spawned")), "Listen client failed to spawn")
+height = float(read(body + "->v.maxs[2]")) - float(read(body + "->v.mins[2]"))
+check(abs(height - 8000) < .1, f"Expected an 8,000-unit Titan, got {height:.2f}")
+print(f"PASS: Titan measures {height:.2f} Quake units (250 m)", flush=True)
 check(int(read(lock(4) + "->v.takedamage")) == 0, "The heart starts exposed")
 
 # Stand still for the first telegraphed pulse and verify normal QC damage.
@@ -93,10 +96,10 @@ frames(170)
 check(on_deck(0), "Ground pad launched with the knee locks intact")
 print("PASS: starting pad stays locked", flush=True)
 
-teleport(1960, -1240, 42)
+teleport(1250, -1890, 42)
 frames(32)
 shoot(0)
-teleport(1810, 875, 42)
+teleport(1410, 1230, 42)
 frames(32)
 shoot(1)
 check(int(read(lock(2) + "->v.takedamage")) == 0, "Ground crew can skip the gauntlet deck")

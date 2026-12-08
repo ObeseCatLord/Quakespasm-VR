@@ -31,7 +31,8 @@
 #define TITAN_ATTACK_WARNING 2.5f
 
 static const vec3_t titan_spots[] = {
-	{562, -825, 1290}, {562, 825, 1290}, {520, -1815, 2125}, {762, -600, 3050}, {1000, 0, 3325},
+	// Mount the knees low on their armor so ground fire stays within Quake's hitscan range.
+	{680, -1289, 1800}, {680, 1289, 1800}, {812, -2836, 3320}, {1191, -938, 4766}, {1562, 0, 5195},
 };
 static const char *const titan_names[] = {"left knee lock", "right knee lock", "gauntlet relay", "chest relay", "heart"};
 static const char *const titan_lock_tags[] = {"titan_lock_0", "titan_lock_1", "titan_lock_2", "titan_lock_3", "titan_lock_4"};

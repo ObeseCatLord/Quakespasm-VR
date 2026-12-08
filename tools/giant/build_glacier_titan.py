@@ -20,11 +20,12 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "Misc/workshop_assets"))
 import mdltool
 
-HEIGHT = 5120
-ARENA_SCALE = 2.5
+HEIGHT = 8000  # 250 m at 32 Quake units per metre
+LAYOUT_SCALE = HEIGHT / 5120
+ARENA_SCALE = 2.5 * LAYOUT_SCALE
 # Deck centers. Z is the top of the deck. Maps and the engine agree by way
 # of the origin brushes and targetnames, so these can be tuned in one place.
-DECKS = [
+DECK_LAYOUT = [
     (1700, -850, 12),    # ground lift
     (750, -870, 750),    # shin
     (1050, -1690, 1460),  # knuckles
@@ -32,6 +33,10 @@ DECKS = [
     (975, -1035, 2640),   # rib conduits
     (1050, -325, 3020),  # chest relay
     (790, 1050, 3600),   # shoulder firing deck
+]
+DECKS = [
+    (round(x * LAYOUT_SCALE), round(y * LAYOUT_SCALE), round(z * LAYOUT_SCALE) if i else z)
+    for i, (x, y, z) in enumerate(DECK_LAYOUT)
 ]
 
 
@@ -114,8 +119,7 @@ def skin_poses(positions, nodes, joints, joint_ids, weights, inverse_bind):
 
     rest = hierarchy(rest_local)
     homogeneous = np.column_stack((positions, np.ones(len(positions))))
-    z0 = positions[:, 1].min()
-    scale = HEIGHT / np.ptp(positions[:, 1])
+    poses = []
     # Torso pitch, yaw, arm swing, elbow curl, chin, torso drop.
     # Boardable parts translate only a short distance in game; the arms
     # do most of the work in the wind-up and strike.
@@ -147,8 +151,16 @@ def skin_poses(positions, nodes, joints, joint_ids, weights, inverse_bind):
             # Preserve winding while mapping left and up to Quake Y and Z.
             points = points[:, [0, 2, 1]]
             points[:, 1] *= -1
-            points[:, 2] -= z0
-            yield f"{prefix}{frame}", points * scale
+            poses.append((f"{prefix}{frame}", points))
+
+    # Measure the evaluated rig so the height in the final MDL, including
+    # its tallest pose, stays at the authored size.
+    floor = min(points[:, 2].min() for _, points in poses)
+    ceiling = max(points[:, 2].max() for _, points in poses)
+    scale = HEIGHT / (ceiling - floor)
+    for name, points in poses:
+        points[:, 2] -= floor
+        yield name, points * scale
 
 
 def write_obj(path, points, uv, faces):
@@ -292,7 +304,7 @@ def write_arena(stage, pal, assets, bind):
     (stage / "titan.wad").write_bytes(wad(textures))
 
     pieces = ['{\n"classname" "worldspawn"\n"message" "Glacier Titan - The Heart of the Ice"\n'
-              '"wad" "titan.wad"\n"_minlight" "78"\n"fog" "0.008 0.21 0.29 0.43"']
+              '"wad" "titan.wad"\n"_minlight" "78"\n"fog" "0.00512 0.21 0.29 0.43"']
     def world_brush(x0, y0, z0, x1, y1, z1, tex, scale):
         coords = (x0, y0, z0, x1, y1, z1)
         return brush(*(round(p * ARENA_SCALE) for p in coords), tex, scale * ARENA_SCALE)
@@ -358,13 +370,14 @@ def write_arena(stage, pal, assets, bind):
             pieces.append(entity("info_notnull", targetname=f"titan_mount_{i}", origin=f"{ax} {ay} {az}"))
     for i, (x, y) in enumerate(((4150, 0), (4080, -240), (4080, 240), (3970, 0))):
         pieces.append(entity("info_player_start" if i == 0 else "info_player_coop",
-                             origin=f"{x} {y} 28", angles="-29 180 0"))
+                             origin=f"{round(x*LAYOUT_SCALE)} {round(y*LAYOUT_SCALE)} 28", angles="-29 180 0"))
     for x, y in [(1350,-1400),(1350,1400),(2390,875),(2390,-875),(3675,990),(3675,-990)]:
-        pieces.append(entity("item_health", origin=f"{x} {y} 30", spawnflags=2))
-    pieces += [entity("item_armor2", origin="3980 315 30"), entity("item_armor2", origin="3980 -315 30")]
+        pieces.append(entity("item_health", origin=f"{round(x*LAYOUT_SCALE)} {round(y*LAYOUT_SCALE)} 30", spawnflags=2))
+    for side in (-1, 1):
+        pieces.append(entity("item_armor2", origin=f"{round(3980*LAYOUT_SCALE)} {round(side*315*LAYOUT_SCALE)} 30"))
     for x, y, z in [(730,0,550),(900,-1000,1250),(900,1000,1250),(-675,0,2100),(800,0,2130),(1620,0,820)]:
         pieces.append(entity("light", origin=f"{round(x*ARENA_SCALE)} {round(y*ARENA_SCALE)} {round(z*ARENA_SCALE)}",
-                             light=1220, delay=2))
+                             light=round(1220 * LAYOUT_SCALE), delay=2))
     (stage / "giant_glacier.map").write_text("\n".join(pieces) + "\n")
 
 
