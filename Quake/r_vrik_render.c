@@ -1,5 +1,6 @@
 /* Frame-owned Vulkan palette uploads for the inherited Ranger VRIK solve. */
 #include "quakedef.h"
+#include "q_ctype.h"
 #include "r_avatar.h"
 #include "custom_avatar.h"
 #include "r_vrik.h"
@@ -672,6 +673,8 @@ static const custom_avatar_t *R_VRIKRenderQBJ3EquipmentDescriptor (int id)
 		custom : NULL;
 }
 
+static qboolean R_VRIKRenderNativeWithoutProps (const r_vrik_staged_avatar_t *selection);
+
 static void R_VRIKRenderStageEquipment (r_vrik_staged_avatar_t *selection)
 {
 	static const char *const roots[R_VRIK_RENDER_MAX_ATTACHMENTS] = {
@@ -682,7 +685,8 @@ static void R_VRIKRenderStageEquipment (r_vrik_staged_avatar_t *selection)
 	const custom_avatar_t *custom;
 	qmodel_t *model;
 	if (!selection || !selection->target_rig.profile ||
-		selection->target_rig.profile->equipment_policy != R_AVATAR_EQUIPMENT_ATTACH_HAND ||
+		(selection->target_rig.profile->equipment_policy != R_AVATAR_EQUIPMENT_ATTACH_HAND &&
+		 !R_VRIKRenderNativeWithoutProps (selection)) ||
 		!R_VRIKRenderQBJ3Game ())
 		return;
 	equipment.id = CustomAvatar_IdForKey ("qbj3");
@@ -1416,18 +1420,31 @@ static qboolean R_VRIKRenderAttachRangerProp (
 	return true;
 }
 
-/* A custom package (not a generated rig) declared "equipment native" whose
- * skeleton has no joints beyond the standard body set (SuperRoot, Root and the
- * 19 body bones), so it cannot hold a prop of its own. */
+/* A custom package (not a generated rig) declared "equipment native" but with
+ * no weapon of its own: no joint is named for a held prop. Converted avatars
+ * (VRM and similar) carry many extra joints (fingers, hair, accessories), so
+ * the joint count alone does not tell. Such a package gets the player's hand
+ * weapon like any other avatar. */
 static qboolean R_VRIKRenderNativeWithoutProps (const r_vrik_staged_avatar_t *selection)
 {
+	static const char *const prop_words[] = {"gun", "weapon", "axe", "sword", "rifle", "pistol", "blade"};
 	const custom_avatar_t *custom;
 	if (!selection || selection->implicit_generated || selection->implicit_qbj3)
 		return false;
 	custom = CustomAvatar_Get (selection->id);
-	if (!custom || custom->key[0] == '@')
+	if (!custom || custom->key[0] == '@' || !selection->target_skeleton.joints)
 		return false;
-	return selection->target_skeleton.joint_count <= 2 + MD5_VRIK_GUN;
+	for (size_t joint = 0; joint < selection->target_skeleton.joint_count; ++joint)
+	{
+		char name[MD5_SKELETON_NAME_LENGTH];
+		q_strlcpy (name, selection->target_skeleton.joints[joint].name, sizeof (name));
+		for (char *c = name; *c; ++c)
+			*c = q_tolower (*c);
+		for (size_t word = 0; word < countof (prop_words); ++word)
+			if (strstr (name, prop_words[word]))
+				return false;
+	}
+	return true;
 }
 
 static qboolean R_VRIKRenderAttachEquipment (

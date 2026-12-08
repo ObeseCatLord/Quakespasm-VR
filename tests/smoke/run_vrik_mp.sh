@@ -50,8 +50,9 @@ mirror() {
 }
 mirror "$data/id1" "$work/base/id1"
 [ "$game" = id1 ] || mirror "$data/$game" "$work/base/$game"
-# Custom avatar packages are shared across mods, beside id1 (read only).
-[ -d "$data/player_models" ] && ln -s "$data/player_models" "$work/base/player_models"
+# Custom avatar packages are shared across mods, beside id1. They are copied:
+# the engine refuses a symlinked player_models folder.
+[ -d "$data/player_models" ] && cp -r -- "$data/player_models" "$work/base/player_models"
 
 unset WAYLAND_DISPLAY XDG_SESSION_TYPE XR_RUNTIME_JSON PULSE_SERVER
 export SDL_AUDIODRIVER=dummy XDG_CONFIG_HOME=$work/xdg
@@ -121,8 +122,10 @@ sleep 5
 if [ -n "${SMOKE_EXPECT_CORPSE:-}" ]; then
 	echo "sv_god all 0" >&"$sfd"; echo vrik_status >&"$afd"
 	echo kill >&"$bfd"; sleep 4
+	echo "echo VRIK_DEAD" >&"$afd"; echo "echo VRIK_DEAD" >&"$bfd"
 	echo +jump >&"$bfd"; sleep 1; echo -jump >&"$bfd"; sleep 1
 	echo +jump >&"$bfd"; sleep 1; echo -jump >&"$bfd"; sleep "${SMOKE_ROUND:-10}"
+	echo "echo VRIK_RESPAWNED" >&"$bfd"; echo "status" >&"$sfd"
 	echo "echo VRIK_CORPSE" >&"$afd"; echo vrik_status >&"$afd"; sleep 5
 fi
 failed=0
