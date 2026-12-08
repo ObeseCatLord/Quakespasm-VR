@@ -824,9 +824,14 @@ static void PR_BindPosition (const pr_skeleton_t *s, const float p[3],
 /* axes, when not NULL, turns the emitted joints into another model space (the
  * Ranger's MD5 axes for the classic donor). Weight offsets are joint-local and
  * do not change. */
+static qboolean PR_DonorWeapons (const pr_mdl_t *m, int ref_frame, float height, byte *rigid);
+
+/* strip_weapons leaves the held weapon out of the mesh (its parts are found
+ * as in the classic donor), for bodies that get the hand weapon attached. */
 static qboolean PR_BuildMesh (const pr_mdl_t *m, const vr_player_rig_t *rig,
-	const md5_skeleton_view_t *ranger, const float *axes, pr_text_t *t)
+	const md5_skeleton_view_t *ranger, const float *axes, qboolean strip_weapons, pr_text_t *t)
 {
+	byte *weapon = NULL;
 	pr_skeleton_t s;
 	float (*ref)[3] = NULL;
 	pr_influence_t *influence = NULL;
@@ -852,7 +857,18 @@ static qboolean PR_BuildMesh (const pr_mdl_t *m, const vr_player_rig_t *rig,
 		goto done;
 	for (i = 0; i < m->numverts; ++i)
 		PR_Weigh (&s, ref[i], &influence[i]);
-	if (!PR_RigidPieces (m, influence, NULL))
+	if (strip_weapons)
+	{
+		weapon = (byte *)calloc ((size_t)m->numverts, 1);
+		if (!weapon)
+			goto done;
+	}
+	if (!PR_RigidPieces (m, influence, weapon))
+		goto done;
+	/* Stock frame layout: the weapon parts that morph between the axe and the
+	 * guns (frame 12 is stand1 there). */
+	if (weapon && m->numframes > 12 && !strncmp (m->frame_names[12], "stand1", 16) &&
+		!PR_DonorWeapons (m, rig->ref_frame, zmax - zmin, weapon))
 		goto done;
 
 	/* One MD5 vertex per MDL vertex and skin side used by a triangle. */
@@ -939,6 +955,10 @@ static qboolean PR_BuildMesh (const pr_mdl_t *m, const vr_player_rig_t *rig,
 				}
 				PR_Cross (u, w, c);
 				keep[i] = PR_Dot (c, c) > 1e-8f;
+				if (weapon)
+					for (int corner = 0; corner < 3; ++corner)
+						if (weapon[PR_I32 (tri + 4 + 4 * corner)])
+							keep[i] = false;
 				/* A face joining parts that move apart (a weapon handle spanning
 				 * both hands) stretches into a sheet once the pose changes. */
 				for (int e = 0; e < 3 && keep[i]; ++e)
@@ -999,6 +1019,7 @@ done:
 	free (ref);
 	free (influence);
 	free (md5_vertex);
+	free (weapon);
 	return ok;
 }
 
@@ -1420,7 +1441,7 @@ qboolean R_PlayerRigBuildClassicDonor (byte **mesh, size_t *mesh_size, byte **an
 	memset (&view, 0, sizeof (view));
 	view.joints = joints;
 	view.joint_count = PR_JOINTS;
-	if (!PR_BuildMesh (&mdl, rig, &view, pr_md5_axes, &mesh_text))
+	if (!PR_BuildMesh (&mdl, rig, &view, pr_md5_axes, false, &mesh_text))
 		goto done;
 
 	/* The same weights as the mesh, without held weapons (they morph between
@@ -1737,11 +1758,16 @@ static int PR_Build (pr_model_t *entry, const qmodel_t *model, const md5_skeleto
 			entry->rig = &vr_player_rigs[i];
 	if (!entry->rig || !PR_ParseMDL (file, length, &mdl))
 		goto done;
-	if (PR_BuildMesh (&mdl, entry->rig, ranger, NULL, &text))
+	/* With the rerelease Ranger's weapon props available, the body gets the
+	 * hand weapon (gun or axe as the animation holds) instead of the weapon
+	 * modelled into the frame the rig is built from. */
+	const qboolean hand_weapon = ranger->from_rerelease;
+	if (PR_BuildMesh (&mdl, entry->rig, ranger, NULL, hand_weapon, &text))
 	{
 		memset (&data, 0, sizeof (data));
 		q_snprintf (manifest, sizeof (manifest),
-			"version 1\nname \"%s\"\nscale 1\nequipment native\n", entry->rig->name);
+			"version 1\nname \"%s\"\nscale 1\nequipment %s\n", entry->rig->name,
+			hand_weapon ? "ranger" : "native");
 		data.sizes[CUSTOM_AVATAR_MANIFEST] = strlen (manifest);
 		data.bytes[CUSTOM_AVATAR_MANIFEST] = (byte *)malloc (data.sizes[CUSTOM_AVATAR_MANIFEST]);
 		if (data.bytes[CUSTOM_AVATAR_MANIFEST])
