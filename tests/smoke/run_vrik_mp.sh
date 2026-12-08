@@ -12,6 +12,8 @@
 # display. SMOKE_LOGS keeps the logs. SMOKE_EXPECT_DONOR requires each client's
 # vrik_status donor line to name that donor (e.g. "classic player model");
 # SMOKE_ALPHA_ARGS and SMOKE_BRAVO_ARGS add per-client arguments.
+# SMOKE_EXPECT_WEAPON=1 also requires the other player's body to be drawn
+# holding a weapon.
 set -uo pipefail
 
 runtime=$(realpath "$1"); data=$(realpath "$2"); game=$3; map=$4; monado=$(realpath "$5")
@@ -47,6 +49,8 @@ mirror() {
 }
 mirror "$data/id1" "$work/base/id1"
 [ "$game" = id1 ] || mirror "$data/$game" "$work/base/$game"
+# Custom avatar packages are shared across mods, beside id1 (read only).
+[ -d "$data/player_models" ] && ln -s "$data/player_models" "$work/base/player_models"
 
 unset WAYLAND_DISPLAY XDG_SESSION_TYPE XR_RUNTIME_JSON PULSE_SERVER
 export SDL_AUDIODRIVER=dummy XDG_CONFIG_HOME=$work/xdg
@@ -125,6 +129,7 @@ for client in alpha bravo; do
 	echo "$client round 1: ${r1:-none}"
 	echo "$client round 2: ${r2:-none}"
 	tracked=$(sed -n 's/.*, tracked \([0-9]*\),.*/\1/p' <<<"$r2"); drawn=$(sed -n 's/.*drawn VRIK \([0-9]*\)[,;].*/\1/p' <<<"$r2")
+	armed=$(sed -n 's/.*with weapon \([0-9]*\);.*/\1/p' <<<"$r2")
 	head1=$(grep -o "; head ([^)]*)" <<<"$r1"); head2=$(grep -o "; head ([^)]*)" <<<"$r2")
 	if [ -n "${SMOKE_EXPECT_DONOR:-}" ] && [ "$donor" != "$SMOKE_EXPECT_DONOR" ]; then
 		echo "FAIL $client: donor is \"${donor:-none}\", expected \"$SMOKE_EXPECT_DONOR\""; failed=1
@@ -132,6 +137,8 @@ for client in alpha bravo; do
 		echo "FAIL $client: the other player's tracked head and hands did not arrive"; failed=1
 	elif [ "${drawn:-0}" -eq 0 ]; then
 		echo "FAIL $client: the other player was never drawn with VRIK (default animation)"; failed=1
+	elif [ -n "${SMOKE_EXPECT_WEAPON:-}" ] && [ "${armed:-0}" -eq 0 ]; then
+		echo "FAIL $client: the other player's body was drawn without a weapon"; failed=1
 	elif [ -z "$head1" ] || [ "$head1" = "$head2" ]; then
 		echo "FAIL $client: the other player's head pose did not change between samples"; failed=1
 	fi
