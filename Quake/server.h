@@ -762,6 +762,8 @@ int SV_VRStockAxeTraceStatement (void);
 void SV_VRStockAxeClearTraceScope (void);
 void SV_VRAxeTraceLeaveFunction (void);
 void SV_SaveSpawnparms ();
+void SV_CoopResetInvTouch (edict_t *trigger, edict_t *player, int items_before, float moditems_before);
+float SV_CoopResetInvModItems (edict_t *player);
 void SV_SpawnServer (const char *server);
 
 // Body codec only; sequence admission and receipt time remain queue-owned.

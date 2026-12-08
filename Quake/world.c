@@ -3127,6 +3127,8 @@ static void SV_TouchLinks (edict_t *ent)
 		pr_global_struct->time = qcvm->time;
 		vec3_t origin_before;
 		const qboolean executed_teleport = SV_IsTeleportTrigger (touch);
+		const int resetinv_items = (int)ent->v.items;
+		const float resetinv_moditems = SV_CoopResetInvModItems (ent);
 		VectorCopy (ent->v.origin, origin_before);
 		if (coop_inventory_client)
 		{
@@ -3138,6 +3140,7 @@ static void SV_TouchLinks (edict_t *ent)
 		}
 		else
 			PR_ExecuteProgram (touch->v.touch);
+		SV_CoopResetInvTouch (touch, ent, resetinv_items, resetinv_moditems);
 		SV_RecordRecentTeleportTrigger (touch, ent, origin_before,
 			executed_teleport);
 

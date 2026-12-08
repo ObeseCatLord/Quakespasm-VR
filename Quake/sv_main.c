@@ -208,6 +208,9 @@ static cvar_t sv_weapon_collision = {"sv_weapon_collision", "-1", CVAR_NOTIFY | 
 static cvar_t sv_immersive_melee = {"sv_immersive_melee", "0", CVAR_NOTIFY | CVAR_SERVERINFO};
 cvar_t sv_voice = {"sv_voice", "1", CVAR_SERVERINFO};
 cvar_t sv_coop_shared_pickups = {"sv_coop_shared_pickups", "-1", CVAR_ARCHIVE | CVAR_NOTIFY | CVAR_SERVERINFO};
+/* A changelevel portal that resets its toucher's inventory (AD's RESETINV,
+ * jam hubs) resets every co-op player, not only the one who walked in. */
+cvar_t sv_coop_changelevel_resetinv = {"sv_coop_changelevel_resetinv", "1", CVAR_ARCHIVE};
 cvar_t sv_coop_respawn_near_player = {"sv_coop_respawn_near_player", "-1", CVAR_ARCHIVE | CVAR_NOTIFY | CVAR_SERVERINFO};
 cvar_t sv_coop_respawn_delay = {"sv_coop_respawn_delay", "10", CVAR_NOTIFY | CVAR_SERVERINFO};
 // Tell dead multiplayer clients when they can respawn (any mod, any client).
@@ -3243,6 +3246,7 @@ void SV_Init (void)
 	Cvar_RegisterVariable (&sv_immersive_melee);
 	Cvar_RegisterVariable (&sv_voice);
 	Cvar_RegisterVariable (&sv_coop_shared_pickups);
+	Cvar_RegisterVariable (&sv_coop_changelevel_resetinv);
 	Cvar_RegisterVariable (&sv_coop_respawn_near_player);
 	Cvar_RegisterVariable (&sv_coop_respawn_delay);
 	Cvar_RegisterVariable (&sv_respawn_countdown);
@@ -6201,6 +6205,68 @@ Grabs the current state of each client for saving across the
 transition to another level
 ================
 */
+static const char *const sv_coop_resetinv_fields[] = {
+	"items", "weapon", "ammo_shells", "ammo_nails", "ammo_rockets", "ammo_cells",
+	"currentammo", "armortype", "armorvalue", "health", "moditems", "items2"};
+#define SV_COOP_RESETINV_FIELDS ((int)countof (sv_coop_resetinv_fields))
+
+static struct
+{
+	qboolean valid;
+	int		 toucher;
+	qboolean present[SV_COOP_RESETINV_FIELDS];
+	float	 value[SV_COOP_RESETINV_FIELDS];
+} sv_coop_resetinv;
+
+static eval_t *SV_CoopResetInvField (edict_t *ent, int index)
+{
+	ddef_t *def = ED_FindField (sv_coop_resetinv_fields[index]);
+	if (!def || (def->type & ~DEF_SAVEGLOBAL) != ev_float)
+		return NULL;
+	return GetEdictFieldValue (ent, def->ofs);
+}
+
+float SV_CoopResetInvModItems (edict_t *player)
+{
+	eval_t *val = player ? SV_CoopResetInvField (player, 10) : NULL;
+	return val ? val->_float : 0.0f;
+}
+
+/* After a trigger_changelevel touch in co-op: if the mod took weapons from the
+ * toucher (an inventory reset), remember the toucher's new inventory so that
+ * SV_SaveSpawnparms gives it to everyone. */
+void SV_CoopResetInvTouch (edict_t *trigger, edict_t *player, int items_before, float moditems_before)
+{
+	const int weapons = IT_SHOTGUN | IT_SUPER_SHOTGUN | IT_NAILGUN | IT_SUPER_NAILGUN |
+		IT_GRENADE_LAUNCHER | IT_ROCKET_LAUNCHER | IT_LIGHTNING;
+	int lost;
+	if (!coop.value || deathmatch.value || !sv_coop_changelevel_resetinv.value ||
+		!trigger || trigger->free || !player || player->free || !trigger->v.classname ||
+		strcmp (PR_GetString (trigger->v.classname), "trigger_changelevel"))
+		return;
+	lost = items_before & ~(int)player->v.items & weapons;
+	/* AD's RESETINV portal flag (2) leaves exactly the shotgun and axe, even
+	 * when the toucher had nothing more to lose. */
+	if (!lost && !((int)moditems_before & ~(int)SV_CoopResetInvModItems (player)) &&
+		!(((int)trigger->v.spawnflags & 2) &&
+		  ((int)player->v.items & (weapons | IT_AXE)) == (IT_SHOTGUN | IT_AXE)))
+		return;
+	memset (&sv_coop_resetinv, 0, sizeof (sv_coop_resetinv));
+	sv_coop_resetinv.valid = true;
+	sv_coop_resetinv.toucher = NUM_FOR_EDICT (player);
+	for (int i = 0; i < SV_COOP_RESETINV_FIELDS; ++i)
+	{
+		eval_t *val = SV_CoopResetInvField (player, i);
+		if (val)
+		{
+			sv_coop_resetinv.present[i] = true;
+			sv_coop_resetinv.value[i] = val->_float;
+		}
+	}
+	Con_DPrintf ("Co-op: changelevel reset the inventory of %s; resetting all players\n",
+		PR_GetString (player->v.netname));
+}
+
 void SV_SaveSpawnparms (void)
 {
 	int i, j;
@@ -6214,6 +6280,14 @@ void SV_SaveSpawnparms (void)
 		if (!client->active)
 			continue;
 
+		if (sv_coop_resetinv.valid && client->edict && !client->edict->free &&
+			NUM_FOR_EDICT (client->edict) != sv_coop_resetinv.toucher)
+			for (j = 0; j < SV_COOP_RESETINV_FIELDS; ++j)
+			{
+				eval_t *val = sv_coop_resetinv.present[j] ? SV_CoopResetInvField (client->edict, j) : NULL;
+				if (val)
+					val->_float = sv_coop_resetinv.value[j];
+			}
 		// call the progs to get default spawn parms for the new client
 		if (!SV_CoopRespawnSetChangeParms (client))
 			continue;
@@ -6407,6 +6481,7 @@ void SV_SpawnServer (const char *server)
 	SCR_CenterPrintClear ();
 
 	Con_DPrintf ("SpawnServer: %s\n", server);
+	sv_coop_resetinv.valid = false;
 	svs.changelevel_issued = false; // now safe to issue another
 
 	PR_SwitchQCVM (NULL);
