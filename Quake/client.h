@@ -494,6 +494,10 @@ qboolean CL_ReplayPlayerMovement (entity_t *ent, vec3_t origin);
 void CL_Init (void);
 
 void CL_EstablishConnection (const char *host, unsigned int legacy_qsvr);
+#define CL_RECENT_SERVERS 4
+#define CL_RECENT_SERVER_LENGTH 64
+/* Servers recently joined, newest first; returns how many. */
+int CL_RecentServers (char out[CL_RECENT_SERVERS][CL_RECENT_SERVER_LENGTH]);
 qboolean CL_MaybeSwitchServerGame (const char *modname);
 const char *CL_FindInstalledServerGame (const char *gamedir);
 void CL_AutoReconnectFrame (void);

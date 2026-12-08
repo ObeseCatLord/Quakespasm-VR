@@ -658,6 +658,54 @@ static void CL_AutoReconnectFinish (qboolean failed)
 	CL_CancelAutoReconnect ();
 }
 
+/* Servers this client joined, newest first, separated by ';' (global config,
+ * so every mod shares them). The join menu offers them for rejoining. */
+cvar_t cl_recent_servers = {"cl_recent_servers", "", CVAR_ARCHIVE};
+
+static void CL_RememberRecentServer (const char *host)
+{
+	char list[CL_RECENT_SERVERS][CL_RECENT_SERVER_LENGTH];
+	char joined[CL_RECENT_SERVERS * CL_RECENT_SERVER_LENGTH];
+	int	 count, kept = 0;
+	/* Automatic reconnects use the numeric endpoint; keep the name typed. */
+	if (!host || !*host || !q_strcasecmp (host, "local") || strchr (host, ';') ||
+		strlen (host) >= CL_RECENT_SERVER_LENGTH || cl_autoreconnect.state != cl_autoreconnect_idle)
+		return;
+	count = CL_RecentServers (list);
+	q_strlcpy (joined, host, sizeof (joined));
+	for (int i = 0; i < count && kept < CL_RECENT_SERVERS - 1; ++i)
+	{
+		if (!q_strcasecmp (list[i], host))
+			continue;
+		q_strlcat (joined, ";", sizeof (joined));
+		q_strlcat (joined, list[i], sizeof (joined));
+		++kept;
+	}
+	if (strcmp (joined, cl_recent_servers.string))
+		Cvar_Set ("cl_recent_servers", joined);
+}
+
+int CL_RecentServers (char out[CL_RECENT_SERVERS][CL_RECENT_SERVER_LENGTH])
+{
+	const char *p = cl_recent_servers.string;
+	int			count = 0;
+	while (p && *p && count < CL_RECENT_SERVERS)
+	{
+		const char *end = strchr (p, ';');
+		const size_t length = end ? (size_t)(end - p) : strlen (p);
+		if (length > 0 && length < CL_RECENT_SERVER_LENGTH)
+		{
+			memcpy (out[count], p, length);
+			out[count][length] = 0;
+			++count;
+		}
+		if (!end)
+			break;
+		p = end + 1;
+	}
+	return count;
+}
+
 static void CL_AttachConnection (const char *host, unsigned int legacy_qsvr,
 	struct qsocket_s *netcon)
 {
@@ -678,6 +726,7 @@ static void CL_AttachConnection (const char *host, unsigned int legacy_qsvr,
 
 	cl_last_connect_valid = false;
 	cl_last_connect_legacy_qsvr = legacy_qsvr;
+	CL_RememberRecentServer (host);
 	/* Keep the numeric control endpoint, including its port. Reverse DNS is
 	 * only a display name, and the accepted game socket may use another port. */
 	endpoint = !q_strcasecmp (host, "local") ? "local" :
@@ -4635,6 +4684,7 @@ void CL_Init (void)
 	cmd_function_t *cmd;
 
 	Cvar_RegisterVariable (&cl_name);
+	Cvar_RegisterVariable (&cl_recent_servers);
 	Cvar_RegisterVariable (&cl_avatar);
 	Cvar_SetCallback (&cl_avatar, CL_AvatarChanged);
 	CL_AvatarChanged (&cl_avatar);

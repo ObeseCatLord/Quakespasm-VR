@@ -7986,6 +7986,12 @@ static void M_Quit_Draw (cb_context_t *cbx) // johnfitz -- modified for new quit
 
 static int lan_config_cursor = -1;
 #define NUM_LANCONFIG_CMDS 4
+/* Join: the fixed rows, then one row per recently joined server. */
+static int M_LanConfig_Count (void)
+{
+	char recent[CL_RECENT_SERVERS][CL_RECENT_SERVER_LENGTH];
+	return JoiningGame ? NUM_LANCONFIG_CMDS + CL_RecentServers (recent) : NUM_LANCONFIG_CMDS;
+}
 
 static int	lan_config_port;
 static char lan_config_portname[5 + 1];
@@ -8050,11 +8056,19 @@ static void M_LanConfig_Draw (cb_context_t *cbx)
 		y += 8;
 	}
 	else
-		for (i = 0; i < numaddresses; i++)
+	{
+		/* Two lines leave room for the recent servers below. */
+		for (i = 0; i < numaddresses && i < 2; i++)
 		{
 			M_Print (cbx, basex + 9 * 8, y, addresses[i]);
 			y += 8;
 		}
+		if (numaddresses > 2)
+		{
+			M_Print (cbx, basex + 9 * 8, y, va ("(+%d more)", numaddresses - 2));
+			y += 8;
+		}
+	}
 
 	y += 8; // for the port's box
 	M_Print (cbx, basex, y, "Port");
@@ -8092,7 +8106,26 @@ static void M_LanConfig_Draw (cb_context_t *cbx)
 			Draw_Character (cbx, basex + 16 + 8 * strlen (lan_config_joinname), y, 10 + ((int)(realtime * 4) & 1));
 			Draw_Character (cbx, basex - 8, y, 12 + ((int)(realtime * 4) & 1));
 		}
-		y += 16;
+		y += 14;
+		{
+			char recent[CL_RECENT_SERVERS][CL_RECENT_SERVER_LENGTH];
+			const int count = CL_RecentServers (recent);
+			if (count)
+			{
+				M_Print (cbx, basex, y, "Recent servers:");
+				y += 9;
+			}
+			for (i = 0; i < count; ++i)
+			{
+				char shown[34];
+				q_strlcpy (shown, recent[i], sizeof (shown));
+				M_PrintWhite (cbx, basex + 16, y, shown);
+				M_Mouse_UpdateCursor (&lan_config_cursor, basex, 320, y, 8, NUM_LANCONFIG_CMDS + i);
+				if (lan_config_cursor == NUM_LANCONFIG_CMDS + i)
+					Draw_Character (cbx, basex - 8, y, 12 + ((int)(realtime * 4) & 1));
+				y += 8;
+			}
+		}
 	}
 	else
 	{
@@ -8105,7 +8138,7 @@ static void M_LanConfig_Draw (cb_context_t *cbx)
 	}
 
 	if (*m_return_reason)
-		M_PrintWhite (cbx, basex, 148, m_return_reason);
+		M_PrintWhite (cbx, basex, JoiningGame ? 42 : 148, m_return_reason);
 }
 
 static void validate_LanConfig (void)
@@ -8151,13 +8184,13 @@ static void M_LanConfig_Key (int key)
 		S_LocalSound ("misc/menu1.wav");
 		lan_config_cursor--;
 		if (lan_config_cursor < 0)
-			lan_config_cursor = NUM_LANCONFIG_CMDS - 1;
+			lan_config_cursor = M_LanConfig_Count () - 1;
 		break;
 
 	case K_DOWNARROW:
 		S_LocalSound ("misc/menu1.wav");
 		lan_config_cursor++;
-		if (lan_config_cursor >= NUM_LANCONFIG_CMDS)
+		if (lan_config_cursor >= M_LanConfig_Count ())
 			lan_config_cursor = 0;
 		break;
 
@@ -8192,6 +8225,21 @@ static void M_LanConfig_Key (int key)
 				key_dest = key_game;
 				m_state = m_none;
 				Cbuf_AddText (va ("connect \"%s\"\n", lan_config_joinname));
+			}
+			else if (lan_config_cursor >= NUM_LANCONFIG_CMDS)
+			{
+				char recent[CL_RECENT_SERVERS][CL_RECENT_SERVER_LENGTH];
+				const int index = lan_config_cursor - NUM_LANCONFIG_CMDS;
+				if (index < CL_RecentServers (recent))
+				{
+					q_strlcpy (lan_config_joinname, recent[index], sizeof (lan_config_joinname));
+					m_return_state = m_state;
+					m_return_onerror = true;
+					IN_Activate ();
+					key_dest = key_game;
+					m_state = m_none;
+					Cbuf_AddText (va ("connect \"%s\"\n", recent[index]));
+				}
 			}
 		}
 
