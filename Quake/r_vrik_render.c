@@ -890,11 +890,12 @@ static qboolean R_VRIKRenderStageSelection (r_vrik_frame_entry_t *entry, int id)
 }
 
 /* vrik_status per-player counters since the last vrik_status: frames staged,
- * frames with a tracked pose, frames drawn with VRIK; plus the last body,
+ * frames with a tracked pose, frames drawn with VRIK (and holding a weapon),
+ * corpse frames drawn as that player's avatar; plus the last body,
  * failure reason and tracked head/hand positions. */
 typedef struct
 {
-	unsigned staged, tracked, drawn, armed;
+	unsigned staged, tracked, drawn, armed, corpses;
 	const char *body, *failure;
 	qboolean have_pose;
 	vrik_pose_t pose;
@@ -2096,6 +2097,8 @@ void R_VRIKRenderPrepareFrame (uint32_t frame_slot)
 			if (candidate->attachment_count > 0)
 				++vrik_slot_stats[entry->owner_slot].armed;
 		}
+		else if (entry->corpse && entry->owner_slot >= 0 && entry->owner_slot < MAX_SCOREBOARD)
+			++vrik_slot_stats[entry->owner_slot].corpses;
 		r_vrik_prepared_palette_t *record = &entry->prepared[frame_slot];
 		memset (record, 0, sizeof (*record));
 		record->entity = candidate->entity;
@@ -2185,9 +2188,9 @@ void R_VRIKStatus_f (void)
 			memset (stats, 0, sizeof (*stats));
 			continue;
 		}
-		Con_Printf ("vrik_status: %d \"%s\" model %s; frames %u, tracked %u, drawn VRIK %u, with weapon %u; body %s",
+		Con_Printf ("vrik_status: %d \"%s\" model %s; frames %u, tracked %u, drawn VRIK %u, with weapon %u, corpses %u; body %s",
 			slot + 1, cl.scores[slot].name, entity->model ? entity->model->name : "none",
-			stats->staged, stats->tracked, stats->drawn, stats->armed, stats->body ? stats->body : "none");
+			stats->staged, stats->tracked, stats->drawn, stats->armed, stats->corpses, stats->body ? stats->body : "none");
 		if (stats->failure)
 			Con_Printf (" (%s)", stats->failure);
 		if (stats->have_pose)

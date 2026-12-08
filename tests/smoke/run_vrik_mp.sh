@@ -13,7 +13,8 @@
 # vrik_status donor line to name that donor (e.g. "classic player model");
 # SMOKE_ALPHA_ARGS and SMOKE_BRAVO_ARGS add per-client arguments.
 # SMOKE_EXPECT_WEAPON=1 also requires the other player's body to be drawn
-# holding a weapon.
+# holding a weapon. SMOKE_EXPECT_CORPSE=1 then has bravo die and respawn, and
+# requires alpha to draw the corpse left behind as bravo's avatar.
 set -uo pipefail
 
 runtime=$(realpath "$1"); data=$(realpath "$2"); game=$3; map=$4; monado=$(realpath "$5")
@@ -117,6 +118,13 @@ for round in 1 2; do
 	sleep "${SMOKE_ROUND:-10}"
 done
 sleep 5
+if [ -n "${SMOKE_EXPECT_CORPSE:-}" ]; then
+	echo "sv_god all 0" >&"$sfd"; echo vrik_status >&"$afd"
+	echo kill >&"$bfd"; sleep 4
+	echo +jump >&"$bfd"; sleep 1; echo -jump >&"$bfd"; sleep 1
+	echo +jump >&"$bfd"; sleep 1; echo -jump >&"$bfd"; sleep "${SMOKE_ROUND:-10}"
+	echo "echo VRIK_CORPSE" >&"$afd"; echo vrik_status >&"$afd"; sleep 5
+fi
 failed=0
 for client in alpha bravo; do
 	log=$(console_log "$client"); cp "$log" "$logs/client-$client.log" 2>/dev/null
@@ -129,7 +137,13 @@ for client in alpha bravo; do
 	echo "$client round 1: ${r1:-none}"
 	echo "$client round 2: ${r2:-none}"
 	tracked=$(sed -n 's/.*, tracked \([0-9]*\),.*/\1/p' <<<"$r2"); drawn=$(sed -n 's/.*drawn VRIK \([0-9]*\)[,;].*/\1/p' <<<"$r2")
-	armed=$(sed -n 's/.*with weapon \([0-9]*\);.*/\1/p' <<<"$r2")
+	armed=$(sed -n 's/.*with weapon \([0-9]*\)[,;].*/\1/p' <<<"$r2")
+	if [ -n "${SMOKE_EXPECT_CORPSE:-}" ] && [ "$client" = alpha ]; then
+		rc=$(sed -n '/VRIK_CORPSE/,$p' "$log" | grep -m1 "^vrik_status: [0-9]* \"bravo\"")
+		echo "alpha after bravo died: ${rc:-none}"
+		corpses=$(sed -n 's/.*, corpses \([0-9]*\);.*/\1/p' <<<"$rc")
+		[ "${corpses:-0}" -gt 0 ] || { echo "FAIL alpha: bravo's corpse was not drawn as bravo's avatar"; failed=1; }
+	fi
 	head1=$(grep -o "; head ([^)]*)" <<<"$r1"); head2=$(grep -o "; head ([^)]*)" <<<"$r2")
 	if [ -n "${SMOKE_EXPECT_DONOR:-}" ] && [ "$donor" != "$SMOKE_EXPECT_DONOR" ]; then
 		echo "FAIL $client: donor is \"${donor:-none}\", expected \"$SMOKE_EXPECT_DONOR\""; failed=1
