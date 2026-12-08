@@ -615,6 +615,30 @@ static int R_VRIKRenderQBJ3CorpseOwner (const entity_t *entity)
 	return -1;
 }
 
+/* Any game: a queued body showing a player's model in that player's colours
+ * (the bodies QuakeC leaves behind on respawn) belongs to that player, so it
+ * keeps the player's avatar. QBJ3 keeps its own stricter rule. */
+static int R_VRIKRenderCorpseOwner (const entity_t *entity)
+{
+	uintptr_t address;
+	if (R_VRIKRenderQBJ3Game ())
+		return R_VRIKRenderQBJ3CorpseOwner (entity);
+	if (!cl.entities || !cl.scores || !entity || !entity->model ||
+		entity->model->type != mod_alias || cl.maxclients < 1 ||
+		cl.maxclients >= cl.num_entities || cl.num_entities <= cl.maxclients + 1 ||
+		entity->colormap == vid.colormap)
+		return -1;
+	address = (uintptr_t)entity;
+	if (address < (uintptr_t)&cl.entities[cl.maxclients + 1] ||
+		address >= (uintptr_t)&cl.entities[cl.num_entities])
+		return -1;
+	for (int slot = 0; slot < cl.maxclients && slot < MAX_SCOREBOARD; ++slot)
+		if (cl.scores[slot].name[0] && cl.entities[slot + 1].model == entity->model &&
+			entity->colormap == cl.scores[slot].translations)
+			return slot;
+	return -1;
+}
+
 static qboolean R_VRIKRenderExplicitAvatarForSlot (int owner_slot, int *id_out)
 {
 	int id;
@@ -901,12 +925,11 @@ void R_VRIKRenderStageAvatars (void)
 	maxclients = q_min (MAX_SCOREBOARD,
 		q_min (q_max (0, cl.maxclients), cl.num_entities - 1));
 	player_count = (size_t)maxclients;
-	if (R_VRIKRenderQBJ3Game () && cl.maxclients > 0 &&
-		cl.maxclients < cl.num_entities)
+	if (cl.maxclients > 0 && cl.maxclients < cl.num_entities)
 	{
 		for (int entitynum = cl.maxclients + 1; entitynum < cl.num_entities; ++entitynum)
 		{
-			const int owner_slot = R_VRIKRenderQBJ3CorpseOwner (&cl.entities[entitynum]);
+			const int owner_slot = R_VRIKRenderCorpseOwner (&cl.entities[entitynum]);
 			int id;
 			if (owner_slot >= 0 && R_VRIKRenderExplicitAvatarForSlot (owner_slot, &id))
 				++corpse_count;
@@ -951,13 +974,12 @@ void R_VRIKRenderStageAvatars (void)
 				(entry->entity->model && entry->entity->model->extradata[PV_MD5] ? "model's own skeleton" : "original model");
 		}
 	}
-	if (R_VRIKRenderQBJ3Game () && cl.maxclients > 0 &&
-		cl.maxclients < cl.num_entities)
+	if (cl.maxclients > 0 && cl.maxclients < cl.num_entities)
 	{
 		for (int entitynum = cl.maxclients + 1;
 			entitynum < cl.num_entities && count < frame_entries.capacity; ++entitynum)
 		{
-			const int owner_slot = R_VRIKRenderQBJ3CorpseOwner (&cl.entities[entitynum]);
+			const int owner_slot = R_VRIKRenderCorpseOwner (&cl.entities[entitynum]);
 			int id;
 			if (owner_slot < 0 || !R_VRIKRenderExplicitAvatarForSlot (owner_slot, &id))
 				continue;
@@ -967,7 +989,7 @@ void R_VRIKRenderStageAvatars (void)
 			entry->owner_slot = owner_slot;
 			entry->selected_id = id;
 			entry->corpse = true;
-			entry->qbj3_death = true;
+			entry->qbj3_death = R_VRIKRenderQBJ3Game ();
 			R_VRIKRenderStageSelection (entry, id);
 		}
 	}
@@ -1901,13 +1923,13 @@ static qboolean R_VRIKRenderEntryCurrent (r_vrik_frame_entry_t *entry)
 	if (entry->corpse)
 	{
 		uintptr_t address;
-		if (!qbj3_game || cl.maxclients < 1 || cl.maxclients >= cl.num_entities ||
+		if (cl.maxclients < 1 || cl.maxclients >= cl.num_entities ||
 			cl.num_entities <= cl.maxclients + 1)
 			return false;
 		address = (uintptr_t)entity;
 		if (address < (uintptr_t)&cl.entities[cl.maxclients + 1] ||
 			address >= (uintptr_t)&cl.entities[cl.num_entities] ||
-			R_VRIKRenderQBJ3CorpseOwner (entity) != slot ||
+			R_VRIKRenderCorpseOwner (entity) != slot ||
 			!R_VRIKRenderExplicitAvatarForSlot (slot, &current_id) ||
 			current_id != entry->selected_id)
 			return false;
@@ -1984,7 +2006,9 @@ void R_VRIKRenderPrepareFrame (uint32_t frame_slot)
 		const qboolean alternate = entry->selection_valid &&
 			R_VRIKRenderAlternateCandidate (entry->entity, &entry->selection,
 				&candidate, entry->palette);
-		if (!alternate && (entry->corpse || entry->qbj3_death))
+		/* QBJ3 death bodies only use the alternate path; other corpses play
+		 * the donor's death animation on the owner's avatar (untracked). */
+		if (!alternate && entry->qbj3_death)
 			continue;
 		if (!alternate && !R_VRIKRenderCandidate (entry->entity, &candidate,
 			entry->palette))
