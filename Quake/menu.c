@@ -6551,7 +6551,11 @@ static void M_Mods_Draw (cb_context_t *cbx)
 		M_Mods_PrintWrapped (cbx, 16, 80, mods_catalogue_approved.author, 2);
 		M_PrintWhite (cbx, 16, 96, "Description:");
 		M_Mods_PrintWrapped (cbx, 16, 104, mods_catalogue_approved.description, 4);
-		q_snprintf (line, sizeof (line), "Package size: %d bytes", mods_catalogue_approved.size);
+		if (mods_catalogue_approved.size_text[0])
+			q_snprintf (line, sizeof (line), "Package size: %s (%s)", mods_catalogue_approved.size_text,
+				AddonCatalog_SourceName (mods_catalogue_approved.source));
+		else
+			q_snprintf (line, sizeof (line), "Package size: %d bytes", mods_catalogue_approved.size);
 		M_PrintWhite (cbx, 16, 144, line);
 		M_PrintWhite (cbx, 16, 152, mods_catalogue_approved.verified ?
 			"Package verified by catalogue." : "UNVERIFIED: unsigned; no digest.");
