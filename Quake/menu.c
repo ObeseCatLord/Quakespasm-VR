@@ -386,6 +386,26 @@ static qboolean M_PixelToMenuCanvasCoord (int *x, int *y)
 	return within_display;
 }
 
+typedef struct
+{
+	int x, top, cols, rows, namecols;
+} menulistlayout_t;
+
+static qboolean M_ListLayout (menulistlayout_t *layout)
+{
+	float	 scale = CLAMP (1.0f, M_GetScale (), q_min ((float)glwidth / 320, (float)glheight / 200));
+	// Leave 10% on each side, including the cursor, scrollbar, header and footer.
+	int		 cols = q_max (24, (int)(0.8f * glwidth / scale / CHARACTER_SIZE) - 2);
+	int		 rows = q_max (3, (int)(0.8f * glheight / scale / CHARACTER_SIZE) - 8);
+	qboolean changed = cols != layout->cols || rows != layout->rows;
+	layout->x = 160 - cols * CHARACTER_SIZE / 2;
+	layout->top = 100 - rows * CHARACTER_SIZE / 2;
+	layout->cols = cols;
+	layout->rows = rows;
+	layout->namecols = CLAMP (8, cols * 2 / 5, 32);
+	return changed;
+}
+
 #define MENU_OPTION_STRING (str)
 
 /*
@@ -7046,12 +7066,6 @@ static void M_ServerModDownload_Key (int key)
 //=============================================================================
 /* MAPS MENU (from Ironwail) */
 
-#define MAPLIST_X		 8
-#define MAPLIST_TOP		 32
-#define MAPLIST_COLS	 (38 + 6)
-#define MAPLIST_NAMECOLS (14 + 4)
-#define MAPLIST_VIEWSIZE 19
-
 /*
 ================
 M_DrawQuakeBar
@@ -7095,13 +7109,14 @@ typedef struct
 
 static struct
 {
-	int			 cursor;
-	int			 scroll;
-	int			 numitems;
-	int			 mapcount; // not all items represent actual maps!
-	int			 prev_cursor;
-	menuticker_t ticker;
-	mapitem_t	*items;
+	int				 cursor;
+	int				 scroll;
+	int				 numitems;
+	int				 mapcount; // not all items represent actual maps!
+	int				 prev_cursor;
+	menuticker_t	 ticker;
+	menulistlayout_t layout;
+	mapitem_t		*items;
 	struct
 	{
 		int	 len;
@@ -7178,7 +7193,7 @@ static void M_Maps_ClearSearch (void)
 
 static int M_Maps_GetOverflow (void)
 {
-	return mapsmenu.numitems - MAPLIST_VIEWSIZE;
+	return mapsmenu.numitems - mapsmenu.layout.rows;
 }
 
 static void M_Maps_ClampScroll (void)
@@ -7188,24 +7203,33 @@ static void M_Maps_ClampScroll (void)
 
 static void M_Maps_AutoScroll (void)
 {
-	if (mapsmenu.numitems <= MAPLIST_VIEWSIZE)
+	if (mapsmenu.numitems <= mapsmenu.layout.rows)
 		return;
 	if (mapsmenu.cursor < mapsmenu.scroll)
 	{
 		mapsmenu.scroll = mapsmenu.cursor;
 		// show decorations right above the selected item (e.g. a section header)
-		while (mapsmenu.scroll > 0 && mapsmenu.scroll > mapsmenu.cursor - MAPLIST_VIEWSIZE + 1 && !M_Maps_IsSelectable (mapsmenu.scroll - 1))
+		while (mapsmenu.scroll > 0 && mapsmenu.scroll > mapsmenu.cursor - mapsmenu.layout.rows + 1 && !M_Maps_IsSelectable (mapsmenu.scroll - 1))
 			--mapsmenu.scroll;
 	}
-	else if (mapsmenu.cursor >= mapsmenu.scroll + MAPLIST_VIEWSIZE)
-		mapsmenu.scroll = mapsmenu.cursor - MAPLIST_VIEWSIZE + 1;
+	else if (mapsmenu.cursor >= mapsmenu.scroll + mapsmenu.layout.rows)
+		mapsmenu.scroll = mapsmenu.cursor - mapsmenu.layout.rows + 1;
 	M_Maps_ClampScroll ();
+}
+
+static void M_Maps_UpdateLayout (void)
+{
+	if (M_ListLayout (&mapsmenu.layout))
+	{
+		M_Maps_ClampScroll ();
+		M_Maps_AutoScroll ();
+	}
 }
 
 static void M_Maps_CenterCursor (void)
 {
-	if (mapsmenu.cursor >= MAPLIST_VIEWSIZE)
-		mapsmenu.scroll = mapsmenu.cursor - MAPLIST_VIEWSIZE / 2; // keep centered
+	if (mapsmenu.cursor >= mapsmenu.layout.rows)
+		mapsmenu.scroll = mapsmenu.cursor - mapsmenu.layout.rows / 2; // keep centered
 	else
 		mapsmenu.scroll = 0;
 	M_Maps_ClampScroll ();
@@ -7262,8 +7286,8 @@ static void M_Maps_UpdateMouseSelection (void)
 {
 	if (mapsmenu.cursor < mapsmenu.scroll)
 		M_Maps_SelectNextActive (mapsmenu.scroll, 1, false);
-	else if (mapsmenu.cursor >= mapsmenu.scroll + MAPLIST_VIEWSIZE)
-		M_Maps_SelectNextActive (mapsmenu.scroll + MAPLIST_VIEWSIZE - 1, -1, false);
+	else if (mapsmenu.cursor >= mapsmenu.scroll + mapsmenu.layout.rows)
+		M_Maps_SelectNextActive (mapsmenu.scroll + mapsmenu.layout.rows - 1, -1, false);
 }
 
 static void M_Maps_Init (void)
@@ -7305,6 +7329,7 @@ static void M_Maps_Init (void)
 	if (mapsmenu.cursor == -1)
 		mapsmenu.cursor = (active != -1) ? active : 0;
 
+	M_Maps_UpdateLayout ();
 	M_Maps_CenterCursor ();
 
 	mapsmenu.prev_cursor = mapsmenu.cursor;
@@ -7343,6 +7368,7 @@ static void M_Menu_Maps_Cmd_f (void)
 		}
 
 		mapsmenu.cursor = i;
+		M_Maps_UpdateLayout ();
 		M_Maps_CenterCursor ();
 		M_SetSkillMenuMap (mapname);
 		M_Menu_Skill_f ();
@@ -7355,11 +7381,11 @@ static void M_Maps_UpdateMouse (void)
 
 	if (scrollbar_grab || slider_grab)
 		return;
-	if (m_mouse_x < MAPLIST_X - CHARACTER_SIZE || m_mouse_x > MAPLIST_X + MAPLIST_COLS * CHARACTER_SIZE)
+	if (m_mouse_x < mapsmenu.layout.x - CHARACTER_SIZE || m_mouse_x > mapsmenu.layout.x + mapsmenu.layout.cols * CHARACTER_SIZE)
 		return;
 
-	yrel = m_mouse_y - MAPLIST_TOP;
-	numvis = q_min (mapsmenu.scroll + MAPLIST_VIEWSIZE, mapsmenu.numitems) - mapsmenu.scroll;
+	yrel = m_mouse_y - mapsmenu.layout.top;
+	numvis = q_min (mapsmenu.scroll + mapsmenu.layout.rows, mapsmenu.numitems) - mapsmenu.scroll;
 	if (!numvis || yrel < 0)
 		return;
 	i = yrel / CHARACTER_SIZE;
@@ -7420,11 +7446,12 @@ static void M_Maps_Draw (cb_context_t *cbx)
 	int			firstvismap, numvismaps;
 	int			namecols, desccols;
 
+	M_Maps_UpdateLayout ();
 	M_Maps_UpdateMouse ();
 
-	x = MAPLIST_X;
-	cols = MAPLIST_COLS;
-	namecols = MAPLIST_NAMECOLS;
+	x = mapsmenu.layout.x;
+	cols = mapsmenu.layout.cols;
+	namecols = mapsmenu.layout.namecols;
 	desccols = cols - 1 - namecols;
 
 	if (mapsmenu.prev_cursor != mapsmenu.cursor)
@@ -7438,16 +7465,16 @@ static void M_Maps_Draw (cb_context_t *cbx)
 	// to trigger scroll faster
 	M_Ticker_Update (&mapsmenu.ticker);
 
-	M_PrintWhite (cbx, x, CHARACTER_SIZE, "Levels");
-	M_DrawQuakeBar (cbx, x - CHARACTER_SIZE, 16, namecols + 1);
-	M_DrawQuakeBar (cbx, x + namecols * CHARACTER_SIZE, 16, cols + 1 - namecols);
+	M_PrintWhite (cbx, x, mapsmenu.layout.top - 24, "Levels");
+	M_DrawQuakeBar (cbx, x - CHARACTER_SIZE, mapsmenu.layout.top - 16, namecols + 1);
+	M_DrawQuakeBar (cbx, x + namecols * CHARACTER_SIZE, mapsmenu.layout.top - 16, cols + 1 - namecols);
 
-	y = MAPLIST_TOP;
+	y = mapsmenu.layout.top;
 
 	firstvismap = -1;
 	numvismaps = 0;
 	firstvis = mapsmenu.scroll;
-	numvis = q_min (firstvis + MAPLIST_VIEWSIZE, mapsmenu.numitems) - firstvis;
+	numvis = q_min (firstvis + mapsmenu.layout.rows, mapsmenu.numitems) - firstvis;
 	for (i = 0; i < numvis; i++)
 	{
 		int				 idx = i + firstvis;
@@ -7479,8 +7506,9 @@ static void M_Maps_Draw (cb_context_t *cbx)
 			{
 				if (!message) // still parsing, show a fully dotted line
 				{
-					memset (buf, '.' | 0x80, desccols);
-					buf[desccols] = '\0';
+					int dots = q_min (desccols, (int)sizeof (buf) - 1);
+					memset (buf, '.' | 0x80, dots);
+					buf[dots] = '\0';
 				}
 				else if (mapsmenu.search.len > 0)
 					COM_TintSubstring (message, mapsmenu.search.text, buf, sizeof (buf));
@@ -7507,23 +7535,24 @@ static void M_Maps_Draw (cb_context_t *cbx)
 	}
 
 	str = va ("%d-%d of %d", firstvismap + 1, firstvismap + numvismaps, mapsmenu.mapcount);
-	M_Print (cbx, x + (cols - strlen (str)) * CHARACTER_SIZE, 8, str);
+	M_Print (cbx, x + (cols - strlen (str)) * CHARACTER_SIZE, mapsmenu.layout.top - 24, str);
 
 	if (M_Maps_GetOverflow () > 0)
 	{
 		M_DrawScrollbar (
-			cbx, x + cols * CHARACTER_SIZE - CHARACTER_SIZE, y + CHARACTER_SIZE, (float)mapsmenu.scroll / (float)M_Maps_GetOverflow (), MAPLIST_VIEWSIZE - 2);
+			cbx, x + cols * CHARACTER_SIZE - CHARACTER_SIZE, y + CHARACTER_SIZE, (float)mapsmenu.scroll / (float)M_Maps_GetOverflow (),
+			mapsmenu.layout.rows - 2);
 
 		if (mapsmenu.scroll > 0)
 			M_DrawEllipsisBar (cbx, x, y - CHARACTER_SIZE, cols);
-		if (mapsmenu.scroll + MAPLIST_VIEWSIZE < mapsmenu.numitems)
-			M_DrawEllipsisBar (cbx, x, y + MAPLIST_VIEWSIZE * CHARACTER_SIZE, cols);
+		if (mapsmenu.scroll + mapsmenu.layout.rows < mapsmenu.numitems)
+			M_DrawEllipsisBar (cbx, x, y + mapsmenu.layout.rows * CHARACTER_SIZE, cols);
 	}
 
 	if (mapsmenu.search.len > 0)
 	{
 		int ofs = q_max (0, mapsmenu.search.len + 1 - namecols);
-		int cy = y + MAPLIST_VIEWSIZE * CHARACTER_SIZE + 4;
+		int cy = y + mapsmenu.layout.rows * CHARACTER_SIZE + 4;
 		M_DrawTextBox (cbx, x - CHARACTER_SIZE, cy - CHARACTER_SIZE, namecols, 1);
 		for (i = ofs; i < mapsmenu.search.len; i++)
 			Draw_Character (cbx, x + (i - ofs) * CHARACTER_SIZE, cy, mapsmenu.search.text[i]);
@@ -7592,10 +7621,10 @@ static qboolean M_Maps_ListKey (int key)
 		else
 		{
 			qboolean sel;
-			if (mapsmenu.cursor - mapsmenu.scroll < MAPLIST_VIEWSIZE - 1)
-				sel = M_Maps_SelectNextActive (mapsmenu.scroll + MAPLIST_VIEWSIZE - 1, 1, false);
+			if (mapsmenu.cursor - mapsmenu.scroll < mapsmenu.layout.rows - 1)
+				sel = M_Maps_SelectNextActive (mapsmenu.scroll + mapsmenu.layout.rows - 1, 1, false);
 			else
-				sel = M_Maps_SelectNextActive (mapsmenu.cursor + MAPLIST_VIEWSIZE - 1, 1, false);
+				sel = M_Maps_SelectNextActive (mapsmenu.cursor + mapsmenu.layout.rows - 1, 1, false);
 			if (!sel)
 				M_Maps_SelectNextActive (mapsmenu.numitems - 1, -1, false);
 		}
@@ -7612,7 +7641,7 @@ static qboolean M_Maps_ListKey (int key)
 			if (mapsmenu.cursor > mapsmenu.scroll)
 				sel = M_Maps_SelectNextActive (mapsmenu.scroll, -1, false);
 			else
-				sel = M_Maps_SelectNextActive (mapsmenu.cursor - MAPLIST_VIEWSIZE + 1, -1, false);
+				sel = M_Maps_SelectNextActive (mapsmenu.cursor - mapsmenu.layout.rows + 1, -1, false);
 			if (!sel)
 				M_Maps_SelectNextActive (0, 1, false);
 		}
@@ -7659,6 +7688,7 @@ static qboolean M_Maps_ListKey (int key)
 
 static void M_Maps_Key (int key)
 {
+	M_Maps_UpdateLayout ();
 	if (M_Maps_ListKey (key))
 		return;
 

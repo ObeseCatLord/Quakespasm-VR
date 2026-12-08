@@ -470,7 +470,7 @@ extern sizebuf_t cmd_text;		 // pending console/config commands
 
 typedef struct filelist_item_s
 {
-	char					name[32];
+	char					name[MAX_QPATH];
 	struct filelist_item_s *next;
 } filelist_item_t;
 

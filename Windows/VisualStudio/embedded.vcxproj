@@ -10,6 +10,12 @@
       <Platform>x64</Platform>
     </ProjectConfiguration>
   </ItemGroup>
+  <PropertyGroup>
+    <PakDir>$(MSBuildThisFileDirectory)..\..\Misc\vq_pak</PakDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <PakAsset Include="$([System.IO.File]::ReadAllText('$(PakDir)\vq_pak_contents.txt').Trim().Replace('%0D','').Split('%0A'))" />
+  </ItemGroup>
   <ItemGroup>
     <CustomBuild Include="..\..\Shaders\alias.vert">
       <FileType>Document</FileType>
@@ -239,18 +245,10 @@ $(VULKAN_SDK)\bin\spirv-opt.exe -Os --canonicalize-ids --strip-debug "$(Solution
     <CustomBuild Include="..\..\Shaders\ssao_mip_shared.comp">
       <AdditionalInputs>$(SolutionDir)..\..\Shaders\ssao_mip_shared.inc;$(SolutionDir)..\..\Shaders\gtao.inc;%(AdditionalInputs)</AdditionalInputs>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(VULKAN_SDK)\bin\glslangValidator.exe --target-env vulkan1.1 -g -V "%(FullPath)" -o "$(SolutionDir)..\..\Shaders\Compiled\Debug\%(Filename)%(Extension).spv"
-"$(SolutionDir)\Build-bintoc\$(PlatformShortName)\$(Configuration)\bintoc.exe" "$(SolutionDir)..\..\Shaders\Compiled\Debug\%(Filename)%(Extension).spv" %(Filename)%(Extension)_spv "$(SolutionDir)..\..\Shaders\Compiled\Debug\%(Filename)%(Extension).c"</Command>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(VULKAN_SDK)\bin\glslangValidator.exe --target-env vulkan1.1 -V "%(FullPath)" -o "$(SolutionDir)..\..\Shaders\Compiled\Release\%(Filename)%(Extension).spv"
-"$(SolutionDir)\Build-bintoc\$(PlatformShortName)\$(Configuration)\bintoc.exe" "$(SolutionDir)..\..\Shaders\Compiled\Release\%(Filename)%(Extension).spv" %(Filename)%(Extension)_spv "$(SolutionDir)..\..\Shaders\Compiled\Release\%(Filename)%(Extension).c"</Command>
     </CustomBuild>
     <CustomBuild Include="..\..\Shaders\ssao_mip_fp16.comp">
       <AdditionalInputs>$(SolutionDir)..\..\Shaders\ssao_mip.inc;$(SolutionDir)..\..\Shaders\gtao.inc;%(AdditionalInputs)</AdditionalInputs>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(VULKAN_SDK)\bin\glslangValidator.exe --target-env vulkan1.1 -g -V "%(FullPath)" -o "$(SolutionDir)..\..\Shaders\Compiled\Debug\%(Filename)%(Extension).spv"
-"$(SolutionDir)\Build-bintoc\$(PlatformShortName)\$(Configuration)\bintoc.exe" "$(SolutionDir)..\..\Shaders\Compiled\Debug\%(Filename)%(Extension).spv" %(Filename)%(Extension)_spv "$(SolutionDir)..\..\Shaders\Compiled\Debug\%(Filename)%(Extension).c"</Command>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(VULKAN_SDK)\bin\glslangValidator.exe --target-env vulkan1.1 -V "%(FullPath)" -o "$(SolutionDir)..\..\Shaders\Compiled\Release\%(Filename)%(Extension).spv"
-"$(SolutionDir)\Build-bintoc\$(PlatformShortName)\$(Configuration)\bintoc.exe" "$(SolutionDir)..\..\Shaders\Compiled\Release\%(Filename)%(Extension).spv" %(Filename)%(Extension)_spv "$(SolutionDir)..\..\Shaders\Compiled\Release\%(Filename)%(Extension).c"</Command>
     </CustomBuild>
     <CustomBuild Include="..\..\Shaders\ssao_mip_shared_fp16.comp">
       <AdditionalInputs>$(SolutionDir)..\..\Shaders\ssao_mip_shared.inc;$(SolutionDir)..\..\Shaders\gtao.inc;%(AdditionalInputs)</AdditionalInputs>
@@ -263,10 +261,6 @@ $(VULKAN_SDK)\bin\spirv-opt.exe -Os --canonicalize-ids --strip-debug "$(Solution
     <CustomBuild Include="..\..\Shaders\ssao_mip_msaa.comp">
       <AdditionalInputs>$(SolutionDir)..\..\Shaders\ssao_mip.inc;$(SolutionDir)..\..\Shaders\gtao.inc;%(AdditionalInputs)</AdditionalInputs>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(VULKAN_SDK)\bin\glslangValidator.exe --target-env vulkan1.1 -g -V "%(FullPath)" -o "$(SolutionDir)..\..\Shaders\Compiled\Debug\%(Filename)%(Extension).spv"
-"$(SolutionDir)\Build-bintoc\$(PlatformShortName)\$(Configuration)\bintoc.exe" "$(SolutionDir)..\..\Shaders\Compiled\Debug\%(Filename)%(Extension).spv" %(Filename)%(Extension)_spv "$(SolutionDir)..\..\Shaders\Compiled\Debug\%(Filename)%(Extension).c"</Command>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(VULKAN_SDK)\bin\glslangValidator.exe --target-env vulkan1.1 -V "%(FullPath)" -o "$(SolutionDir)..\..\Shaders\Compiled\Release\%(Filename)%(Extension).spv"
-"$(SolutionDir)\Build-bintoc\$(PlatformShortName)\$(Configuration)\bintoc.exe" "$(SolutionDir)..\..\Shaders\Compiled\Release\%(Filename)%(Extension).spv" %(Filename)%(Extension)_spv "$(SolutionDir)..\..\Shaders\Compiled\Release\%(Filename)%(Extension).c"</Command>
     </CustomBuild>
     <CustomBuild Include="..\..\Shaders\ssao_mip_shared_msaa.comp">
       <AdditionalInputs>$(SolutionDir)..\..\Shaders\ssao_mip_shared.inc;$(SolutionDir)..\..\Shaders\gtao.inc;%(AdditionalInputs)</AdditionalInputs>
@@ -279,10 +273,6 @@ $(VULKAN_SDK)\bin\spirv-opt.exe -Os --canonicalize-ids --strip-debug "$(Solution
     <CustomBuild Include="..\..\Shaders\ssao_mip_msaa_fp16.comp">
       <AdditionalInputs>$(SolutionDir)..\..\Shaders\ssao_mip.inc;$(SolutionDir)..\..\Shaders\gtao.inc;%(AdditionalInputs)</AdditionalInputs>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(VULKAN_SDK)\bin\glslangValidator.exe --target-env vulkan1.1 -g -V "%(FullPath)" -o "$(SolutionDir)..\..\Shaders\Compiled\Debug\%(Filename)%(Extension).spv"
-"$(SolutionDir)\Build-bintoc\$(PlatformShortName)\$(Configuration)\bintoc.exe" "$(SolutionDir)..\..\Shaders\Compiled\Debug\%(Filename)%(Extension).spv" %(Filename)%(Extension)_spv "$(SolutionDir)..\..\Shaders\Compiled\Debug\%(Filename)%(Extension).c"</Command>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(VULKAN_SDK)\bin\glslangValidator.exe --target-env vulkan1.1 -V "%(FullPath)" -o "$(SolutionDir)..\..\Shaders\Compiled\Release\%(Filename)%(Extension).spv"
-"$(SolutionDir)\Build-bintoc\$(PlatformShortName)\$(Configuration)\bintoc.exe" "$(SolutionDir)..\..\Shaders\Compiled\Release\%(Filename)%(Extension).spv" %(Filename)%(Extension)_spv "$(SolutionDir)..\..\Shaders\Compiled\Release\%(Filename)%(Extension).c"</Command>
     </CustomBuild>
     <CustomBuild Include="..\..\Shaders\ssao_mip_shared_msaa_fp16.comp">
       <AdditionalInputs>$(SolutionDir)..\..\Shaders\ssao_mip_shared.inc;$(SolutionDir)..\..\Shaders\gtao.inc;%(AdditionalInputs)</AdditionalInputs>
@@ -299,10 +289,6 @@ $(VULKAN_SDK)\bin\spirv-opt.exe -Os --canonicalize-ids --strip-debug "$(Solution
     <CustomBuild Include="..\..\Shaders\ssao_filter_fp16.comp">
       <AdditionalInputs>$(SolutionDir)..\..\Shaders\ssao_filter.inc;$(SolutionDir)..\..\Shaders\gtao.inc;%(AdditionalInputs)</AdditionalInputs>
       <FileType>Document</FileType>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(VULKAN_SDK)\bin\glslangValidator.exe --target-env vulkan1.1 -g -V "%(FullPath)" -o "$(SolutionDir)..\..\Shaders\Compiled\Debug\%(Filename)%(Extension).spv"
-"$(SolutionDir)\Build-bintoc\$(PlatformShortName)\$(Configuration)\bintoc.exe" "$(SolutionDir)..\..\Shaders\Compiled\Debug\%(Filename)%(Extension).spv" %(Filename)%(Extension)_spv "$(SolutionDir)..\..\Shaders\Compiled\Debug\%(Filename)%(Extension).c"</Command>
-      <Command Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(VULKAN_SDK)\bin\glslangValidator.exe --target-env vulkan1.1 -V "%(FullPath)" -o "$(SolutionDir)..\..\Shaders\Compiled\Release\%(Filename)%(Extension).spv"
-"$(SolutionDir)\Build-bintoc\$(PlatformShortName)\$(Configuration)\bintoc.exe" "$(SolutionDir)..\..\Shaders\Compiled\Release\%(Filename)%(Extension).spv" %(Filename)%(Extension)_spv "$(SolutionDir)..\..\Shaders\Compiled\Release\%(Filename)%(Extension).c"</Command>
     </CustomBuild>
     <CustomBuild Include="..\..\Shaders\ssao_composite_msaa.frag">
       <AdditionalInputs>$(SolutionDir)..\..\Shaders\ssao_composite.inc;%(AdditionalInputs)</AdditionalInputs>
@@ -730,7 +716,7 @@ $(VULKAN_SDK)\bin\spirv-opt.exe -Os --canonicalize-ids --strip-debug "$(Solution
       <Command>"$(SolutionDir)Build-mkpak\$(Platform)\$(Configuration)\mkpak.exe" "$(SolutionDir)..\..\Quake\vkquake.pak" "$(SolutionDir)..\..\Misc\vq_pak" "$(SolutionDir)..\..\Misc\vq_pak\vq_pak_contents.txt"
 "$(SolutionDir)Build-bintoc\$(Platform)\$(Configuration)\bintoc.exe" -c "$(SolutionDir)..\..\Quake\vkquake.pak" vkquake.pak "$(SolutionDir)..\..\Quake\embedded_pak.c"</Command>
       <Outputs>$(SolutionDir)..\..\Quake\vkquake.pak;$(SolutionDir)..\..\Quake\embedded_pak.c</Outputs>
-      <AdditionalInputs>$(SolutionDir)..\..\Misc\vq_pak\gfx\conback.png;$(SolutionDir)..\..\Misc\vq_pak\gfx\crosshair-020.png;$(SolutionDir)..\..\Misc\vq_pak\gfx\crosshair-000.png;$(SolutionDir)..\..\Misc\vq_pak\gfx\crosshair-001.png;$(SolutionDir)..\..\Misc\vq_pak\gfx\crosshair-021.png;$(SolutionDir)..\..\Misc\vq_pak\gfx\crosshair-148.png;$(SolutionDir)..\..\Misc\vq_pak\gfx\mainmenu2.lmp;$(SolutionDir)..\..\Misc\vq_pak\gfx\p_mods.png;$(SolutionDir)..\..\Misc\vq_pak\gfx\sp_maps.lmp;$(SolutionDir)..\..\Misc\vq_pak\maps\e1m1@c49d.ent;$(SolutionDir)..\..\Misc\vq_pak\maps\e1m2@0caa.ent;$(SolutionDir)..\..\Misc\vq_pak\maps\e1m4@958e.ent;$(SolutionDir)..\..\Misc\vq_pak\maps\e2m2@fbfe.ent;$(SolutionDir)..\..\Misc\vq_pak\maps\e2m3@237a.ent;$(SolutionDir)..\..\Misc\vq_pak\maps\e2m7@10a8.ent;$(SolutionDir)..\..\Misc\vq_pak\maps\r2m3@63f4.ent;$(SolutionDir)..\..\Misc\vq_pak\maps\r2m3@76ec.ent;$(SolutionDir)..\..\Misc\vq_pak\default.cfg;$(SolutionDir)Build-mkpak\$(Platform)\$(Configuration)\mkpak.exe;$(SolutionDir)Build-bintoc\$(Platform)\$(Configuration)\bintoc.exe</AdditionalInputs>
+      <AdditionalInputs>@(PakAsset->'$(PakDir)\%(Identity)');$(SolutionDir)Build-mkpak\$(Platform)\$(Configuration)\mkpak.exe;$(SolutionDir)Build-bintoc\$(Platform)\$(Configuration)\bintoc.exe</AdditionalInputs>
     </CustomBuild>
     <CustomBuild Include="..\..\Shaders\hidden_area.vert">
       <FileType>Document</FileType>
@@ -837,6 +823,11 @@ $(VULKAN_SDK)\bin\spirv-opt.exe -Os --canonicalize-ids --strip-debug "$(Solution
       <AdditionalInputs>$(SolutionDir)..\..\Shaders\globals.inc</AdditionalInputs>
     </CustomBuild>
   </ItemDefinitionGroup>
+  <ItemGroup>
+    <CustomBuild Update="..\..\Shaders\ssao_mip*.comp;..\..\Shaders\ssao_*_fp16.comp">
+      <Command>$([System.String]::Copy('%(CustomBuild.Command)').Replace(' -V ', ' --target-env vulkan1.1 -V '))</Command>
+    </CustomBuild>
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="mkpak.vcxproj">
       <Project>{5b3a2c1d-9e4f-4b2a-a123-0f1e2d3c4b5a}</Project>

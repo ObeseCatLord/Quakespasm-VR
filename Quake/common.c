@@ -1271,14 +1271,14 @@ void MSG_WriteUInt64 (sizebuf_t *sb, unsigned long long c)
 { // 0* 10*,*, 110*,*,* etc, up to 0xff followed by 8 continuation bytes
 	byte			  *buf;
 	int				   b = 0;
-	unsigned long long l = 128;
-	while (c > l - 1u)
+	unsigned long long high = c;
+	while (b < 8 && high >= (0x80u >> b))
 	{ // count the extra bytes we need
 		b++;
-		l <<= 7; // each byte we add gains 8 bits, but we spend one on length.
+		high >>= 8;
 	}
 	buf = (byte *)SZ_GetSpace (sb, 1 + b);
-	*buf++ = 0xffu << (8 - b) | (c >> (b * 8));
+	*buf++ = (byte)((0xffu << (8 - b)) | high);
 	while (b-- > 0)
 		*buf++ = (c >> (b * 8)) & 0xff;
 }
@@ -1287,7 +1287,7 @@ void MSG_WriteInt64 (sizebuf_t *sb, long long c)
 	if (c < 0)
 		MSG_WriteUInt64 (sb, ((unsigned long long)(-1 - c) << 1) | 1);
 	else
-		MSG_WriteUInt64 (sb, c << 1);
+		MSG_WriteUInt64 (sb, (unsigned long long)c << 1);
 }
 
 void MSG_WriteFloat (sizebuf_t *sb, float f)
@@ -1412,72 +1412,41 @@ void MSG_BeginReading (void)
 	msg_badread = false;
 }
 
-// returns -1 and sets msg_badread if no more characters are available
-int MSG_ReadChar (void)
+// vkQuake requires a little-endian host. Copy scalars to allow unaligned input.
+static qboolean MSG_ReadScalar (void *value, int size)
 {
-	int c;
-
-	if (msg_readcount + 1 > net_message.cursize)
+	if (size > net_message.cursize - msg_readcount)
 	{
 		msg_badread = true;
-		return -1;
+		return false;
 	}
+	memcpy (value, net_message.data + msg_readcount, size);
+	msg_readcount += size;
+	return true;
+}
 
-	c = (signed char)net_message.data[msg_readcount];
-	msg_readcount++;
-
-	return c;
+int MSG_ReadChar (void)
+{
+	int8_t value;
+	return MSG_ReadScalar (&value, sizeof (value)) ? value : -1;
 }
 
 int MSG_ReadByte (void)
 {
-	int c;
-
-	if (msg_readcount + 1 > net_message.cursize)
-	{
-		msg_badread = true;
-		return -1;
-	}
-
-	c = (unsigned char)net_message.data[msg_readcount];
-	msg_readcount++;
-
-	return c;
+	uint8_t value;
+	return MSG_ReadScalar (&value, sizeof (value)) ? value : -1;
 }
 
 int MSG_ReadShort (void)
 {
-	int c;
-
-	if (msg_readcount + 2 > net_message.cursize)
-	{
-		msg_badread = true;
-		return -1;
-	}
-
-	c = (short)(net_message.data[msg_readcount] + (net_message.data[msg_readcount + 1] << 8));
-
-	msg_readcount += 2;
-
-	return c;
+	int16_t value;
+	return MSG_ReadScalar (&value, sizeof (value)) ? value : -1;
 }
 
 int MSG_ReadLong (void)
 {
-	uint32_t c;
-
-	if (msg_readcount + 4 > net_message.cursize)
-	{
-		msg_badread = true;
-		return -1;
-	}
-
-	c = (uint32_t)net_message.data[msg_readcount] + ((uint32_t)(net_message.data[msg_readcount + 1]) << 8) +
-		((uint32_t)(net_message.data[msg_readcount + 2]) << 16) + ((uint32_t)(net_message.data[msg_readcount + 3]) << 24);
-
-	msg_readcount += 4;
-
-	return c;
+	int32_t value;
+	return MSG_ReadScalar (&value, sizeof (value)) ? value : -1;
 }
 
 unsigned long long MSG_ReadUInt64 (void)
@@ -1490,9 +1459,9 @@ unsigned long long MSG_ReadUInt64 (void)
 		v -= l;
 		b++;
 	}
-	r = v << (b * 8);
+	r = v;
 	while (b-- > 0)
-		r |= MSG_ReadByte () << (b * 8);
+		r = (r << 8) | (byte)MSG_ReadByte ();
 	return r;
 }
 long long MSG_ReadInt64 (void)
@@ -1506,46 +1475,14 @@ long long MSG_ReadInt64 (void)
 
 float MSG_ReadFloat (void)
 {
-	union
-	{
-		byte  b[4];
-		float f;
-		int	  l;
-	} dat;
-
-	// Private command headers may end before the diagnostic time or angles.
-	// Keep float reads inside the message just like the integer primitives.
-	if (msg_readcount < 0 || msg_readcount > net_message.cursize || net_message.cursize - msg_readcount < 4)
-	{
-		msg_badread = true;
-		return -1;
-	}
-
-	dat.b[0] = net_message.data[msg_readcount];
-	dat.b[1] = net_message.data[msg_readcount + 1];
-	dat.b[2] = net_message.data[msg_readcount + 2];
-	dat.b[3] = net_message.data[msg_readcount + 3];
-	msg_readcount += 4;
-
-	dat.l = LittleLong (dat.l);
-
-	return dat.f;
+	float value;
+	return MSG_ReadScalar (&value, sizeof (value)) ? value : -1;
 }
-float MSG_ReadDouble (void)
+
+double MSG_ReadDouble (void)
 {
-	union
-	{
-		double	 f;
-		uint64_t l;
-	} dat;
-
-	dat.l = ((uint64_t)net_message.data[msg_readcount] << 0) | ((uint64_t)net_message.data[msg_readcount + 1] << 8) |
-			((uint64_t)net_message.data[msg_readcount + 2] << 16) | ((uint64_t)net_message.data[msg_readcount + 3] << 24) |
-			((uint64_t)net_message.data[msg_readcount + 4] << 32) | ((uint64_t)net_message.data[msg_readcount + 5] << 40) |
-			((uint64_t)net_message.data[msg_readcount + 6] << 48) | ((uint64_t)net_message.data[msg_readcount + 7] << 56);
-	msg_readcount += 8;
-
-	return dat.f;
+	double value;
+	return MSG_ReadScalar (&value, sizeof (value)) ? value : -1;
 }
 
 const char *MSG_ReadStringBuffer (char *string, size_t string_size)

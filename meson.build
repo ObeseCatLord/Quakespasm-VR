@@ -12,7 +12,7 @@ cpp = meson.get_compiler('cpp')
 add_project_arguments(cc.get_supported_arguments('-fno-omit-frame-pointer', '/Oy-'), language: 'c')
 
 # Ask linker not to locate uninitialized variables into COMMON (will use .bss then) to avoid macOS link issue
-add_project_arguments('-fno-common', language: 'c')
+add_project_arguments(cc.get_supported_arguments('-fno-common'), language: 'c')
 
 if host_machine.system() == 'windows'
     foreach native : [true, false]
@@ -122,7 +122,7 @@ has_canonicalize_ids_spirv_opt = (run_test_canonicalize_ids_spirv_opt.stdout().s
 bintoc = executable('bintoc', ['Shaders/bintoc.c'], native: true)
 mkpak = executable('mkpak', ['Misc/vq_pak/mkpak.c'], native: true)
 
-if (build_machine.system() == 'darwin') or get_option('buildtype').startswith('debug')
+if (host_machine.system() == 'darwin') or get_option('buildtype').startswith('debug')
     spirv_opt_args = [] # MoltenVK spirv-cross has a bug that breaks optimized shaders
 else
     if not has_canonicalize_ids_spirv_opt
@@ -484,7 +484,7 @@ if host_machine.system() == 'windows'
     import('fs').copyfile('Windows/SDL3/lib64/SDL3.dll')
 endif
 
-if build_machine.system() == 'darwin'
+if host_machine.system() == 'darwin'
     # MoltenVK is linked directly by default. -Duse_vulkan_loader=enabled links the
     # Vulkan loader instead, so the driver can be chosen with VK_DRIVER_FILES.
     vulkan_dep = dependency('vulkan', version: '>=1.4.341', required : get_option('use_vulkan_loader'))
