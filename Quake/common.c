@@ -3651,6 +3651,7 @@ void COM_SwitchGame (const char *paths)
 
 	LOC_Load ();
 	VID_Lock ();
+	Cbuf_AddText ("unaliasall\n");
 	SV_ResetProtocolDefaults ();
 	{
 		/* Non-archived cvars that mods' quake.rc set; the next mod gets the

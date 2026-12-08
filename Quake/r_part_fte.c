@@ -6718,6 +6718,8 @@ void PScript_UpdateParticlesSetupTask (void *unused)
 		CL_RegisterParticles ();
 		PScript_RecalculateSkyTris ();
 
+		Q_UNUSED (pe_defaulttrail);
+
 		for (j = 0; j < numparticletypes; j++)
 		{
 			// set the fallback
