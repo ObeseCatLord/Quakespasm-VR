@@ -544,19 +544,29 @@ static void check_hand_grip(vrxr_frame_t *frame, int hand) {
 	for (int i=0;i<3;++i) dot+=grip->matrix[i][2]*aim.matrix[i][2];
 	if (!std::isfinite(dot)) return;
 	const float degrees=std::acos(std::fmax(-1.0f,std::fmin(1.0f,dot)))*57.2957795f;
+	/* Touch-family (Quest, also through WiVRn) and simple/hand profiles: the
+	 * spec grip pose runs steeply along the handle, and runtimes disagree on it
+	 * by tens of degrees, so the weapon takes its direction from the aim pose,
+	 * which OpenXR defines as where the controller points. Index keeps its
+	 * verified grip; anything else switches only for a hand-like grip. */
+	const int profile=frame->hands[hand].profile; /* set by input_for_hand first */
 	const bool was=g.aimHandGrip[hand];
-	if (!was && degrees>78.0f) g.aimHandGrip[hand]=true;
+	if (profile==VRXR_PROFILE_TOUCH || profile==VRXR_PROFILE_SIMPLE) g.aimHandGrip[hand]=true;
+	else if (!was && degrees>78.0f) g.aimHandGrip[hand]=true;
 	else if (was && degrees<65.0f) g.aimHandGrip[hand]=false;
 	if (g.aimLogPending[hand] || was!=g.aimHandGrip[hand]) {
-		char line[160]; std::snprintf(line,sizeof(line),"OpenXR: %s grip is %.0f degrees from aim; weapon follows the %s",
-			names[hand],degrees,g.aimHandGrip[hand]?"aim ray (hand-like grip)":"grip");
+		char line[192]; std::snprintf(line,sizeof(line),"OpenXR: %s grip is %.0f degrees from aim; weapon follows the %s",
+			names[hand],degrees,!g.aimHandGrip[hand]?"grip":(profile==VRXR_PROFILE_TOUCH||profile==VRXR_PROFILE_SIMPLE)?
+			"aim ray (Touch/simple profile)":"aim ray (hand-like grip)");
 		say(line); g.aimLogPending[hand]=false;
 	}
 	if (!g.aimHandGrip[hand]) return;
-	aim.connected=grip->connected;
-	std::memcpy(aim.serial,grip->serial,sizeof(aim.serial));
-	*grip=aim;
-	VRXR_HandAimToGrip(grip);
+	/* Rotation from the aim ray, converted to the grip convention; the grip's
+	 * position stays, so the weapon does not shift within the hand. */
+	VRXR_HandAimToGrip(&aim);
+	for (int r=0;r<3;++r)
+		for (int c=0;c<3;++c)
+			grip->matrix[r][c]=aim.matrix[r][c];
 }
 static int profile_for_hand(int hand) {
 	XrInteractionProfileState profile = { XR_TYPE_INTERACTION_PROFILE_STATE };
