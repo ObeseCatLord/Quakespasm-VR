@@ -438,6 +438,7 @@ struct qcvm_s
 	unsigned int   progshash; // folded file md4
 	byte           progssha256[32]; // original on-disk bytes, before byte swapping
 	unsigned int   progssize; // file size (bytes)
+	qboolean hrot_sickle_program;
 	qboolean bonk_hammer_program; // exact image/ABI admission, once per load
 	int bonk_skin_scope_depth; // first existing function frame, zero when inactive
 	float bonk_skin_unscoped;

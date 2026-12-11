@@ -139,26 +139,54 @@ static qboolean VR_InputBonkOffered (void)
 }
 static qboolean VR_InputBonkPhysicalAllowed (void);
 
-static qboolean VR_InputGestureMeleeProfile (vr_melee_gesture_profile_t *profile)
+static qboolean VR_InputHrotOffered (void)
+{
+	return cl.protocol_qsvr == QSVR_PROTOCOL_PINNED &&
+		cl.vr_weapon_contact_profile == VR_WEAPON_CONTACT_PROFILE_HROT &&
+		(cl.vr_weapon_contact_mode & VR_WEAPON_CONTACT_CAP_MELEE) != 0;
+}
+
+static qmodel_t *VR_InputMeleeViewmodel (void)
 {
 	const int index = cl.stats[STAT_WEAPON];
 	qmodel_t *model;
-	if (!profile || !V_TrackedSessionActive () || !VR_InputControllerAim () ||
+	if (!V_TrackedSessionActive () || !VR_InputControllerAim () ||
 		!isfinite (vr_immersive_melee.value) || vr_immersive_melee.value == 0 ||
 		cls.state != ca_connected || cls.signon != SIGNONS || cls.demoplayback ||
 		cl.intermission || cl.stats[STAT_HEALTH] <= 0 ||
 		index < 1 || index >= MAX_MODELS)
-		return false;
+		return NULL;
 	model = cl.model_precache[index];
-	if (model)
-	{
-		const mod_held_melee_recipe_t *recipe = Mod_GetHeldMeleeRecipe (model->name);
-		if (recipe && recipe->contact_profile == VR_WEAPON_CONTACT_PROFILE_BONK &&
-			!VR_InputBonkOffered ())
-			return false;
-	}
-	return model && !model->needload && model->type == mod_alias &&
-		VR_WeaponCalibrationLookupMelee (model->name, profile);
+	return model && !model->needload && model->type == mod_alias ? model : NULL;
+}
+
+static qboolean VR_InputHrotMeleeAuthorized (void)
+{
+	const qmodel_t *model = VR_InputMeleeViewmodel ();
+	vr_melee_gesture_profile_t profile = {0};
+
+	if (!VR_InputHrotOffered () || cl.stats[STAT_ACTIVEWEAPON] != IT_AXE ||
+		!model || model != cl.viewent.model || !Mod_HrotSickleSourceCRC (model))
+		return false;
+	/* The offer supplies the default. An explicit per-model disable wins. */
+	VR_WeaponCalibrationLookupMelee (model->name, &profile);
+	return !profile.has_enabled || profile.enabled;
+}
+
+static qboolean VR_InputGestureMeleeProfile (vr_melee_gesture_profile_t *profile)
+{
+	const qmodel_t *model = VR_InputMeleeViewmodel ();
+	const mod_held_melee_recipe_t *recipe;
+
+	/* HROT sends physical contact only. Leave the native trigger available
+	 * until the outgoing command is checked after CSQC. */
+	if (!profile || !model || Mod_HrotSickleSourceCRC (model))
+		return false;
+	recipe = Mod_GetHeldMeleeRecipe (model->name);
+	if (recipe && recipe->contact_profile == VR_WEAPON_CONTACT_PROFILE_BONK &&
+		!VR_InputBonkOffered ())
+		return false;
+	return VR_WeaponCalibrationLookupMelee (model->name, profile);
 }
 
 qboolean VR_InputGestureMeleeActive (void)
@@ -174,6 +202,8 @@ static qboolean VR_InputPhysicalMeleeAllowed (void)
 }
 static qboolean VR_InputMeleeAuthorized (void)
 {
+	if (VR_InputHrotOffered ())
+		return VR_InputHrotMeleeAuthorized ();
 	return cl.protocol_qsvr == QSVR_PROTOCOL_PINNED &&
 		(cl.vr_weapon_contact_mode & VR_WEAPON_CONTACT_CAP_MELEE) != 0 &&
 		(cl.vr_weapon_contact_profile == VR_WEAPON_CONTACT_PROFILE_STOCK ||
@@ -1666,6 +1696,7 @@ static qboolean VR_InputSelectedStockAxe (int *modelindex_out,
 		VR_WEAPON_CONTACT_PROFILE_ALK;
 	const qboolean copper = cl.vr_weapon_contact_profile ==
 		VR_WEAPON_CONTACT_PROFILE_COPPER;
+	const qboolean hrot = VR_InputHrotOffered ();
 	const char *modelname = alkaline ? "progs/v_alkaxe20fps.mdl" :
 		"progs/v_axe.mdl";
 	qmodel_t *model;
@@ -1689,11 +1720,12 @@ static qboolean VR_InputSelectedStockAxe (int *modelindex_out,
 		return false;
 	model = cl.model_precache[modelindex];
 	if (!model || model->needload || model != cl.viewent.model ||
-		(!copper && strcmp (model->name, modelname)) || skin < 0)
+		(!hrot && !copper && strcmp (model->name, modelname)) || skin < 0)
 		return false;
 	geometry = (aliashdr_t *)Mod_Extradata_CheckSkin (model, skin);
 	if (!geometry || geometry->poseverttype != PV_QUAKE1 ||
-		!(copper ? Mod_GetCopperAxeEdge (model, skin, &edge) :
+		!(hrot ? Mod_GetHrotSickleEdge (model, geometry, skin, &edge) :
+		  copper ? Mod_GetCopperAxeEdge (model, skin, &edge) :
 		  alkaline ? Mod_GetAlkalineAxeEdge (model, skin, &edge) :
 			Mod_GetStockAxeEdge (model, skin, &edge)) || !edge.valid)
 		return false;
@@ -1711,17 +1743,30 @@ static qboolean VR_InputSelectedStockAxe (int *modelindex_out,
 qboolean VR_InputMeleeReadyPose (const entity_t *entity,
 	const aliashdr_t *geometry, int *pose_out)
 {
+	const qmodel_t *model = VR_InputMeleeViewmodel ();
 	vr_melee_gesture_profile_t profile;
 	int ready_frame, pose, surfaces = 0;
-	if (entity != &cl.viewent || !geometry || !pose_out ||
-		!VR_InputGestureMeleeProfile (&profile) ||
-		entity->model != cl.model_precache[cl.stats[STAT_WEAPON]] ||
-		geometry->numframes < 1 ||
-		geometry != Mod_Extradata_CheckSkin (entity->model, entity->skinnum))
+	if (entity != &cl.viewent || !geometry || !pose_out || !model ||
+		entity->model != model || geometry->numframes < 1)
 		return false;
-	ready_frame = profile.ready_frame;
-	if (ready_frame < 0 || ready_frame >= geometry->numframes)
-		ready_frame = 0;
+	if (Mod_HrotSickleSourceCRC (model))
+	{
+		stockaxe_edge_t edge;
+		if (!VR_InputHrotMeleeAuthorized () ||
+			geometry != Mod_Extradata_CheckSkin (entity->model, entity->skinnum) ||
+			!Mod_GetHrotSickleEdge (model, geometry, entity->skinnum, &edge))
+			return false;
+		ready_frame = HROT_SICKLE_READY_FRAME;
+	}
+	else
+	{
+		if (!VR_InputGestureMeleeProfile (&profile) ||
+			geometry != Mod_Extradata_CheckSkin (entity->model, entity->skinnum))
+			return false;
+		ready_frame = profile.ready_frame;
+		if (ready_frame < 0 || ready_frame >= geometry->numframes)
+			ready_frame = 0;
+	}
 	pose = geometry->frames[ready_frame].firstpose;
 	for (const aliashdr_t *surface = geometry; surface; surface = surface->nextsurface)
 	{
@@ -2585,6 +2630,7 @@ static qboolean VR_InputPrepareMeleeContact (usercmd_t *pending,
 	const stockaxe_edge_t *edge, qboolean held_mesh,
 	const vec3_t body_base, const vec3_t body_tip, float mapping_yaw)
 {
+	const qboolean hrot = !held_mesh && VR_InputHrotOffered ();
 	vr_weapon_contact_t contact;
 	vrxr_device_t controller;
 	const vrxr_device_t *device;
@@ -2592,7 +2638,7 @@ static qboolean VR_InputPrepareMeleeContact (usercmd_t *pending,
 	float units_per_metre, point_speed;
 	int weapon;
 
-	if ((!VR_InputPhysicalMeleeAllowed () && !VR_InputBonkPhysicalAllowed ()) ||
+	if ((!hrot && !VR_InputPhysicalMeleeAllowed () && !VR_InputBonkPhysicalAllowed ()) ||
 		!pending || !frame || hand < 0 || hand > 1 || !model || !geometry ||
 		(!held_mesh && (!edge || !edge->valid)) || !body_base || !body_tip ||
 		!VR_InputWireVec (body_base) || !VR_InputWireVec (body_tip) ||
@@ -2652,6 +2698,21 @@ static qboolean VR_InputPrepareMeleeContact (usercmd_t *pending,
 	VectorAdd (grip, body_base, contact.base[hand]);
 	VectorAdd (grip, body_tip, contact.tip[hand]);
 	contact.speed[hand] = point_speed;
+	if (hrot)
+	{
+		const float max_offset = 96.0f, max_span = 32.0f;
+		vec3_t blade;
+		VectorSubtract (body_tip, body_base, blade);
+		/* Use the same reach limits as the server when taking attack ownership. */
+		if (frame->reference_changed || VectorLength (blade) > max_span ||
+			VectorLength (grip) > max_offset || VectorLength (body_base) > max_offset ||
+			VectorLength (body_tip) > max_offset)
+			return false;
+		for (int axis = 0; axis < 3; ++axis)
+			if (fabsf (contact.base[hand][axis]) > max_offset ||
+				fabsf (contact.tip[hand][axis]) > max_offset)
+				return false;
+	}
 	if (VR_InputBonkOffered ())
 	{
 		if (!V_TrackedMovementAngles (VR_MOVEMENT_MODE_FOLLOW_HEAD, hand,
@@ -2707,6 +2768,7 @@ static qboolean VR_InputPendingContactAccepted (const usercmd_t *pending,
 		 VR_WEAPON_CONTACT_IMMERSIVE_MELEE);
 	const qboolean immersive =
 		(contact_flags & VR_WEAPON_CONTACT_IMMERSIVE_MELEE) != 0;
+	const qboolean hrot = immersive && !bilateral_immersive && VR_InputHrotOffered ();
 	vrxr_device_t controller;
 	const vrxr_device_t *device;
 	qmodel_t *model;
@@ -2715,8 +2777,10 @@ static qboolean VR_InputPendingContactAccepted (const usercmd_t *pending,
 	stockaxe_edge_t selected_edge;
 	int selected_axe_index, selected_skin;
 
-	if ((immersive && !VR_InputPhysicalMeleeAllowed () && !VR_InputBonkPhysicalAllowed ()) ||
+	if ((immersive && !hrot && !VR_InputPhysicalMeleeAllowed () &&
+		!VR_InputBonkPhysicalAllowed ()) ||
 		!pending || !frame || !frame->sample_id ||
+		(hrot && frame->reference_changed) ||
 		VR_WeaponMenu_IsOpenVR () || VR_WeaponCalibrationAdjustActive () ||
 		vr_input_pending_contact_identity.sample_id != frame->sample_id ||
 		vr_input_pending_contact_identity.reset_generation !=
@@ -4095,8 +4159,13 @@ static const vr_mod_action_t vr_mod_actions[] = {
 	VR_MOD_ALTFIRE ("mjolnir1.0", "impulse 146"),
 	{"mjolnir1.0", "left_x", "impulse 59"},
 
-	/* Immortal Lock: flashlight (readme, quake.rc alias). */
+	/* These Quoth-family releases include the flashlight impulse. */
 	VR_MOD_ALTFIRE ("immortal", "impulse 13"),
+	VR_MOD_ALTFIRE ("meatjam", "impulse 13"),
+	VR_MOD_ALTFIRE ("quoth", "impulse 13"),
+
+	/* ReProject MOON: wear a nearby magic item (documented pm_use action). */
+	{"moon", "grip_l", "impulse 192"},
 
 	/* Re:Mobilize and Sacrilege (progs_dump): offhand light hook, held (quake.rc). */
 	VR_MOD_ALTFIRE ("rm1.2", "+hook"),
@@ -5188,6 +5257,13 @@ qboolean VR_InputSuppressBonkAttack (const usercmd_t *cmd)
 		VR_InputPendingContactAccepted (&cl.pendingcmd, GL_OpenXRFrame (), false);
 }
 
+qboolean VR_InputSuppressHrotAttack (const usercmd_t *cmd)
+{
+	return cmd && !cmd->impulse && VR_InputHrotOffered () &&
+		(cmd->vr_contact.flags & VR_WEAPON_CONTACT_IMMERSIVE_MELEE) &&
+		VR_InputPendingContactAccepted (&cl.pendingcmd, GL_OpenXRFrame (), false);
+}
+
 static qboolean VR_InputPrepareBerserkAkimboContact (usercmd_t *pending,
 	const vrxr_frame_t *frame, int dominant)
 {
@@ -5360,9 +5436,7 @@ static void VR_InputPreparePrivatePose (usercmd_t *pending, int dominant,
 		return;
 	VectorCopy (world_muzzle, raw_world_muzzle);
 
-	/* Exact source admission is separate from the shared calibrated command
-	 * pose. Until a server offers MELEE + STOCK, native trigger firing remains
-	 * on this same private-pose path. */
+	/* Exact blade admission is separate from the shared calibrated command pose. */
 	axe_candidate = VR_InputMeleeAuthorized () &&
 		VR_InputSelectedStockAxe (&axe_modelindex, &axe_model, &axe_skin,
 			&axe_geometry, &axe_edge);
@@ -5872,6 +5946,10 @@ qboolean VR_InputSuppressUncalibratedAttack (const usercmd_t *cmd)
 	 * firing into an ordinary body-origin shot. A valid alias without an
 	 * authored muzzle uses the grip itself. Dead players still need attack
 	 * to request respawn through the normal button path. */
+	const int index = cl.stats[STAT_WEAPON];
+	if (cl.stats[STAT_ACTIVEWEAPON] == IT_AXE && index > 0 &&
+		index < MAX_MODELS && Mod_HrotSickleSourceCRC (cl.model_precache[index]))
+		return false; // The sickle can fall back to its native view-origin attack.
 	return cmd && cl.protocol_qsvr == QSVR_PROTOCOL_PINNED &&
 		V_TrackedSessionActive () && VR_InputControllerAim () &&
 		cl.stats[STAT_HEALTH] > 0 &&

@@ -4057,7 +4057,8 @@ typedef enum
 	SV_VR_AXE_TRACE_SCOPE_NONE,
 	SV_VR_AXE_TRACE_SCOPE_STOCK,
 	SV_VR_AXE_TRACE_SCOPE_DWELL,
-	SV_VR_AXE_TRACE_SCOPE_BONK_WHIFF
+	SV_VR_AXE_TRACE_SCOPE_BONK_WHIFF,
+	SV_VR_AXE_TRACE_SCOPE_HROT_HIT
 } sv_vr_axe_trace_scope_mode_t;
 
 /* One native axe call may borrow one already validated physical trace. The
@@ -4496,6 +4497,77 @@ static qboolean SV_VRQBJ3MeleeSelected (edict_t *ent, qboolean *berserk)
 		"progs/v_wrench.mdl");
 }
 
+enum
+{
+	HROT_HAS_HASTE = 137,
+	HROT_QUAD_SOUND = 412,
+	HROT_HASTE_SOUND = 413,
+	HROT_GOLD_SICKLE_SOUND = 414,
+	HROT_SICKLE_WHIFF = 434,
+	HROT_SICKLE_ANIMATION = 526,
+	HROT_SICKLE_HIT = 530,
+	HROT_ATTACK_FINISHED = 126,
+	HROT_SHOW_HOSTILE = 150,
+	HROT_CUSTOMFLAGS = 211,
+	HROT_INTERMISSION = 226,
+	HROT_PLUNGE_OR_LIMBO = 64 | 2048
+};
+
+/* Reuse the released HROT Jam leaf ABI only for the exact audited image. */
+void SV_HrotSickleCacheProgram (void)
+{
+	static const byte digest[32] = {
+		0x8c, 0x90, 0x4b, 0x31, 0x8b, 0xa6, 0x06, 0xef,
+		0xc7, 0xfd, 0x8d, 0xe3, 0x6c, 0x57, 0x21, 0x43,
+		0x4f, 0x7f, 0xdc, 0x07, 0x73, 0x27, 0xa4, 0xc5,
+		0x3c, 0x4e, 0xc3, 0xb9, 0xf8, 0x2c, 0x42, 0xb4
+	};
+	static const byte scalar[] = {1}, hit_args[] = {1, 3, 3};
+	const ddef_t *intermission = ED_FindGlobal ("intermission");
+
+	qcvm->hrot_sickle_program = qcvm == &sv.qcvm && qcvm->progs && qcvm->globals &&
+		qcvm->progssize == 719474 &&
+		!memcmp (qcvm->progssha256, digest, sizeof (digest)) &&
+		qcvm->progs->numstatements == 54822 &&
+		qcvm->progs->numfunctions == 3018 && qcvm->progs->numglobals == 8046 &&
+		SV_DwellFunctionPin (HROT_HAS_HASTE, "has_haste", 1063, 5513, 1, 1, scalar) &&
+		SV_DwellFunctionPin (HROT_QUAD_SOUND, "SuperDamageSound", 10700, 0, 0, 0, NULL) &&
+		SV_DwellFunctionPin (HROT_HASTE_SOUND, "HasteSound", 10723, 0, 0, 0, NULL) &&
+		SV_DwellFunctionPin (HROT_GOLD_SICKLE_SOUND, "GoldSickleSound", 10746, 0, 0, 0, NULL) &&
+		SV_DwellFunctionPin (HROT_SICKLE_WHIFF, "W_AxeWhiffSound", 11437, 0, 0, 0, NULL) &&
+		SV_DwellFunctionPin (HROT_SICKLE_ANIMATION, "weaponanim_sickle_loop", 15071, 0, 0, 0, NULL) &&
+		SV_DwellFunctionPin (HROT_SICKLE_HIT, "hit_HROT_sickle", 15334, 6663, 11, 3, hit_args) &&
+		ED_FindFieldOffset ("attack_finished") == HROT_ATTACK_FINISHED &&
+		ED_FindFieldOffset ("show_hostile") == HROT_SHOW_HOSTILE &&
+		ED_FindFieldOffset ("customflags") == HROT_CUSTOMFLAGS &&
+		intermission && intermission->ofs == HROT_INTERMISSION &&
+		(intermission->type & ~DEF_SAVEGLOBAL) == ev_float;
+}
+
+qboolean SV_HrotSickleProgramLoaded (void)
+{
+	return qcvm == &sv.qcvm && qcvm->hrot_sickle_program;
+}
+
+qboolean SV_HrotSickleWeaponSelected (edict_t *ent)
+{
+	const eval_t *customflags;
+	const char *model;
+	if (!ent || ent->free || !isfinite (ent->v.health) || ent->v.health <= 0 ||
+		ent->v.deadflag || ent->v.weapon != IT_AXE ||
+		!SV_HrotSickleProgramLoaded () || G_FLOAT (HROT_INTERMISSION) != 0 ||
+		VectorCompare (ent->v.view_ofs, vec3_origin))
+		return false;
+	customflags = GetEdictFieldValue (ent, HROT_CUSTOMFLAGS);
+	if (!customflags || !isfinite (customflags->_float) ||
+		customflags->_float < 0 || (double)customflags->_float > INT_MAX ||
+		((int)customflags->_float & HROT_PLUNGE_OR_LIMBO))
+		return false;
+	model = PR_GetString (ent->v.weaponmodel);
+	return !strcmp (model, "progs/v_sickle.mdl") ||
+		!strcmp (model, "progs/v_goldsickle.mdl");
+}
+
 /* Internal stroke identity; never serialized or inferred from a model alone. */
 enum
 {
@@ -4503,7 +4575,8 @@ enum
 	SV_VR_DIRECT_MELEE_QBJ3_WRENCH,
 	SV_VR_DIRECT_MELEE_QBJ3_BERSERK,
 	SV_VR_DIRECT_MELEE_ENYO_SWORD,
-	SV_VR_DIRECT_MELEE_BONK_HAMMER
+	SV_VR_DIRECT_MELEE_BONK_HAMMER,
+	SV_VR_DIRECT_MELEE_HROT_SICKLE
 };
 
 static qboolean SV_VRDirectMeleeSelected (edict_t *ent, int *subtype)
@@ -4521,6 +4594,8 @@ static qboolean SV_VRDirectMeleeSelected (edict_t *ent, int *subtype)
 		*subtype = SV_VR_DIRECT_MELEE_ENYO_SWORD;
 	else if (SV_BonkHammerWeaponSelected (ent))
 		*subtype = SV_VR_DIRECT_MELEE_BONK_HAMMER;
+	else if (SV_HrotSickleWeaponSelected (ent))
+		*subtype = SV_VR_DIRECT_MELEE_HROT_SICKLE;
 	return *subtype != SV_VR_DIRECT_MELEE_NONE;
 }
 
@@ -5774,11 +5849,36 @@ qboolean SV_VRDwellBerserkTrace (edict_t *ignore, int nomonsters,
 /* Called while the returning function's locals and QC trace globals are still
  * live. Restore only the accepted spatial fraction after traceline2's retry
  * filtering, and retire the scope when its W_FireAxe root returns. */
+void SV_HrotSickleForgetTarget (edict_t *ent)
+{
+	if (qcvm == &sv.qcvm && sv_vr_axe_trace_scope.mode == SV_VR_AXE_TRACE_SCOPE_HROT_HIT &&
+		sv_vr_axe_trace_scope.trace.ent == ent)
+		sv_vr_axe_trace_scope.trace.ent = NULL;
+}
+
 void SV_VRAxeTraceLeaveFunction (void)
 {
 	prstack_t *caller;
 	const trace_t *contact;
 	int axis;
+
+	if (sv_vr_axe_trace_scope.active &&
+		sv_vr_axe_trace_scope.mode == SV_VR_AXE_TRACE_SCOPE_HROT_HIT)
+	{
+		if (!SV_HrotSickleProgramLoaded () || !pr_global_struct ||
+			qcvm->xfunction == sv_vr_axe_trace_scope.function)
+			SV_VRStockAxeClearTraceScope ();
+		else if (qcvm->depth > 0 &&
+			qcvm->stack[qcvm->depth - 1].f == sv_vr_axe_trace_scope.function)
+		{
+			/* Damage callbacks may trace or remove the struck edict.
+			 * The sickle uses trace_ent again for its own knockback. */
+			edict_t *target = sv_vr_axe_trace_scope.trace.ent;
+			pr_global_struct->trace_ent = target && !target->free ?
+				EDICT_TO_PROG (target) : EDICT_TO_PROG (qcvm->edicts);
+		}
+		return;
+	}
 
 	if (sv_vr_axe_trace_scope.active &&
 		sv_vr_axe_trace_scope.mode == SV_VR_AXE_TRACE_SCOPE_BONK_WHIFF)
@@ -6769,6 +6869,19 @@ static qboolean SV_VRDwellBerserkPairSelected (client_t *client, edict_t *ent,
 	return true;
 }
 
+static qboolean SV_VRDirectMeleePolicyEnabled (int subtype)
+{
+	switch (subtype)
+	{
+	case SV_VR_DIRECT_MELEE_BONK_HAMMER: return SV_VRBonkMeleeEnabled ();
+	case SV_VR_DIRECT_MELEE_ENYO_SWORD: return SV_VREnyoMeleeEnabled ();
+	case SV_VR_DIRECT_MELEE_HROT_SICKLE: return SV_VRHrotMeleeEnabled ();
+	case SV_VR_DIRECT_MELEE_QBJ3_WRENCH:
+	case SV_VR_DIRECT_MELEE_QBJ3_BERSERK: return SV_VRQBJ3MeleeEnabled ();
+	default: return false;
+	}
+}
+
 static qboolean SV_VRDirectMeleeContactSelected (client_t *client, edict_t *ent,
 	const usercmd_t *cmd, int *subtype)
 {
@@ -6782,9 +6895,7 @@ static qboolean SV_VRDirectMeleeContactSelected (client_t *client, edict_t *ent,
 	if (!cmd ||
 		!SV_VRContactOwnerLive (client, ent) ||
 		!SV_VRDirectMeleeSelected (ent, &selected_subtype) ||
-		!(selected_subtype == SV_VR_DIRECT_MELEE_BONK_HAMMER ?
-			SV_VRBonkMeleeEnabled () : selected_subtype == SV_VR_DIRECT_MELEE_ENYO_SWORD ?
-			SV_VREnyoMeleeEnabled () : SV_VRQBJ3MeleeEnabled ()) ||
+		!SV_VRDirectMeleePolicyEnabled (selected_subtype) ||
 		!(flags & VR_WEAPON_CONTACT_IMMERSIVE_MELEE) ||
 		!SV_VRContactWeaponIdentity (ent, &cmd->vr_contact))
 		return false;
@@ -6802,7 +6913,11 @@ static qboolean SV_VRDirectMeleeContactSelected (client_t *client, edict_t *ent,
 				cmd->vr_contact.head_angles[axis] >= 180.0f)
 				return false;
 	}
-	else if (flags & VR_WEAPON_CONTACT_HEAD_PRESENT)
+	else if ((flags & VR_WEAPON_CONTACT_HEAD_PRESENT) ||
+		(selected_subtype == SV_VR_DIRECT_MELEE_HROT_SICKLE &&
+		 (client->weapon_contact_last_profile != VR_WEAPON_CONTACT_PROFILE_HROT ||
+		  client->weapon_contact_last_mode < 0 ||
+		  !(client->weapon_contact_last_mode & VR_WEAPON_CONTACT_CAP_MELEE))))
 		return false;
 	if (selected_subtype == SV_VR_DIRECT_MELEE_QBJ3_BERSERK)
 	{
@@ -7798,6 +7913,11 @@ static qboolean SV_VRDirectMeleeIdle (edict_t *ent, int subtype)
 	const int think = ent->v.think;
 	if (subtype == SV_VR_DIRECT_MELEE_BONK_HAMMER)
 		return SV_BonkHammerIdle (ent);
+	if (subtype == SV_VR_DIRECT_MELEE_HROT_SICKLE)
+		return isfinite (ent->v.nextthink) &&
+			(!think || ent->v.nextthink <= 0 ||
+			 think == 639 || think == 640 || think == 641 ||
+			 think == 642 || think == 644 || think == 645);
 	if (subtype != SV_VR_DIRECT_MELEE_ENYO_SWORD)
 		return SV_VRQBJ3MeleeIdle (ent);
 	if (!isfinite (ent->v.nextthink))
@@ -7882,7 +8002,7 @@ static qboolean SV_VRDirectMeleeOutcome
 	vec3_t accepted_angles, saved_angles = {0}, body_origin, org, dir;
 	float qctime, new_cooldown, new_hostile, tier = 0;
 	int axis, saved_argc = 0, cursor_sequence, subtype = SV_VR_DIRECT_MELEE_NONE;
-	qboolean berserk, enyo, bonk, cursor_valid, context_saved = false;
+	qboolean berserk, enyo, bonk, hrot, cursor_valid, context_saved = false;
 	qboolean friendly_fire_scope = false, outcome_ok = false;
 
 	if (!cmd || !stroke_subtype ||
@@ -7900,6 +8020,7 @@ static qboolean SV_VRDirectMeleeOutcome
 	berserk = subtype == SV_VR_DIRECT_MELEE_QBJ3_BERSERK;
 	enyo = subtype == SV_VR_DIRECT_MELEE_ENYO_SWORD;
 	bonk = subtype == SV_VR_DIRECT_MELEE_BONK_HAMMER;
+	hrot = subtype == SV_VR_DIRECT_MELEE_HROT_SICKLE;
 	if (bonk)
 	{
 		tier = client->private_vr_direct_melee_tier[anatomical_hand];
@@ -7990,7 +8111,34 @@ static qboolean SV_VRDirectMeleeOutcome
 	pr_global_struct->other = EDICT_TO_PROG (qcvm->edicts);
 	pr_global_struct->time = qcvm->time;
 	qcvm->argc = 0;
-	if (first_outcome && !bonk)
+	if (first_outcome && hrot)
+	{
+		G_INT (OFS_PARM0) = EDICT_TO_PROG (ent);
+		qcvm->argc = 1;
+		PR_ExecuteProgram (HROT_HAS_HASTE);
+		if (!SV_VRDirectMeleeOutcomeContextValid (client, ent, saved_vm,
+			saved_progs, saved_edicts, saved_global_struct,
+			saved_vm_globals, body_origin, cursor_valid, cursor_sequence,
+			subtype, first_outcome))
+			goto cleanup;
+		const float recovery = qctime + (G_FLOAT (OFS_RETURN) ? .1f : .2f);
+		static const int prelude[] = {
+			HROT_HASTE_SOUND, HROT_GOLD_SICKLE_SOUND, HROT_QUAD_SOUND, HROT_SICKLE_WHIFF
+		};
+		for (size_t i = 0; i < countof (prelude); ++i)
+		{
+			pr_global_struct->self = EDICT_TO_PROG (ent);
+			qcvm->argc = 0;
+			PR_ExecuteProgram (prelude[i]);
+			if (!SV_VRDirectMeleeOutcomeContextValid (client, ent, saved_vm,
+				saved_progs, saved_edicts, saved_global_struct,
+				saved_vm_globals, body_origin, cursor_valid, cursor_sequence,
+				subtype, first_outcome))
+				goto cleanup;
+		}
+		cooldown->_float = recovery;
+	}
+	else if (first_outcome && !bonk)
 	{
 		cooldown->_float = new_cooldown;
 		if (enyo)
@@ -8122,7 +8270,7 @@ static qboolean SV_VRDirectMeleeOutcome
 	pr_global_struct->time = qcvm->time;
 	VectorMA (accepted_contact.endpos, -4.0f,
 		pr_global_struct->v_forward, org);
-	if (!enyo && !accepted_contact.ent->v.takedamage &&
+	if (!enyo && !hrot && !accepted_contact.ent->v.takedamage &&
 		accepted_contact.ent->v.solid == SOLID_BSP &&
 		DotProduct (accepted_contact.plane.normal,
 			accepted_contact.plane.normal) > .5f &&
@@ -8142,13 +8290,24 @@ static qboolean SV_VRDirectMeleeOutcome
 	VectorCopy (accepted_contact.endpos, pr_global_struct->trace_endpos);
 	VectorCopy (accepted_contact.plane.normal,
 		pr_global_struct->trace_plane_normal);
-	hostile->_float = new_hostile;
+	if (!hrot || first_outcome)
+		hostile->_float = new_hostile;
 	G_INT (OFS_PARM0) = EDICT_TO_PROG (accepted_contact.ent);
 	VectorCopy (org, G_VECTOR (OFS_PARM1));
 	VectorCopy (dir, G_VECTOR (OFS_PARM2));
 	qcvm->argc = 3;
 	friendly_fire_scope = SV_CoopFriendlyFireBegin (ent);
-	PR_ExecuteProgram (enyo ? 347 : berserk ? 572 : 485);
+	if (hrot)
+	{
+		SV_VRStockAxeClearTraceScope ();
+		sv_vr_axe_trace_scope.mode = SV_VR_AXE_TRACE_SCOPE_HROT_HIT;
+		sv_vr_axe_trace_scope.function = &qcvm->functions[HROT_SICKLE_HIT];
+		sv_vr_axe_trace_scope.trace = accepted_contact;
+		sv_vr_axe_trace_scope.active = true;
+	}
+	PR_ExecuteProgram (hrot ? HROT_SICKLE_HIT : enyo ? 347 : berserk ? 572 : 485);
+	if (hrot)
+		SV_VRStockAxeClearTraceScope ();
 	if (friendly_fire_scope)
 	{
 		SV_CoopFriendlyFireEnd ();
@@ -8279,7 +8438,8 @@ static qboolean SV_VRContactProcessDirectMelee (client_t *client, edict_t *ent,
 	}
 	if (client->private_vr_melee_consumed[hand] ||
 		client->private_vr_melee_arc[hand] <
-			(subtype == SV_VR_DIRECT_MELEE_BONK_HAMMER ? .06f : .03f) ||
+			(subtype == SV_VR_DIRECT_MELEE_BONK_HAMMER ||
+			 subtype == SV_VR_DIRECT_MELEE_HROT_SICKLE ? .06f : .03f) ||
 		(subtype == SV_VR_DIRECT_MELEE_BONK_HAMMER &&
 		 client->private_vr_melee_peak_speed[hand] < .55f) ||
 		!SV_VRContactEyeGripClear (ent, current, hand))
@@ -8936,10 +9096,7 @@ static qboolean SV_VRContactProcessCommand (client_t *client, edict_t *ent,
 							SV_DwellBerserkAkimboProgramLoaded () :
 							selected_axe ?
 							SV_VRStockAxeContactProfile () != VR_WEAPON_CONTACT_PROFILE_NONE :
-							(direct_subtype == SV_VR_DIRECT_MELEE_ENYO_SWORD ?
-								SV_EnyoMeleeProgramLoaded () :
-								direct_subtype == SV_VR_DIRECT_MELEE_BONK_HAMMER ?
-								SV_BonkHammerProgramLoaded () : SV_QBJ3MeleeProgramLoaded ())) ||
+							SV_VRDirectMeleePolicyEnabled (direct_subtype)) ||
 						!client->private_vr_contact_cursor_valid)
 						return false;
 					if (client->private_vr_contact_last_sequence !=

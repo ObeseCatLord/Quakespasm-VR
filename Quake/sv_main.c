@@ -278,6 +278,12 @@ qboolean SV_VRBonkMeleeEnabled (void)
 		SV_BonkHammerProgramLoaded ();
 }
 
+qboolean SV_VRHrotMeleeEnabled (void)
+{
+	return SV_VRContactPolicyEnabled (&sv_immersive_melee) &&
+		SV_HrotSickleProgramLoaded ();
+}
+
 extern cvar_t nomonsters;
 
 #define VRIK_SVC_V2_MESSAGE_BYTES (1 + 2 + 4 + VRIK_POSE_WIRE_BYTES)
@@ -3566,6 +3572,7 @@ void SV_SendServerinfo (client_t *client)
 		client->offered_qsvr = 0;
 		client->offered_metadata = 0;
 		client->offered_pmove_policies = 0;
+		client->offered_contact_profiles = 0;
 		client->offered_pext1 = 0;
 		client->offered_pext2 = 0;
 	}
@@ -3927,6 +3934,8 @@ void SV_Pext_f (void)
 				host_client->offered_pext2 = value;
 			else if (key == PROTOCOL_QSVR_PROFILE && value == QSVR_PROTOCOL_PINNED)
 				host_client->offered_qsvr = value;
+			else if (key == PROTOCOL_QSVR_CONTACT_PROFILES)
+				host_client->offered_contact_profiles = value & QSVR_CONTACT_PROFILE_CAP_HROT;
 			else if (key == PROTOCOL_QSVR_PMOVE_POLICIES)
 				host_client->offered_pmove_policies = value & QSVR_PMOVE_CAP_SUPPORTED;
 			// else some other extension that we don't know
@@ -4004,6 +4013,7 @@ void SV_ConnectClient (int clientnum)
 	client->offered_qsvr = 0;
 	client->offered_metadata = 0;
 	client->offered_pmove_policies = 0;
+	client->offered_contact_profiles = 0;
 	client->offered_pext2 = 0;
 	client->protocol_qsvr = 0;
 	client->protocol_pext2 = 0;
@@ -5339,6 +5349,12 @@ static void SV_AppendWeaponContactProtocol (client_t *client)
 	{
 		mode |= VR_WEAPON_CONTACT_CAP_MELEE | VR_WEAPON_CONTACT_CAP_BONK_HEAD;
 		profile = VR_WEAPON_CONTACT_PROFILE_BONK;
+	}
+	else if ((client->offered_contact_profiles & QSVR_CONTACT_PROFILE_CAP_HROT) &&
+		SV_VRHrotMeleeEnabled () && SV_HrotSickleWeaponSelected (client->edict))
+	{
+		mode |= VR_WEAPON_CONTACT_CAP_MELEE;
+		profile = VR_WEAPON_CONTACT_PROFILE_HROT;
 	}
 	if ((client->weapon_contact_last_mode == (int)mode &&
 		client->weapon_contact_last_profile == (int)profile) ||

@@ -201,6 +201,11 @@ static void mod_actions (void)
 	snprintf (com_gamedir, sizeof (com_gamedir), "%s", "/q/id1");
 	for (size_t s = 0; s < countof (slots); ++s)
 		assert (!VR_InputModActionFor (slots[s]));
+	snprintf (com_gamedir, sizeof (com_gamedir), "%s", "/q/MEATJAM");
+	assert (!strcmp (VR_InputModActionFor ("altfire"), "impulse 13"));
+	assert (!strcmp (VR_InputModActionFor ("grip_r"), "impulse 13"));
+	snprintf (com_gamedir, sizeof (com_gamedir), "%s", "/q/moon");
+	assert (!strcmp (VR_InputModActionFor ("grip_l"), "impulse 192"));
 	com_gamedir[0] = 0;
 }
 

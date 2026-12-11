@@ -45,7 +45,8 @@ gameplay commands either.
 | mjolnir (and mjolnir1.0) | Use / purchase | grip_l | `impulse 159` | `bindlist.lst` "use / purchase"; `default.cfg` `bind "e"`; the `trigger_coinpurchase` prompt asks for the use key |
 | mjolnir | Flashlight | altfire, grip_r | `impulse 146` | `bindlist.lst` "flashlight"; `default.cfg` `bind "f"`; `ToggleFlashlight` |
 | mjolnir | Power shield toggle | left_x | `impulse 59` | `bindlist.lst` "power shield"; `default.cfg` `bind "l"`; string "Press 'L' to toggle." |
-| immortal | Flashlight | altfire, grip_r | `impulse 13` | `immortal_readme.txt` (flashlight on 0, `impulse 13`); `quake.rc` alias `flashlight`; `toggleFlashLight` |
+| immortal, meatjam, quoth | Flashlight | altfire, grip_r | `impulse 13` | Each release maps its `flashlight` alias to this impulse. |
+| moon | Wear a nearby magic item | grip_l | `impulse 192` | `Description.txt` and the `pm_use` alias. |
 | rm1.2 (Re:Mobilize), sacrilege | Offhand light hook (hold) | altfire, grip_r | `+hook` | `quake.rc` `alias +hook "impulse 24"`, `alias -hook "impulse 25"`, `bind MOUSE2 +hook`; `sac_readme.txt` |
 | vr (Violent Rumble) | Secondary fire | altfire, grip_r | `impulse 228` | readme "NEW IMPULSES"; `quake.rc` `bind "MOUSE2" "impulse 228"` |
 | vr | Quick grapple (hold) | grip_l | `+qgrap` | readme; `quake.rc` `alias "+qgrap" "impulse 240"` / `"-qgrap" "impulse 241"` |
@@ -53,6 +54,14 @@ gameplay commands either.
 
 `+hook` and `+qgrap` are the mods' own aliases from `quake.rc`. `+vr_mod`
 sends the matching `-` command on release.
+
+## HROT Jam sickles
+
+With immersive melee enabled in VR and `sv_immersive_melee 1` on the host,
+the supported HROT Jam normal and golden sickles follow the striking edge of
+the held model. A swing can strike two distinct targets. The original mod
+handles damage, knockback, power-up effects, and sound. Desktop players and
+sessions without negotiated sickle contact use the native trigger attack.
 
 ## Actions left to the controls menu
 

@@ -172,6 +172,7 @@ void ED_Free (edict_t *ed)
 		return;
 	}
 
+	SV_HrotSickleForgetTarget (ed);
 	SV_GorillaInvalidateSurface (ed);
 	SV_InvalidateRecentTeleportTrigger (ed);
 	SV_CSQCEntityFreed (ed);
@@ -1993,6 +1994,7 @@ void PR_ClearProgs (qcvm_t *vm)
 	qcvm_t *oldvm = qcvm;
 	PR_BonkSkinAbort (vm);
 	vm->bonk_hammer_program = false;
+	vm->hrot_sickle_program = false;
 	if (vm == &sv.qcvm)
 		SV_CoopRespawnCancelBorrowedPolicy (NULL, NULL);
 	if (vm == &cl.qcvm)
@@ -2470,6 +2472,7 @@ qboolean PR_LoadProgs (const char *filename, qboolean fatal, unsigned int needcr
 
 	qcvm->progsstrings = qcvm->numknownstrings;
 	SV_BonkHammerCacheProgram ();
+	SV_HrotSickleCacheProgram ();
 	return true;
 }
 

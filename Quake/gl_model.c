@@ -5116,6 +5116,46 @@ static void Mod_CacheCopperAxeEdge (qmodel_t *mod, const byte *mod_base,
 	mod->stockaxe_edge = edge;
 }
 
+static uint32_t Mod_VerifyHrotSickleSource (const qmodel_t *mod,
+	const byte *mod_base, qfilesize_t source_size)
+{
+	const uint32_t crc = Mod_HrotSickleSourceCRC (mod);
+	if (!crc || source_size != 183764 ||
+		(uint32_t)mz_crc32 (MZ_CRC32_INIT, mod_base, (size_t)source_size) != crc)
+		return 0;
+	return crc;
+}
+
+static void Mod_CacheHrotSickleEdge (qmodel_t *mod, uint32_t crc,
+	const aliashdr_t *pheader)
+{
+	/* Frame 10 has the same blade topology in both MDLs. The start of
+	 * the outer hook (314) and its tip (301) span the visible distal blade. */
+	const int base_vertex = 314, tip_vertex = 301;
+	stockaxe_edge_t edge = {0};
+	int pose;
+
+	if (!crc || pheader->poseverttype != PV_QUAKE1 ||
+		pheader->numverts != 339 || pheader->numtris != 352 ||
+		pheader->numframes != 31 || pheader->numskins != 1 ||
+		(pheader->gltextures[0][0] && pheader->gltextures[0][0]->source_format != SRC_INDEXED))
+		return;
+	pose = pheader->frames[HROT_SICKLE_READY_FRAME].firstpose;
+	if (pheader->frames[HROT_SICKLE_READY_FRAME].numposes != 1 ||
+		pose < 0 || pose >= pheader->numposes || !poseverts[pose])
+		return;
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		edge.base[axis] = poseverts[pose][base_vertex].v[axis] *
+			pheader->scale[axis] + pheader->scale_origin[axis];
+		edge.tip[axis] = poseverts[pose][tip_vertex].v[axis] *
+			pheader->scale[axis] + pheader->scale_origin[axis];
+	}
+	edge.valid = true;
+	edge.source_crc32 = crc;
+	mod->stockaxe_edge = edge;
+}
+
 /* A dominant split has no retained CPU pose stream after upload.
  * Reuse the existing two-point cache while the verified ready pose is live. */
 static void Mod_CacheHeldMeleeEdge (qmodel_t *mod, const byte *mod_base,
@@ -5276,6 +5316,8 @@ static void Mod_LoadAliasModel (qmodel_t *mod, void *buffer,
 	//
 	// load the skins
 	//
+	/* Skin flood-fill can modify the source buffer in place. */
+	const uint32_t hrot_sickle_crc = Mod_VerifyHrotSickleSource (mod, mod_base, source_size);
 	pskintype = mod_base + sizeof (mdl_t);
 	pskintype = Mod_LoadAllSkins (pheader, mod, mod_base, pheader->numskins,
 		pskintype, skin_source);
@@ -5331,6 +5373,7 @@ static void Mod_LoadAliasModel (qmodel_t *mod, void *buffer,
 	Mod_CacheStockAxeEdge (mod, mod_base, source_size, pheader);
 	Mod_CacheAlkalineAxeEdge (mod, mod_base, source_size, pheader);
 	Mod_CacheCopperAxeEdge (mod, mod_base, source_size, pheader);
+	Mod_CacheHrotSickleEdge (mod, hrot_sickle_crc, pheader);
 	Mod_CacheHeldMeleeEdge (mod, mod_base, source_size, pheader);
 	Mod_CacheQBJ3BerserkPalms (mod, mod_base, source_size, pheader);
 

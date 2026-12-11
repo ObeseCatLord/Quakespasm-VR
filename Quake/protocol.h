@@ -472,6 +472,10 @@ extern entity_state_t nullentitystate; // note: not all null.
 #define PROTOCOL_QSVR_METADATA \
 	(('Q' << 0) + ('S' << 8) + ('M' << 16) + ('I' << 24))
 #define QSVR_METADATA_VERSION 1u
+/* Optional mod-specific melee profiles on the unchanged contact wire layout. */
+#define PROTOCOL_QSVR_CONTACT_PROFILES \
+	(('Q' << 0) + ('S' << 8) + ('C' << 16) + ('P' << 24))
+#define QSVR_CONTACT_PROFILE_CAP_HROT 1u
 #define QSVR_PEXT2_REQUIRED 0x000000e9u
 #define QSVR_MODEL_LIMIT 4096
 #define QSVR_SVC_MOVEACK 57
@@ -536,6 +540,7 @@ enum {
   VR_WEAPON_CONTACT_PROFILE_IMMORTAL,
   VR_WEAPON_CONTACT_PROFILE_DRAKE,
   VR_WEAPON_CONTACT_PROFILE_MJOLNIR,
+  VR_WEAPON_CONTACT_PROFILE_HROT,
   VR_WEAPON_CONTACT_PROFILE_COUNT
 };
 #define VR_WEAPON_CONTACT_RIGHT_VALID 2

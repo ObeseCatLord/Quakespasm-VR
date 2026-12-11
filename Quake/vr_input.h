@@ -107,6 +107,7 @@ int VR_InputCrosshairAimRays (vec3_t starts[2], vec3_t forwards[2]);
 void VR_InputTriggerHaptic (int logical_role, float duration_seconds, float amplitude);
 qboolean VR_InputSuppressUncalibratedAttack (const usercmd_t *cmd);
 qboolean VR_InputSuppressBonkAttack (const usercmd_t *cmd);
+qboolean VR_InputSuppressHrotAttack (const usercmd_t *cmd);
 /* Preview observes intent; only command finalization consumes it. */
 unsigned int VR_InputMergeMeleeAttack (unsigned int buttons, qboolean isfinal);
 void VR_InputInvalidateMotion (void);

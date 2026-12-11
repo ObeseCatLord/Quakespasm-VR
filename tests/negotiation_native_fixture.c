@@ -75,7 +75,7 @@ static client_t *PrepareClient (int slot)
 	SV_ConnectClient (slot);
 	assert (client->active && !client->pextknown);
 	assert (!client->protocol_qsvr && !client->private_pmove_walk_selected);
-	assert (!client->offered_pmove_policies); // reconnect clears the old consumer mask
+	assert (!client->offered_pmove_policies && !client->offered_contact_profiles);
 	/* The initial writer asked for extensions; don't carry those bytes into
 	 * the post-offer serverinfo header inspected below. */
 	SZ_Clear (&client->message);
@@ -431,6 +431,8 @@ static void Cases (void)
 	public_peer = Negotiate (1, legacy_offer, 0);
 	assert (private_peer->offered_pmove_policies == QSVR_PMOVE_CAP_SUPPORTED &&
 		!public_peer->offered_pmove_policies);
+	assert (private_peer->offered_contact_profiles == QSVR_CONTACT_PROFILE_CAP_HROT &&
+		!public_peer->offered_contact_profiles);
 	assert (private_peer->protocol_qsvr == QSVR_PROTOCOL_PINNED &&
 		public_peer->protocol_qsvr == 0);
 	assert (private_peer->protocol_pext2 == QSVR_PEXT2_REQUIRED &&
@@ -438,7 +440,8 @@ static void Cases (void)
 	q_snprintf (old_private_offer, sizeof (old_private_offer), "pext %#x %#x %#x %#x",
 		PROTOCOL_FTE_PEXT2, PEXT2_SUPPORTED_CLIENT, PROTOCOL_QSVR_PROFILE,
 		QSVR_PROTOCOL_PINNED);
-	assert (!Negotiate (1, old_private_offer, QSVR_PROTOCOL_PINNED)->offered_pmove_policies);
+	client_t *old_peer = Negotiate (1, old_private_offer, QSVR_PROTOCOL_PINNED);
+	assert (!old_peer->offered_pmove_policies && !old_peer->offered_contact_profiles);
 	q_snprintf (unknown_policy_offer, sizeof (unknown_policy_offer), "%s %#x %#x",
 		old_private_offer, PROTOCOL_QSVR_PMOVE_POLICIES, 0x80000000u | QSVR_PMOVE_CAP_SUPPORTED);
 	assert (Negotiate (1, unknown_policy_offer, QSVR_PROTOCOL_PINNED)->offered_pmove_policies ==
