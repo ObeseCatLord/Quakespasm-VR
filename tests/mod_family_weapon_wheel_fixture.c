@@ -21,6 +21,7 @@ int glwidth, glheight;
 static qmodel_t fixture_world, fixture_held;
 static qpic_t fixture_icon;
 static double fixture_time;
+double realtime;
 static vrxr_frame_t fixture_frame;
 static const char *fixture_base;
 
@@ -398,6 +399,33 @@ static void FixtureSmallFamilies (void)
 }
 
 /* M5/M6/M9/L11: directory profiles and wwheel slots. */
+static void FixtureHrot (void)
+{
+	static const int selectors[] = {
+		IT_AXE, IT_SHOTGUN, IT_SUPER_SHOTGUN, IT_NAILGUN,
+		IT_SUPER_NAILGUN, IT_GRENADE_LAUNCHER, IT_ROCKET_LAUNCHER, IT_LIGHTNING
+	};
+	vr_weapon_menu_visible_t visible[VR_WEAPON_MENU_MAX_ENTRIES];
+
+	FixtureMount ("hrot_jam", "hrot-renamed");
+	FixtureReload ();
+	assert (VR_ProgsIdentityCurrent ()->family == VR_PROGS_FAMILY_HROT);
+	assert (VR_WeaponMenu_CurrentCatalog ()->authoritative_schema);
+	FixtureStats (IT_AXE | 127, 0, 0);
+	FixtureActivate (0, "");
+	assert (FixtureVisible (visible) == (int)countof (selectors));
+	FixtureAssertProfileModels (true);
+	for (size_t i = 0; i < countof (selectors); ++i)
+	{
+		const int impulse = (int)i + 1;
+		const vr_weapon_menu_entry_t *row = FixtureRow (selectors[i], impulse);
+		FixtureAssertFile (row->model_path);
+		assert (FixtureRelease (row) == impulse);
+	}
+	FixtureActivate (IT_AXE, "progs/v_goldsickle.mdl");
+	assert (VR_WeaponMenu_EntryActive (FixtureRow (IT_AXE, 1), cl.stats, MAX_CL_STATS));
+}
+
 static void FixtureDirectoryProfiles (void)
 {
 	vr_weapon_menu_visible_t visible[VR_WEAPON_MENU_MAX_ENTRIES];
@@ -550,6 +578,7 @@ int main (int argc, char **argv)
 	FixtureADFamily ();
 	FixtureDrake ();
 	FixtureSmallFamilies ();
+	FixtureHrot ();
 	FixtureDirectoryProfiles ();
 	FixtureTrackingGrace ();
 	FixtureClearPaths ();

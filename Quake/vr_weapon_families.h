@@ -83,6 +83,30 @@ static const vr_weapon_family_t vr_weapon_families[] = {
 	{0x6c60115095f68cceull, true, {12.20919f, -1.23484f, -11.34404f}, 0.53333f, true, {23.5f, 0.0f, -13.2f}, NULL},
 	/* gun dwellv2p2:progs/v_shot3.mdl */
 	{0xe389c67f87c118b8ull, true, {3.85879f, -0.00238f, -12.90413f}, 0.53333f, true, {37.0f, 0.0f, -16.0f}, NULL},
+	/* gun hrot_jam:progs/v_cannon.mdl */
+	{0x782dae343d743304ull, true, {19.0f, -11.0f, -23.0f}, 0.52f, true, {41.0f, -12.0f, -13.0f}, NULL},
+	/* gun hrot_jam:progs/v_cannon_center.mdl */
+	{0xe74bc18b1031becbull, true, {16.0f, 0.0f, -29.0f}, 0.52f, true, {34.0f, 1.0f, -16.0f}, NULL},
+	/* gun hrot_jam:progs/v_crossbow.mdl */
+	{0x8bbd17685355e398ull, true, {11.0f, -16.0f, -27.0f}, 0.52f, true, {41.0f, -15.0f, -17.0f}, NULL},
+	/* gun hrot_jam:progs/v_crossbow_center.mdl */
+	{0xfb32143eac1a7a7eull, true, {10.0f, 0.0f, -31.0f}, 0.52f, true, {40.0f, 0.0f, -21.0f}, NULL},
+	/* gun hrot_jam:progs/v_shotgun.mdl */
+	{0xe9c33b3fb01ffc16ull, true, {8.0f, -8.0f, -21.0f}, 0.58f, true, {36.0f, -8.0f, -10.0f}, NULL},
+	/* gun hrot_jam:progs/v_shotgun_center.mdl */
+	{0xb451602c68d2134full, true, {12.0f, 0.0f, -25.0f}, 0.58f, true, {35.0f, 0.0f, -14.0f}, NULL},
+	/* gun hrot_jam:progs/v_smg.mdl */
+	{0x5f349c29eb256436ull, true, {14.0f, -11.0f, -23.0f}, 0.5f, true, {38.0f, -11.0f, -10.0f}, NULL},
+	/* gun hrot_jam:progs/v_smg_center.mdl */
+	{0xc9373d73d51304c4ull, true, {15.0f, 0.0f, -27.0f}, 0.5f, true, {35.0f, 0.0f, -14.0f}, NULL},
+	/* gun hrot_jam:progs/v_ssg.mdl */
+	{0xf460b0f91e6eb744ull, true, {8.0f, -8.0f, -24.0f}, 0.52f, true, {49.0f, -8.0f, -12.0f}, NULL},
+	/* gun hrot_jam:progs/v_ssg_center.mdl */
+	{0x89153a9cdb557b2full, true, {12.0f, 0.0f, -28.0f}, 0.52f, true, {47.0f, 1.0f, -16.0f}, NULL},
+	/* gun hrot_jam:progs/v_tesla.mdl */
+	{0xbc9dbc7f30b9666bull, true, {16.0f, -11.0f, -26.0f}, 0.47f, true, {38.0f, -11.0f, -10.0f}, NULL},
+	/* gun hrot_jam:progs/v_tesla_center.mdl */
+	{0x11a7a73f0363d240ull, true, {16.0f, 0.0f, -32.0f}, 0.47f, true, {38.0f, 0.0f, -16.0f}, NULL},
 	/* gun lq1:progs/v_light.mdl */
 	{0xdb34aeb2484d5f3dull, true, {1.0f, 0.0f, -15.5f}, 0.5f, true, {29.5f, 0.0f, -11.8f}, NULL},
 	/* gun lq1:progs/v_nail.mdl */
@@ -173,6 +197,10 @@ static const vr_weapon_family_t vr_weapon_families[] = {
 	{0x49e8375897fa878aull, true, {19.0f, -8.0f, -16.0f}, 0.33f, true, {51.0f, 0.5f, -10.0f}, NULL},
 	/* melee dwellv2p2:progs/v_axeb.mdl */
 	{0x9e02ed3510ee0c4aull, true, {26.0f, -13.0f, -32.0f}, 0.4f, true, {42.0f, -14.0f, -15.0f}, NULL},
+	/* melee hrot_jam:progs/v_goldsickle.mdl */
+	{0x86a2ecac7f03643bull, true, {27.0f, -24.0f, -19.0f}, 0.55f, true, {36.0f, -20.0f, 7.0f}, NULL},
+	/* melee hrot_jam:progs/v_sickle.mdl */
+	{0x943824ffcf442352ull, true, {27.0f, -24.0f, -19.0f}, 0.55f, true, {36.0f, -20.0f, 7.0f}, NULL},
 	/* melee immortal:progs/v_bomb.mdl */
 	{0xf98b4de0f3f65183ull, true, {37.0f, -11.0f, -21.0f}, 0.33f, true, {38.0f, 0.0f, -17.0f}, NULL},
 	/* melee lq1:progs/v_axe.mdl */
@@ -277,4 +305,6 @@ static const vr_weapon_family_t vr_weapon_families[] = {
 	{0x3089dac5c16b4c37ull, false, {0.0f, 0.0f, 0.0f}, 1.0f, true, {20.55894f, 0.01368f, -9.85582f}, "progs/v_shot.mdl"},
 	/* stock progs/v_shot2.mdl (barrel tip only) */
 	{0xfdbb10f453464a69ull, false, {0.0f, 0.0f, 0.0f}, 1.0f, true, {13.69916f, -0.01085f, -8.00012f}, "progs/v_shot2.mdl"},
+	/* throw hrot_jam:progs/v_mine.mdl */
+	{0xd0e5661ed184e896ull, true, {23.0f, -6.0f, -26.0f}, 0.48f, true, {28.0f, 0.0f, -18.0f}, NULL},
 };

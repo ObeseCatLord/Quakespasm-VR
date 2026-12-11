@@ -113,6 +113,17 @@ static const vr_weapon_menu_profile_entry_t vr_weapon_menu_ad_profile[] = {
 	VR_NATIVE_PROFILE(STAT_ITEMS, 64, 8, "LIGHTNING", "progs/g_light.mdl", "progs/v_light.mdl", STAT_CELLS, 100)
 };
 
+static const vr_weapon_menu_profile_entry_t vr_weapon_menu_hrot_profile[] = {
+	VR_NATIVE_PROFILE(STAT_ITEMS, IT_AXE, 1, "SICKLE", "progs/g_sickle.mdl", "progs/v_sickle.mdl", -1, 0),
+	VR_NATIVE_PROFILE(STAT_ITEMS, IT_SHOTGUN, 2, "SOVIET SHOTGUN", "progs/g_shotgun.mdl", "progs/v_shotgun.mdl", STAT_SHELLS, 100),
+	VR_NATIVE_PROFILE(STAT_ITEMS, IT_SUPER_SHOTGUN, 3, "BRNO SHOTGUN", "progs/g_ssg.mdl", "progs/v_ssg.mdl", STAT_SHELLS, 100),
+	VR_NATIVE_PROFILE(STAT_ITEMS, IT_NAILGUN, 4, "SUBMACHINE GUN", "progs/g_smg.mdl", "progs/v_smg.mdl", STAT_NAILS, 300),
+	VR_NATIVE_PROFILE(STAT_ITEMS, IT_SUPER_NAILGUN, 5, "HUSSITE CROSSBOW", "progs/g_crossbow.mdl", "progs/v_crossbow.mdl", STAT_NAILS, 300),
+	VR_NATIVE_PROFILE(STAT_ITEMS, IT_GRENADE_LAUNCHER, 6, "LANDMINE", "progs/g_mine.mdl", "progs/v_mine.mdl", STAT_ROCKETS, 50),
+	VR_NATIVE_PROFILE(STAT_ITEMS, IT_ROCKET_LAUNCHER, 7, "HAND CANNON", "progs/g_cannon.mdl", "progs/v_cannon.mdl", STAT_ROCKETS, 50),
+	VR_NATIVE_PROFILE(STAT_ITEMS, IT_LIGHTNING, 8, "LIGHTNING GUN", "progs/g_tesla.mdl", "progs/v_tesla.mdl", STAT_CELLS, 200)
+};
+
 /* pak2 my_progs/weapons.qc: eight native selectors, twelve held identities.
  * AD upgrades replace their parent slot; they are not additional commands. */
 static const vr_weapon_menu_profile_entry_t vr_weapon_menu_peril_profile[] = {
@@ -1391,6 +1402,10 @@ static void VR_WeaponMenu_LoadBuiltinProfiles (void)
 	if (!peril && !VR_WeaponMenu_IsMjolnirGame ())
 		switch (VR_WeaponMenu_Family ())
 		{
+		case VR_PROGS_FAMILY_HROT:
+			VR_WeaponMenu_AddProfile (vr_weapon_menu_hrot_profile,
+				countof (vr_weapon_menu_hrot_profile));
+			break;
 		case VR_PROGS_FAMILY_DRAKE:
 			VR_WeaponMenu_AddProfile (vr_weapon_menu_drake_profile,
 				countof (vr_weapon_menu_drake_profile));
@@ -1416,7 +1431,8 @@ static void VR_WeaponMenu_LoadBuiltinProfiles (void)
 		}
 	/* Only the primary's verified complete families suppress stock guesses.
 	 * Drake's arsenal replaces every stock slot (its HUD bits are classes). */
-	if (peril || VR_WeaponMenu_IsADWeaponGame () || VR_WeaponMenu_IsSnackGame () ||
+	if (peril || VR_WeaponMenu_Family () == VR_PROGS_FAMILY_HROT ||
+		VR_WeaponMenu_IsADWeaponGame () || VR_WeaponMenu_IsSnackGame () ||
 		(VR_WeaponMenu_Family () == VR_PROGS_FAMILY_DRAKE && !VR_WeaponMenu_IsMjolnirGame ()) ||
 		VR_WeaponMenu_GameDirIs ("alk") ||
 		VR_WeaponMenu_GameDirIs ("limjam") || VR_WeaponMenu_GameDirIs ("enyo") ||

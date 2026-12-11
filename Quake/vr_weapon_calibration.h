@@ -62,7 +62,8 @@ typedef enum
 	VR_PROGS_FAMILY_QUOTH,     /* Quoth plasma gun/bomb (warpspasm, immortal). */
 	VR_PROGS_FAMILY_ZER,       /* Zerstorer chainsaw/chain-lightning/SRE. */
 	VR_PROGS_FAMILY_PD_LASER,  /* progs_dump fork with a 128-bit laser cannon (Sacrilege). */
-	VR_PROGS_FAMILY_QUAKEVR    /* QuakeVR mode-based arsenal. */
+	VR_PROGS_FAMILY_QUAKEVR,   /* QuakeVR mode-based arsenal. */
+	VR_PROGS_FAMILY_HROT      /* HROT Quake / HROT Jam arsenal. */
 } vr_progs_family_t;
 
 typedef struct

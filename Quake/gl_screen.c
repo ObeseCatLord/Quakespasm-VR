@@ -2533,6 +2533,12 @@ static void SCR_VRClassicSbarPrepare (void)
 		 * designed case and keeps the bars on the usual 320-unit footprint. */
 		if (Sbar_IsADWideCSQCHud ())
 			canvas_width = q_max (canvas_width, 960.0f);
+		/* HROT's modern HUD draws separate left, center and right sections.
+		 * Its scoreboard only retains side panels at widths of 500 or more. */
+		extern qboolean cl_csqc_hrot_split_hud;
+		if (cl_csqc_hrot_split_hud &&
+			q_max (Cvar_VariableValue ("saved2"), Cvar_VariableValue ("hudstyle")) > 0.0f)
+			canvas_width = q_max (canvas_width, 640.0f);
 	}
 
 	scale = vr_hud_scale.value;

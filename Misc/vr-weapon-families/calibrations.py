@@ -79,6 +79,24 @@ NO_TIP = {'progs/ee_v_legal.mdl'}  # not a barrelled mesh
 # Landmark picks for meshes without any previous calibration. A pick with
 # `held` keeps a mod's own saved vradjustweapon grip as the family grip.
 PICKS = [
+    # HROT Jam: frame 10 is the equipped pose. Centered and right-hand
+    # meshes have different geometry and need independent model-space points.
+    Pick('hrot_jam', 'progs/v_sickle.mdl', grip=(27, -24, -19), scale=0.55, tip=(36, -20, 7), kind='melee'),
+    Pick('hrot_jam', 'progs/v_goldsickle.mdl', grip=(27, -24, -19), scale=0.55, tip=(36, -20, 7), kind='melee'),
+    Pick('hrot_jam', 'progs/v_shotgun.mdl', grip=(8, -8, -21), scale=0.58, tip=(36, -8, -10), kind='gun'),
+    Pick('hrot_jam', 'progs/v_shotgun_center.mdl', grip=(12, 0, -25), scale=0.58, tip=(35, 0, -14), kind='gun'),
+    Pick('hrot_jam', 'progs/v_ssg.mdl', grip=(8, -8, -24), scale=0.52, tip=(49, -8, -12), kind='gun'),
+    Pick('hrot_jam', 'progs/v_ssg_center.mdl', grip=(12, 0, -28), scale=0.52, tip=(47, 1, -16), kind='gun'),
+    Pick('hrot_jam', 'progs/v_smg.mdl', grip=(14, -11, -23), scale=0.5, tip=(38, -11, -10), kind='gun'),
+    Pick('hrot_jam', 'progs/v_smg_center.mdl', grip=(15, 0, -27), scale=0.5, tip=(35, 0, -14), kind='gun'),
+    Pick('hrot_jam', 'progs/v_crossbow.mdl', grip=(11, -16, -27), scale=0.52, tip=(41, -15, -17), kind='gun'),
+    Pick('hrot_jam', 'progs/v_crossbow_center.mdl', grip=(10, 0, -31), scale=0.52, tip=(40, 0, -21), kind='gun'),
+    Pick('hrot_jam', 'progs/v_mine.mdl', grip=(23, -6, -26), scale=0.48, tip=(28, 0, -18), kind='throw'),
+    Pick('hrot_jam', 'progs/v_cannon.mdl', grip=(19, -11, -23), scale=0.52, tip=(41, -12, -13), kind='gun'),
+    Pick('hrot_jam', 'progs/v_cannon_center.mdl', grip=(16, 0, -29), scale=0.52, tip=(34, 1, -16), kind='gun'),
+    Pick('hrot_jam', 'progs/v_tesla.mdl', grip=(16, -11, -26), scale=0.47, tip=(38, -11, -10), kind='gun'),
+    Pick('hrot_jam', 'progs/v_tesla_center.mdl', grip=(16, 0, -32), scale=0.47, tip=(38, 0, -16), kind='gun'),
+
     Pick('Tershibboleth', 'progs/v_laserb.mdl', grip=(14, 0, -11), scale=0.5, tip=(26, 0, -12), kind='gun'),  # drake laserb/plasma
     Pick('Tershibboleth', 'progs/v_light2.mdl', grip=(13, 0, -10), scale=0.5, tip=(30, 0, -11), kind='gun'),  # drake light2
     Pick('Tershibboleth', 'progs/v_rocks.mdl', grip=(15.4, 0.1, -9.4), scale=0.5, tip=(23.8, 0, -10.6), kind='gun'),  # drake rocks (stock rock shape)

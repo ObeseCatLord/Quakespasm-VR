@@ -3942,6 +3942,10 @@ qboolean VR_ProgsIdentityParse(const byte *data, size_t size,
 		VR_ProgsHasFunction(&view, "forceweaponswitch") &&
 		!VR_ProgsHasString(&view, "progs/ad171/"))
 		out->family = VR_PROGS_FAMILY_AD;
+	else if (VR_ProgsHasFunction(&view, "W_Fire_HROT_sickle") &&
+		VR_ProgsHasFunction(&view, "W_Fire_HROT_tosslandmine") &&
+		VR_ProgsHasString(&view, "progs/v_crossbow_center.mdl"))
+		out->family = VR_PROGS_FAMILY_HROT;
 	else if (VR_ProgsHasField(&view, "arsenal") && VR_ProgsHasField(&view, "war") &&
 		VR_ProgsHasFunction(&view, "War_SetCurrentAmmo"))
 		out->family = VR_PROGS_FAMILY_DRAKE;

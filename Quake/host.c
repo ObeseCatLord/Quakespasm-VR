@@ -28,6 +28,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "steam.h"
 #include "tasks.h"
 #include "vr_input.h"
+#include "vr_weapon_calibration.h"
 #include "vr_weapon_menu.h"
 #include <setjmp.h>
 #ifdef _DEBUG
@@ -1130,11 +1131,13 @@ static qmodel_t *CL_ModelForIndex (int index)
 /* Arcane Dimensions' CSQC (also shipped unchanged by AD-based mods such as
  * jams) draws split status bars whose spacing assumes a 960+ unit canvas. */
 qboolean cl_csqc_ad_split_hud;
+qboolean cl_csqc_hrot_split_hud;
 
 static void CL_LoadCSProgs (void)
 {
 	PR_ClearProgs (&cl.qcvm);
 	cl_csqc_ad_split_hud = false;
+	cl_csqc_hrot_split_hud = false;
 	if (pr_checkextension.value && !cl_nocsqc.value)
 	{ // only try to use csqc if qc extensions are enabled.
 		char		 versionedname[MAX_QPATH];
@@ -1156,6 +1159,9 @@ static void CL_LoadCSProgs (void)
 			qcvm->edicts = (edict_t *)Mem_Alloc (qcvm->max_edicts * qcvm->edict_size);
 			qcvm->num_edicts = qcvm->reserved_edicts = 1;
 			cl_csqc_ad_split_hud = ED_FindFunction ("Hud_DrawSBar4a") && ED_FindFunction ("Hud_DrawSBar4b");
+			cl_csqc_hrot_split_hud = ED_FindFunction ("Hud_DrawModernLeft") &&
+				ED_FindFunction ("Hud_DrawModernCenter") && ED_FindFunction ("Hud_DrawModernRight") &&
+				VR_ProgsIdentityCurrent ()->family == VR_PROGS_FAMILY_HROT;
 #if defined(DEBUG) || defined(_DEBUG)
 			// set debug fiels for all max_edicts
 			for (int i = 0; i < qcvm->max_edicts; i++)
