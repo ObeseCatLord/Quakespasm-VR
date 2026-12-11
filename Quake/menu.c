@@ -6301,6 +6301,7 @@ static void M_Mods_RefreshCatalogue (void)
 	const addon_catalog_state_t state = AddonCatalog_State ();
 	if (state == ADDON_CATALOG_REFRESHING || state == ADDON_CATALOG_INSTALLING)
 		return;
+	M_Mods_RefreshInstalled ();
 	mods_catalogue_refresh_pending = true;
 	AddonCatalog_Refresh ();
 }
