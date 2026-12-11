@@ -18,11 +18,18 @@ mod families:
   existing canvas. The shipped binding list supplies the weapon names to the
   controls menu. Jump, attack and the wheel use the usual OpenXR controls.
 
-## Start map investigation
+## Underwater boards on the start map
 
-The installed release stayed on `start` (Kiss Me Gilbert) in isolated desktop
-and simulated OpenXR runs using the local global configuration. Both logged
-`Room acoustics: 9897 world triangles, building CPU scene off-thread` before
-continuing play. The reported exit was not reproduced, so no level transition
-or acoustics workaround was added. A log from the failing run would show whether
-the process stops or an authored map transition takes place.
+Breaking the boards while standing on them releases the brush entity during
+QuakeC execution. The installed build then rejected the player's remaining
+ground reference as stale in the private movement path, disconnected the
+local client, and brought up the console.
+
+Entity removal now clears the ground reference and grounded flag for affected
+players using private movement before the released slot can be reused. The
+movement validator still rejects malformed references.
+
+A desktop test broke the boards while standing on them. The installed build
+disconnected with `stale ground entity`. With the fix, the boards were freed,
+the client stayed fully signed on, and `mapname` remained `start`. The room
+acoustics line is a normal map-load message.

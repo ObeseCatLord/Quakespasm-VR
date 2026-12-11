@@ -177,6 +177,25 @@ void ED_Free (edict_t *ed)
 	SV_CSQCEntityFreed (ed);
 	SV_UnlinkEdict (ed); // unlink from world bsp
 
+	/* A breakable or moving support can disappear inside a QC callback.
+	 * Retire private movement's ground reference before the slot can be
+	 * reused or the next movement check sees it as stale. */
+	if (qcvm == &sv.qcvm && sv.active && sv.state == ss_active)
+	{
+		const int removed = EDICT_TO_PROG (ed);
+		for (int i = 0; i < svs.maxclients; i++)
+		{
+			client_t *client = &svs.clients[i];
+			edict_t *rider = client->edict;
+			if (client->active && client->spawned && client->private_pmove_walk_selected &&
+				rider && rider != ed && !rider->free && rider->v.groundentity == removed)
+			{
+				rider->v.groundentity = 0;
+				rider->v.flags = (int)rider->v.flags & ~FL_ONGROUND;
+			}
+		}
+	}
+
 	ed->free = true;
 	ed->v.model = 0;
 	ed->v.takedamage = 0;
