@@ -205,7 +205,7 @@ cvar_t sv_gorilla_trustclient = {"sv_gorilla_trustclient", "1", CVAR_NOTIFY | CV
 static cvar_t sv_weapon_collision = {"sv_weapon_collision", "-1", CVAR_NOTIFY | CVAR_SERVERINFO};
 /* Keep the first stock-axe adapter explicitly enabled until physical swing
  * and QC outcome qualification is complete on the release targets. */
-static cvar_t sv_immersive_melee = {"sv_immersive_melee", "0", CVAR_NOTIFY | CVAR_SERVERINFO};
+static cvar_t sv_immersive_melee = {"sv_immersive_melee", "-1", CVAR_NOTIFY | CVAR_SERVERINFO};
 cvar_t sv_voice = {"sv_voice", "1", CVAR_SERVERINFO};
 cvar_t sv_coop_shared_pickups = {"sv_coop_shared_pickups", "-1", CVAR_ARCHIVE | CVAR_NOTIFY | CVAR_SERVERINFO};
 /* A changelevel portal that resets its toucher's inventory (AD's RESETINV,
@@ -282,6 +282,12 @@ qboolean SV_VRHrotMeleeEnabled (void)
 {
 	return SV_VRContactPolicyEnabled (&sv_immersive_melee) &&
 		SV_HrotSickleProgramLoaded ();
+}
+
+unsigned int SV_VRThrowContactProfile (void)
+{
+	return SV_VRContactPolicyEnabled (&sv_immersive_melee) ?
+		SV_VRNativeThrowContactProfile () : VR_WEAPON_CONTACT_PROFILE_NONE;
 }
 
 extern cvar_t nomonsters;
@@ -3937,7 +3943,7 @@ void SV_Pext_f (void)
 			else if (key == PROTOCOL_QSVR_PROFILE && value == QSVR_PROTOCOL_PINNED)
 				host_client->offered_qsvr = value;
 			else if (key == PROTOCOL_QSVR_CONTACT_PROFILES)
-				host_client->offered_contact_profiles = value & QSVR_CONTACT_PROFILE_CAP_HROT;
+				host_client->offered_contact_profiles = value & QSVR_CONTACT_PROFILE_CAP_SUPPORTED;
 			else if (key == PROTOCOL_QSVR_PMOVE_POLICIES)
 				host_client->offered_pmove_policies = value & QSVR_PMOVE_CAP_SUPPORTED;
 			// else some other extension that we don't know
@@ -5331,7 +5337,8 @@ static void SV_AppendWeaponContactProtocol (client_t *client)
 		mode |= VR_WEAPON_CONTACT_CAP_MELEE;
 		profile = SV_VRStockAxeContactProfile ();
 	}
-	else if (SV_VRDwellBerserkMeleeEnabled ())
+	else if (SV_VRDwellBerserkMeleeEnabled () &&
+		SV_DwellBerserkAkimboWeaponSelected (client->edict))
 	{
 		mode |= VR_WEAPON_CONTACT_CAP_MELEE;
 		profile = VR_WEAPON_CONTACT_PROFILE_DWELL;
@@ -5358,6 +5365,9 @@ static void SV_AppendWeaponContactProtocol (client_t *client)
 		mode |= VR_WEAPON_CONTACT_CAP_MELEE;
 		profile = VR_WEAPON_CONTACT_PROFILE_HROT;
 	}
+	else if ((client->offered_contact_profiles & QSVR_CONTACT_PROFILE_CAP_THROW) &&
+		(profile = SV_VRThrowContactProfile ()) != VR_WEAPON_CONTACT_PROFILE_NONE)
+		mode |= VR_WEAPON_CONTACT_CAP_THROW;
 	if ((client->weapon_contact_last_mode == (int)mode &&
 		client->weapon_contact_last_profile == (int)profile) ||
 		client->message.overflowed || client->message.cursize < 0 ||

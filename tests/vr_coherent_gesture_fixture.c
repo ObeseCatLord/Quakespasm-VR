@@ -5,6 +5,8 @@
 
 client_state_t cl;
 client_static_t cls;
+kbutton_t in_attack;
+char *keybindings[MAX_KEYS];
 keydest_t key_dest = key_game;
 enum m_state_e m_state = m_none;
 cvar_t vr_aimmode = {.value=7};
@@ -18,6 +20,7 @@ static entity_t held_entity;
 static aliashdr_t geometry, enhanced_geometry, held_geometry, other_geometry;
 static aliashdr_t *selected_geometry;
 static vr_melee_gesture_profile_t profile;
+static vr_progs_identity_t progs_identity;
 static float units = 100;
 static int controller_profile = VRXR_PROFILE_TOUCH;
 static qboolean cached_blade, prepared_held, raw_held_available, matrix_available, muzzle_available;
@@ -38,6 +41,16 @@ qboolean CL_AngleLocked (void) { return false; }
 qboolean VR_WeaponMenu_IsOpenVR (void) { return false; }
 qboolean VR_WeaponCalibrationAdjustActive (void) { return false; }
 qboolean V_TrackedPresentationYaw (float *yaw) { *yaw=0; return true; }
+qboolean V_TrackedMappingYaw (float *yaw) { *yaw=0; return true; }
+qboolean V_TrackedHandBodyOffset (int hand, vec3_t out)
+{
+	VectorSet (out, 8, hand ? -8 : 8, 16);
+	return true;
+}
+const vr_progs_identity_t *VR_ProgsIdentityCurrent (void) { return &progs_identity; }
+qboolean COM_CurrentModIs (const char *name) { (void)name; return false; }
+qboolean VR_WeaponCalibrationNativeHybridMelee (const char *name)
+{ return !strcmp (name, "progs/aoa/v_rapier.mdl"); }
 float V_VRUnitsPerMetre (void) { return units; }
 double Cvar_VariableValue (const char *name) { (void)name; return 32; }
 qboolean V_TrackedPresentationHandAngles (int hand, vec3_t angles)
@@ -144,6 +157,10 @@ static void reset (int hand, qboolean authored, float speed)
 	memset (&cl,0,sizeof(cl)); memset (&cls,0,sizeof(cls));
 	memset (&frame,0,sizeof(frame)); memset (vr_input_hands,0,sizeof(vr_input_hands));
 	memset (vr_input_generic_melee,0,sizeof(vr_input_generic_melee));
+	VR_InputResetThrow ();
+	vr_input_native_melee_held = NULL;
+	in_attack.state = 0;
+	progs_identity = (vr_progs_identity_t){0};
 	memset (&model,0,sizeof(model)); memset (&geometry,0,sizeof(geometry));
 	memset(wrist_angle,0,sizeof(wrist_angle)); memset(matrix_calls,0,sizeof(matrix_calls));
 	cached_blade=matrix_available=raw_held_available=muzzle_available=true;
@@ -442,9 +459,92 @@ static void check_stroke (void)
 	assert (!state.pending && !state.consumed && state.arc==0);
 }
 
+static void throw_sample (int hand, qboolean trigger, float hand_dx, float head_dx)
+{
+	frame.sample_id++;
+	frame.sample_time_seconds += .02;
+	frame.devices[hand+1].matrix[0][3] += hand_dx;
+	frame.devices[0].matrix[0][3] += head_dx;
+	if (trigger && !vr_input_hands[hand].trigger_down)
+		vr_input_hands[hand].throw_trigger_captured = true;
+	vr_input_hands[hand].trigger_down = trigger;
+	VR_InputPrepareThrow (&frame, hand);
+}
+
+static void check_hybrid_input (int hand)
+{
+	reset (hand, false, 1.75f);
+	cl.stats[STAT_ACTIVEWEAPON] = IT_AXE;
+	strcpy (model.name, "progs/v_lsword.mdl");
+	progs_identity.family = VR_PROGS_FAMILY_NE_RUINS;
+	assert (VR_InputUsesNativeMeleeTrigger ());
+	assert (VR_InputNativeMeleeReach () == 80.0f);
+	in_attack.state = 1;
+	assert (VR_InputMergeMeleeAttack (BUTTON_ATTACK, true) & BUTTON_ATTACK);
+	step (hand, .12f, 0, 2.5f);
+	step (hand, .12f, 0, 2.5f);
+	in_attack.state = 0;
+	step (hand, .12f, 0, 2.5f);
+	assert (!(VR_InputMergeMeleeAttack (0, true) & BUTTON_ATTACK));
+	step (hand, .12f, 0, 2.5f);
+	assert (!(VR_InputMergeMeleeAttack (0, true) & BUTTON_ATTACK));
+	strcpy (model.name, "progs/aoa/v_rapier.mdl");
+	assert (VR_InputUsesNativeMeleeTrigger ());
+	assert (VR_InputMergeMeleeAttack (BUTTON_ATTACK, true) & BUTTON_ATTACK);
+
+	strcpy (model.name, "progs/violentrumble/v_hammer.mdl");
+	cl.stats[STAT_ACTIVEWEAPON] = 262144;
+	cl.protocol_qsvr = QSVR_PROTOCOL_PINNED;
+	cl.vr_weapon_contact_mode = VR_WEAPON_CONTACT_CAP_THROW;
+	cl.vr_weapon_contact_profile = VR_WEAPON_CONTACT_PROFILE_MJOLNIR;
+	keybindings[K_VR_RTRIGGER] = "+attack";
+	assert (VR_InputMergeMeleeAttack (BUTTON_ATTACK, true) & BUTTON_ATTACK);
+	throw_sample (hand, false, 0, 0);
+	throw_sample (hand, true, 0, 0);
+	throw_sample (hand, false, 0, 0);
+	assert (vr_input_throw.intent == VR_THROW_IDLE);
+	assert (!(VR_InputMergeMeleeAttack (0, true) & BUTTON_ATTACK));
+
+	/* Neither common translation nor head motion alone arms a toss. */
+	throw_sample (hand, true, 0, 0);
+	throw_sample (hand, true, .07f, .07f);
+	throw_sample (hand, false, .07f, .07f);
+	assert (vr_input_throw.intent == VR_THROW_IDLE);
+	throw_sample (hand, true, 0, 0);
+	throw_sample (hand, true, 0, -.07f);
+	throw_sample (hand, false, 0, -.07f);
+	assert (vr_input_throw.intent == VR_THROW_IDLE);
+	throw_sample (hand, true, 0, 0);
+	throw_sample (hand, true, .07f, 0);
+	throw_sample (hand, false, .07f, 0);
+	assert (vr_input_throw.intent == VR_THROW_RELEASED_WITH_THROW);
+	usercmd_t cmd = {.vr_active=true, .vr_handpos_relative=true};
+	vr_input_contact_discontinuity = true;
+	VR_InputFinalizeThrow (&cmd);
+	assert (!cmd.vr_contact.flags && vr_input_throw.intent == VR_THROW_RELEASED_WITH_THROW);
+	VR_InputCommitContactContinuity (&cmd);
+	VR_InputFinalizeThrow (&cmd);
+	assert (cmd.vr_contact.flags == ((1u << hand) | VR_WEAPON_CONTACT_THROW));
+	assert (cmd.vr_contact.weapon == 262144);
+	assert (fabsf (cmd.vr_contact.tip[hand][1] - cmd.vr_contact.grip[hand][1] + 1) < .001f);
+	cmd.vr_contact.flags = 0;
+	VR_InputFinalizeThrow (&cmd);
+	assert (!cmd.vr_contact.flags);
+
+	throw_sample (hand, true, 0, 0);
+	throw_sample (hand, true, .07f, 0);
+	throw_sample (hand, false, .07f, 0);
+	cl.vr_weapon_contact_mode = 0;
+	VR_InputFinalizeThrow (&cmd);
+	assert (!cmd.vr_contact.flags);
+	keybindings[K_VR_RTRIGGER] = NULL;
+}
+
 int main (void)
 {
 	check_stroke();
+	check_hybrid_input (0);
+	check_hybrid_input (1);
 	for(int index=0;index<2;++index)
 	{
 		controller_profile=index ? VRXR_PROFILE_INDEX : VRXR_PROFILE_TOUCH;

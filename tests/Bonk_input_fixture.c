@@ -17,8 +17,17 @@ static const mod_held_melee_recipe_t bonk_recipe = {
 	.source_vertices = 1004, .source_triangles = 1274, .frames = 255,
 	.vertices = 714, .triangles = 877, .ready_frame = 0
 };
+static const mod_held_melee_recipe_t enyo_recipe = {
+	.game = "enyo", .source = "progs/ee_v_sword.mdl",
+	.contact_profile = VR_WEAPON_CONTACT_PROFILE_ENYO,
+	.source_vertices = 1021, .source_triangles = 1039, .frames = 35
+};
 const mod_held_melee_recipe_t *Mod_GetHeldMeleeRecipe (const char *name)
-{ return name && !strcmp (name, bonk_recipe.source) ? &bonk_recipe : NULL; }
+{
+	if (name && !strcmp (name, bonk_recipe.source))
+		return &bonk_recipe;
+	return name && !strcmp (name, enyo_recipe.source) ? &enyo_recipe : NULL;
+}
 qboolean V_HeldMeleeEdgeOffsets (vec3_t base, vec3_t tip, vec3_t collision)
 {
 	fixture_clear_vec (base); fixture_clear_vec (tip); fixture_clear_vec (collision);
@@ -35,9 +44,12 @@ qboolean VR_WeaponCalibrationLookupMelee (const char *name, vr_melee_gesture_pro
 /* Include once to expose the existing preparation boundary; no alternate adapter. */
 #include "../Quake/vr_input.c"
 
-int main (void)
+int main (int argc, char **argv)
 {
-	prior_input_main (); // unchanged input/movement/menu regression reference
+	if (argc == 2 && !strcmp (argv[1], "--contacts"))
+		VR_InputInit ();
+	else
+		prior_input_main (); // unchanged input/movement/menu regression reference
 	vrxr_frame_t frame = neutral_frame ();
 	qmodel_t model = {0}, world = {0};
 	aliashdr_t geometry = {0};
@@ -52,7 +64,7 @@ int main (void)
 	cl.protocol_qsvr = QSVR_PROTOCOL_PINNED; cl.vr_weapon_contact_mode = 6;
 	cl.vr_weapon_contact_profile = VR_WEAPON_CONTACT_PROFILE_BONK;
 	cls.state = ca_connected; cls.signon = SIGNONS; cls.demoplayback = false;
-	cl.paused = cl.intermission = false; key_dest = key_game;
+	cl.paused = false; cl.intermission = false; key_dest = key_game;
 	input_grab_active = waiting_for_binding = angle_locked = false;
 	fixture_frame = &frame; fixture_body_offset_available = fixture_muzzle_available = true;
 	set_cvar ("vr_immersive_melee", 1); set_cvar ("vr_lefthanded", 0);
@@ -110,6 +122,26 @@ int main (void)
 		cl.vr_weapon_contact_profile = profile;
 		assert (!VR_InputPhysicalMeleeAllowed ());
 	}
+	cl.protocol_qsvr = QSVR_PROTOCOL_PINNED;
+	cl.vr_weapon_contact_profile = VR_WEAPON_CONTACT_PROFILE_ENYO;
+	cl.vr_weapon_contact_mode = VR_WEAPON_CONTACT_CAP_MELEE;
+	strcpy (model.name, enyo_recipe.source);
+	geometry.numverts = enyo_recipe.source_vertices;
+	geometry.numtris = enyo_recipe.source_triangles;
+	geometry.numframes = enyo_recipe.frames;
+	frame.sample_id++;
+	cl.pendingcmd = (usercmd_t){.vr_active=true, .vr_handpos_relative=true};
+	vec3_t grip = {8, 0, 22}, base = {0, -12, 0}, tip = {0, 12, 0};
+	assert (VR_InputPhysicalMeleeAllowed ());
+	assert (VR_InputPrepareMeleeContact (&cl.pendingcmd, &frame, 1, grip, 1, &model, 0,
+		&geometry, NULL, true, base, tip, fixture_turn_yaw));
+	assert (cl.pendingcmd.vr_contact.flags ==
+		(VR_WEAPON_CONTACT_IMMERSIVE_MELEE | VR_WEAPON_CONTACT_RIGHT_VALID));
+	usercmd_t enyo_cmd = cl.pendingcmd;
+	assert (VR_InputSuppressProfileMeleeAttack (&enyo_cmd));
+	cl.vr_weapon_contact_mode = 0;
+	assert (!VR_InputSuppressProfileMeleeAttack (&enyo_cmd));
+	assert (VR_InputGestureMeleeActive ());
 	puts ("BONK_INPUT_HEAD_POSTTURN_THREE_MODES_GATES_TRIGGER_PRESERVATION_PASSED");
 	return 0;
 }

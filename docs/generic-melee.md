@@ -1,17 +1,35 @@
-# Gesture-only melee
+# Immersive melee
 
 With immersive melee enabled in VR options, recognized melee weapons use swings
-to request the mod's normal attack input. Physical attack triggers are disabled
-for these weapons, and the held VR model stays in its ready pose. Native QuakeC
+to request the mod's normal attack input. Basic melee uses a swing in place of
+the attack trigger, and the held VR model stays in its ready pose. Native QuakeC
 retains damage, range, timing, sounds, effects and its internal attack sequence.
-There is no swept-blade damage replacement. Turning immersive melee off restores
+Turning immersive melee off restores
 ordinary trigger attacks and animation; desktop input is unchanged. While a
 gesture-melee weapon is held the aim laser is hidden.
 
 Standard axe paths and existing known axe/wrench/sword/fist conventions are
-recognized by default. Other models use the shared profile opt-in below; no
-per-mod engine patch or server capability is required for a gesture pulse.
-Physical-contact adapters are deferred under the current migration scope.
+recognized by default. Other models use the shared profile opt-in below. A
+gesture pulse works without a dedicated server capability.
+
+The exact supported server programs for HROT Jam, Bonk Jam, Episode Enyo,
+Brutalist Jam III, and Dwell's berserk weapon also use validated physical
+contact. These profiles follow `sv_immersive_melee`. The default `-1` enables
+them for local single-player. A co-op host can opt in with
+`sv_immersive_melee 1` or disable them with `sv_immersive_melee 0`.
+
+The Altar of Storms longsword retains its trigger hold and release for a charged
+attack, and a swing by itself starts a quick attack. Verified Mjolnir hybrids
+and the Scourge/MG3 hammers can start their native sequence with a gesture.
+Holding the trigger still runs the original sequence, including any combo
+stages. Chainsaws keep sustained trigger control.
+
+With the negotiated Mjolnir or Drake throw profile, grip the weapon hand before
+pressing the attack trigger, make a tossing motion, and release the trigger
+during the stroke. The grip distinguishes a toss from an ordinary trigger
+press or hold. Throw direction follows the stroke;
+the mod checks the equipped weapon, ammo, and cooldown and handles the
+projectile and its return. Peers without the capability retain native input.
 
 Other weapon models can opt in through the existing `vr_weapons.txt` file:
 
@@ -43,7 +61,8 @@ are introduced.
 
 A gesture requests an ordinary attack-button pulse, not direct blade damage.
 The strike command's aim points at the first monster the blade passed through
-during the swing (within the mod's 64-unit melee reach from the hand), so the
+during the swing (within 64 units from the hand by default, or the verified
+longer reach for the Altar of Storms longsword and Dwell's berserk axe), so the
 mod's straight-ahead melee trace lands on what the blade crossed. That is one
 target per swing; several monsters in one swing would need server-side damage.
 Native cooldown may reject a pulse; some mods require holding attack or schedule
@@ -57,6 +76,3 @@ hands independently; simultaneous swings request one native attack input. The
 mod chooses its native attack sequence and hand, rather than receiving a new
 per-hand damage protocol. Trigger bindings for jump and menu/calibration controls
 remain usable; gameplay attack bindings are suppressed for gesture-mode melee.
-
-Implementation and final review precede consolidated Linux/ARM verification.
-This document does not claim headset or unknown-mod runtime qualification.

@@ -92,6 +92,10 @@ void VR_InputTestGorillaHands (usercmd_t *cmd);
 qboolean VR_WeaponCollisionAuthorized (void);
 /* Selected gesture-mode melee policy; independent of current hand tracking. */
 qboolean VR_InputGestureMeleeActive (void);
+qboolean VR_InputUsesNativeMeleeTrigger (void);
+void VR_InputResetThrow (void);
+void VR_InputFinalizeThrow (usercmd_t *cmd);
+void VR_InputCommitContactContinuity (const usercmd_t *cmd);
 void	 VR_InputSteerMeleeStrike (usercmd_t *cmd);
 /* Selected supported axe edge in the raw presentation hand frame. False without
  * an admitted MELEE profile; callers may use calibrated generic fallback. */
@@ -108,6 +112,7 @@ void VR_InputTriggerHaptic (int logical_role, float duration_seconds, float ampl
 qboolean VR_InputSuppressUncalibratedAttack (const usercmd_t *cmd);
 qboolean VR_InputSuppressBonkAttack (const usercmd_t *cmd);
 qboolean VR_InputSuppressHrotAttack (const usercmd_t *cmd);
+qboolean VR_InputSuppressProfileMeleeAttack (usercmd_t *cmd);
 /* Preview observes intent; only command finalization consumes it. */
 unsigned int VR_InputMergeMeleeAttack (unsigned int buttons, qboolean isfinal);
 void VR_InputInvalidateMotion (void);

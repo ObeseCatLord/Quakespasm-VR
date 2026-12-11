@@ -3145,6 +3145,45 @@ static vr_weapon_family_match_t
 	vr_weapon_family_matches[VR_WEAPON_FAMILY_MAX_MATCHES];
 static int vr_weapon_family_match_count;
 
+/* Decoded frame-0 model coordinates (forward, left, up). Each segment runs
+ * from the midpoint of the blade root above the guard to its outermost tip.
+ * Raven Keep uses vertices 133/385 and 549 in both models. Warpspasm's v_ham
+ * is sword-shaped and uses vertices 77/86 and 84. The renderer applies the
+ * current held transform through the ordinary authored endpoint path. */
+static const vec3_t vr_ravenkeep_longsword_edge[2] = {
+	{25.116f, -26.388f, -23.367f}, {72.880f, -23.180f, 46.183f},
+};
+static const vec3_t vr_warpspasm_hammer_edge[2] = {
+	{22.100f, -10.023f, -16.287f}, {29.386f, -6.327f, 25.151f},
+};
+
+/* Gesture defaults require both the QuakeC family and the ready-frame mesh.
+ * The Raven Keep swords share geometry and keep their authored held offsets. */
+static struct
+{
+	const char *path;
+	vr_progs_family_t progs_family;
+	unsigned long long signature;
+	const vec3_t *edge;
+	qboolean matched;
+} vr_weapon_family_melee_defaults[] = {
+	{"progs/v_longsword.mdl", VR_PROGS_FAMILY_AD, 0x048a81fa23b34743ull,
+		vr_ravenkeep_longsword_edge, false},
+	{"progs/v_longswordred.mdl", VR_PROGS_FAMILY_AD, 0x048a81fa23b34743ull,
+		vr_ravenkeep_longsword_edge, false},
+	{"progs/v_ham.mdl", VR_PROGS_FAMILY_QUOTH, 0x881fe217b678eed5ull,
+		vr_warpspasm_hammer_edge, false},
+};
+
+typedef enum
+{
+	VR_NATIVE_HYBRID_NONE,
+	VR_NATIVE_HYBRID_HIPNOTIC,
+	VR_NATIVE_HYBRID_MJOLNIR,
+} vr_native_hybrid_program_t;
+
+static vr_native_hybrid_program_t vr_native_hybrid_program;
+
 static unsigned VR_FamilyReadU32(const byte *p)
 {
 	return (unsigned)p[0] | ((unsigned)p[1] << 8) | ((unsigned)p[2] << 16) |
@@ -3299,14 +3338,13 @@ static const vr_weapon_family_match_t *VR_WeaponFamilyMatch(const char *path)
 	return NULL;
 }
 
-static void VR_WeaponFamilyConsider(const char *path)
+static void VR_WeaponFamilyConsider(const char *path, vr_progs_family_t progs_family)
 {
 	int handle = -1;
 	qfilesize_t length;
 	byte *data;
 	unsigned long long signature;
 	vec3_t origin;
-	int family;
 
 	if (vr_weapon_family_match_count >= VR_WEAPON_FAMILY_MAX_MATCHES ||
 		VR_WeaponFamilyMatch(path))
@@ -3321,14 +3359,22 @@ static void VR_WeaponFamilyConsider(const char *path)
 	}
 	data = (byte *)malloc((size_t)length);
 	if (data && Sys_FileRead(handle, data, (int)length) == (int)length &&
-		VR_WeaponFamilySignature(data, (size_t)length, &signature, origin) &&
-		(family = VR_WeaponFamilyFind(signature)) >= 0)
+		VR_WeaponFamilySignature(data, (size_t)length, &signature, origin))
 	{
-		vr_weapon_family_match_t *match =
-			&vr_weapon_family_matches[vr_weapon_family_match_count++];
-		q_strlcpy(match->path, path, sizeof(match->path));
-		match->family = family;
-		VectorCopy(origin, match->origin);
+		const int family = VR_WeaponFamilyFind(signature);
+		for (size_t i = 0; i < countof(vr_weapon_family_melee_defaults); ++i)
+			if (progs_family == vr_weapon_family_melee_defaults[i].progs_family &&
+				signature == vr_weapon_family_melee_defaults[i].signature &&
+				!strcmp(path, vr_weapon_family_melee_defaults[i].path))
+				vr_weapon_family_melee_defaults[i].matched = true;
+		if (family >= 0)
+		{
+			vr_weapon_family_match_t *match =
+				&vr_weapon_family_matches[vr_weapon_family_match_count++];
+			q_strlcpy(match->path, path, sizeof(match->path));
+			match->family = family;
+			VectorCopy(origin, match->origin);
+		}
 	}
 	Sys_FileClose(handle);
 	free(data);
@@ -3363,6 +3409,8 @@ static void VR_WeaponFamilyRefresh(void)
 	byte *data;
 
 	vr_weapon_family_match_count = 0;
+	for (size_t i = 0; i < countof(vr_weapon_family_melee_defaults); ++i)
+		vr_weapon_family_melee_defaults[i].matched = false;
 #ifdef VR_WEAPON_FAMILIES_DISABLED
 	/* Legacy preset-only fixtures (tests/vr_ad_calibration_fixture.c). */
 	return;
@@ -3379,7 +3427,8 @@ static void VR_WeaponFamilyRefresh(void)
 	if (data && Sys_FileRead(handle, data, (int)length) == (int)length)
 	{
 		size_t start = 0;
-		const qboolean quoth = VR_ProgsIdentityCurrent()->family == VR_PROGS_FAMILY_QUOTH;
+		const vr_progs_family_t progs_family = VR_ProgsIdentityCurrent()->family;
+		const qboolean quoth = progs_family == VR_PROGS_FAMILY_QUOTH;
 		data[length] = 0;
 		/* Scan NUL-terminated runs; the string table is a subset of these. */
 		for (size_t i = 0; i <= (size_t)length; ++i)
@@ -3387,7 +3436,7 @@ static void VR_WeaponFamilyRefresh(void)
 			if (data[i])
 				continue;
 			if (VR_WeaponFamilyCandidate((const char *)data + start, i - start, quoth))
-				VR_WeaponFamilyConsider((const char *)data + start);
+				VR_WeaponFamilyConsider((const char *)data + start, progs_family);
 			start = i + 1;
 		}
 	}
@@ -3915,8 +3964,27 @@ static qboolean VR_ProgsHasString(const vr_progs_view_t *view,
 	return false;
 }
 
-qboolean VR_ProgsIdentityParse(const byte *data, size_t size,
-	vr_progs_identity_t *out)
+static vr_native_hybrid_program_t VR_ProgsNativeHybridProgram(
+	const vr_progs_view_t *view)
+{
+	if (VR_ProgsHasFunction(view, "W_FireScimitar") &&
+		VR_ProgsHasFunction(view, "W_FireMace") &&
+		VR_ProgsHasFunction(view, "W_FireRapier") &&
+		VR_ProgsHasFunction(view, "W_FireGungnir"))
+		return VR_NATIVE_HYBRID_MJOLNIR;
+	/* Scourge and MG3 retain native melee/lightning without a hammer throw. */
+	if (VR_ProgsHasFunction(view, "weapon_mjolnir") &&
+		VR_ProgsHasFunction(view, "HIP_FireMjolnir") &&
+		VR_ProgsHasFunction(view, "HIP_FireMjolnirLightning") &&
+		VR_ProgsHasFunction(view, "HIP_SpawnMjolnirLightning") &&
+		!VR_ProgsHasFunction(view, "HIP_ThrowMjolnir") &&
+		!VR_ProgsHasFunction(view, "W_ThrowHammer"))
+		return VR_NATIVE_HYBRID_HIPNOTIC;
+	return VR_NATIVE_HYBRID_NONE;
+}
+
+static qboolean VR_ProgsIdentityParseInternal(const byte *data, size_t size,
+	vr_progs_identity_t *out, vr_native_hybrid_program_t *hybrid_program)
 {
 	vr_progs_view_t view;
 	float laser_bit;
@@ -3938,6 +4006,8 @@ qboolean VR_ProgsIdentityParse(const byte *data, size_t size,
 		return false;
 	out->valid = true;
 	out->rerelease = VR_ProgsHasString(&view, "$qc_no_weapon");
+	if (hybrid_program)
+		*hybrid_program = VR_ProgsNativeHybridProgram(&view);
 
 	/* Mjolnir is AD-derived but owns a separate wheel/calibration profile
 	 * and ships its AD weapons under progs/ad171/. */
@@ -3998,6 +4068,12 @@ qboolean VR_ProgsIdentityParse(const byte *data, size_t size,
 	return true;
 }
 
+qboolean VR_ProgsIdentityParse(const byte *data, size_t size,
+	vr_progs_identity_t *out)
+{
+	return VR_ProgsIdentityParseInternal(data, size, out, NULL);
+}
+
 static vr_progs_identity_t vr_progs_identity;
 static char vr_progs_identity_gamedir[MAX_OSPATH];
 static qboolean vr_progs_identity_loaded;
@@ -4009,6 +4085,7 @@ void VR_ProgsIdentityRefresh(void)
 	byte *data;
 
 	memset(&vr_progs_identity, 0, sizeof(vr_progs_identity));
+	vr_native_hybrid_program = VR_NATIVE_HYBRID_NONE;
 	q_strlcpy(vr_progs_identity_gamedir, com_gamedir,
 		sizeof(vr_progs_identity_gamedir));
 	vr_progs_identity_loaded = true;
@@ -4023,7 +4100,8 @@ void VR_ProgsIdentityRefresh(void)
 	}
 	data = (byte *)malloc((size_t)length);
 	if (data && Sys_FileRead(handle, data, (int)length) == (int)length)
-		VR_ProgsIdentityParse(data, (size_t)length, &vr_progs_identity);
+		VR_ProgsIdentityParseInternal(data, (size_t)length, &vr_progs_identity,
+			&vr_native_hybrid_program);
 	Sys_FileClose(handle);
 	free(data);
 }
@@ -4088,6 +4166,36 @@ qboolean VR_WeaponCalibrationReloadGame(void)
 	return true;
 }
 
+qboolean VR_WeaponCalibrationNativeHybridMelee(const char *model_name)
+{
+	static const struct
+	{
+		const char *path;
+		unsigned long long signature;
+		vr_native_hybrid_program_t program;
+	} models[] = {
+		{"progs/v_hammer.mdl", 0x0de62cffeb55598full, VR_NATIVE_HYBRID_HIPNOTIC},
+		{"progs/v_hammer.mdl", 0x0e6f0af72257a9f9ull, VR_NATIVE_HYBRID_HIPNOTIC},
+		{"progs/v_hammer_glow.mdl", 0x0e6f0af72257a9f9ull, VR_NATIVE_HYBRID_HIPNOTIC},
+		{"progs/aoa/v_scimitar.mdl", 0xfc19578c9131da23ull, VR_NATIVE_HYBRID_MJOLNIR},
+		{"progs/aoa/v_mace.mdl", 0xfe6d8827a51b60a1ull, VR_NATIVE_HYBRID_MJOLNIR},
+		{"progs/aoa/v_rapier.mdl", 0x6fa1c088275831e5ull, VR_NATIVE_HYBRID_MJOLNIR},
+		{"progs/aoa/v_gungnir.mdl", 0x02644acc2f5677bbull, VR_NATIVE_HYBRID_MJOLNIR},
+	};
+	if (vr_native_hybrid_program == VR_NATIVE_HYBRID_NONE)
+		return false;
+	const vr_weapon_family_match_t *match = VR_WeaponFamilyMatch(model_name);
+	if (!match)
+		return false;
+	const vr_weapon_family_t *family = &vr_weapon_families[match->family];
+	for (size_t i = 0; i < countof(models); ++i)
+		if (vr_native_hybrid_program == models[i].program &&
+			family->signature == models[i].signature &&
+			!strcmp(model_name, models[i].path))
+			return true;
+	return false;
+}
+
 qboolean VR_WeaponCalibrationLookupMelee(const char *model_name,
 	vr_melee_gesture_profile_t *out)
 {
@@ -4122,6 +4230,19 @@ qboolean VR_WeaponCalibrationLookupMelee(const char *model_name,
 	for (size_t i = 0; i < sizeof(default_melee_models) / sizeof(default_melee_models[0]); ++i)
 		if (!strcmp(default_name, default_melee_models[i]))
 			out->enabled = true;
+	for (size_t i = 0; i < countof(vr_weapon_family_melee_defaults); ++i)
+		if (vr_weapon_family_melee_defaults[i].matched &&
+			!strcmp(model_name, vr_weapon_family_melee_defaults[i].path))
+		{
+			const vec3_t *edge = vr_weapon_family_melee_defaults[i].edge;
+			out->enabled = true;
+			VectorCopy(edge[0], out->base);
+			VectorCopy(edge[1], out->tip);
+			out->has_base = out->has_tip = true;
+			break;
+		}
+	if (VR_WeaponCalibrationNativeHybridMelee(model_name))
+		out->enabled = true;
 	/* These mods switch the active melee model without changing its slot.
 	 * Their authored attacks still consume the ordinary gesture pulse. */
 	if ((!strcmp(model_name, "progs/c_ham.mdl") &&
@@ -4141,13 +4262,19 @@ qboolean VR_WeaponCalibrationLookupMelee(const char *model_name,
 	{
 		const vr_melee_gesture_profile_t *profile = &vr_weapon_calibration_slots[slot].melee;
 		if (profile->has_enabled) out->enabled = profile->enabled;
-		if (profile->has_base) VectorCopy(profile->base, out->base);
-		if (profile->has_tip) VectorCopy(profile->tip, out->tip);
+		if (profile->has_base)
+		{
+			VectorCopy(profile->base, out->base);
+			out->has_base = true;
+		}
+		if (profile->has_tip)
+		{
+			VectorCopy(profile->tip, out->tip);
+			out->has_tip = true;
+		}
 		if (profile->has_speed) out->speed = profile->speed;
 		if (profile->has_ready_frame) out->ready_frame = profile->ready_frame;
 		out->has_enabled = profile->has_enabled;
-		out->has_base = profile->has_base;
-		out->has_tip = profile->has_tip;
 		out->has_speed = profile->has_speed;
 		out->has_ready_frame = profile->has_ready_frame;
 	}

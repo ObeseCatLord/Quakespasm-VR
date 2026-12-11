@@ -150,7 +150,7 @@ pose_before = [number('$p->v.origin[%d]' % i) for i in range(3)]
 run('call (void)SV_BeginPrivateVRWeaponPose($p,$client,$ownership,$scope)')
 assert integer('$scope->dwell_berserk_pose_valid')
 assert [number('$p->v.origin[%d]' % i) for i in range(3)] == pose_before
-run('call (void)SV_EndPrivateVRWeaponPose($p,$scope)')
+run('call (void)SV_EndPrivateVRWeaponPoseGuarded($p,$scope,1)')
 
 class NativeTraceProbe(gdb.Breakpoint):
     def __init__(self):

@@ -476,6 +476,9 @@ extern entity_state_t nullentitystate; // note: not all null.
 #define PROTOCOL_QSVR_CONTACT_PROFILES \
 	(('Q' << 0) + ('S' << 8) + ('C' << 16) + ('P' << 24))
 #define QSVR_CONTACT_PROFILE_CAP_HROT 1u
+#define QSVR_CONTACT_PROFILE_CAP_THROW 2u
+#define QSVR_CONTACT_PROFILE_CAP_SUPPORTED \
+	(QSVR_CONTACT_PROFILE_CAP_HROT | QSVR_CONTACT_PROFILE_CAP_THROW)
 #define QSVR_PEXT2_REQUIRED 0x000000e9u
 #define QSVR_MODEL_LIMIT 4096
 #define QSVR_SVC_MOVEACK 57
@@ -524,7 +527,8 @@ typedef enum {
 #define VR_WEAPON_CONTACT_CAP_COLLISION 1
 #define VR_WEAPON_CONTACT_CAP_MELEE 2
 #define VR_WEAPON_CONTACT_CAP_BONK_HEAD 4
-#define VR_WEAPON_CONTACT_CAP_KNOWN 7
+#define VR_WEAPON_CONTACT_CAP_THROW 8
+#define VR_WEAPON_CONTACT_CAP_KNOWN 15
 /* Server-selected, verified QC families; never inferred from a mod directory
  * or a familiar inventory bit by the receiving client. */
 enum {
@@ -546,10 +550,12 @@ enum {
 #define VR_WEAPON_CONTACT_RIGHT_VALID 2
 #define VR_WEAPON_CONTACT_IMMERSIVE_MELEE 4
 #define VR_WEAPON_CONTACT_HEAD_PRESENT 8
+#define VR_WEAPON_CONTACT_THROW 16 /* One hand: grip, base = grip, tip = grip + unit direction. */
 #define VR_WEAPON_CONTACT_HEAD_BYTES 12
 #define VR_WEAPON_CONTACT_KNOWN_FLAGS                                      \
   (VR_WEAPON_CONTACT_LEFT_VALID | VR_WEAPON_CONTACT_RIGHT_VALID |       \
-   VR_WEAPON_CONTACT_IMMERSIVE_MELEE | VR_WEAPON_CONTACT_HEAD_PRESENT)
+   VR_WEAPON_CONTACT_IMMERSIVE_MELEE | VR_WEAPON_CONTACT_HEAD_PRESENT | \
+   VR_WEAPON_CONTACT_THROW)
 
 /* Anatomical hands are left (0), right (1). Positions are body-relative on
  * the wire; speed remains raw physical point speed in metres/second. */

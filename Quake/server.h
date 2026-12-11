@@ -703,6 +703,8 @@ qboolean SV_VRQBJ3MeleeEnabled (void);
 qboolean SV_VREnyoMeleeEnabled (void);
 qboolean SV_VRBonkMeleeEnabled (void);
 qboolean SV_VRHrotMeleeEnabled (void);
+unsigned int SV_VRThrowContactProfile (void);
+unsigned int SV_VRNativeThrowContactProfile (void);
 void SV_ReceiveVRIKPoseV2 (client_t *client, const vrik_v2_pose_t *pose,
 	const unsigned char body[VRIK_V2_BODY_BYTES]);
 void SV_ReceiveVRIKPoseV3 (client_t *client, const vrik_codec_pose_t *pose);

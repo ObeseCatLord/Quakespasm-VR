@@ -7,6 +7,7 @@
 
 static qboolean official;
 static const aliashdr_t *selected;
+char com_gamedir[MAX_OSPATH];
 qboolean Mod_IsRereleaseReplacementGeometry (const qmodel_t *model,
 	const aliashdr_t *geometry)
 {
@@ -16,6 +17,30 @@ qboolean Mod_IsRereleaseReplacementGeometry (const qmodel_t *model,
 const mod_held_melee_recipe_t *Mod_GetHeldMeleeRecipe (const char *name)
 { (void)name; return NULL; }
 int q_strcasecmp (const char *a, const char *b) { return strcasecmp(a,b); }
+int q_strncasecmp (const char *a, const char *b, size_t n) { return strncasecmp(a,b,n); }
+size_t q_strlcpy (char *dst, const char *src, size_t size)
+{
+	const size_t length = strlen (src);
+	if (size)
+	{
+		const size_t copy = length < size - 1 ? length : size - 1;
+		memcpy (dst, src, copy);
+		dst[copy] = 0;
+	}
+	return length;
+}
+qboolean COM_CurrentModIs (const char *name) { (void)name; return false; }
+qfilesize_t COM_OpenFile (const char *name, int *handle, unsigned int *path_id)
+{
+	(void)name; (void)path_id; *handle = -1;
+	return -1;
+}
+int Sys_FileRead (int handle, void *dest, int count)
+{
+	(void)handle; (void)dest; (void)count;
+	return 0;
+}
+void Sys_FileClose (int handle) { (void)handle; }
 
 int main (void)
 {

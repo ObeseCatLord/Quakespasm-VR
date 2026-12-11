@@ -285,9 +285,9 @@ void CL_FreeState (void)
 void CL_ResetWeaponContactState (void)
 {
 	/* Retire physical melee contacts sampled under an earlier offer. */
-	if ((cl.pendingcmd.vr_contact.flags & VR_WEAPON_CONTACT_HEAD_PRESENT) ||
-		(cl.vr_weapon_contact_profile == VR_WEAPON_CONTACT_PROFILE_HROT &&
-		 (cl.pendingcmd.vr_contact.flags & VR_WEAPON_CONTACT_IMMERSIVE_MELEE)))
+	VR_InputResetThrow ();
+	if (cl.pendingcmd.vr_contact.flags &
+		(VR_WEAPON_CONTACT_IMMERSIVE_MELEE | VR_WEAPON_CONTACT_THROW))
 		memset (&cl.pendingcmd.vr_contact, 0, sizeof (cl.pendingcmd.vr_contact));
 	cl.vr_weapon_contact_mode = 0;
 	cl.vr_weapon_contact_profile = VR_WEAPON_CONTACT_PROFILE_NONE;
@@ -4089,7 +4089,8 @@ void CL_SendCmd (void)
 	}
 
 	/* Final attack ownership follows the admitted physical contact after CSQC. */
-	if (VR_InputSuppressBonkAttack (&cmd) || VR_InputSuppressHrotAttack (&cmd))
+	if (VR_InputSuppressBonkAttack (&cmd) || VR_InputSuppressHrotAttack (&cmd) ||
+		VR_InputSuppressProfileMeleeAttack (&cmd))
 		cmd.buttons &= ~BUTTON_ATTACK;
 
 	if (cls.signon == SIGNONS)
@@ -4625,7 +4626,10 @@ static void CL_ServerExtension_WeaponContactProtocol_f (void)
 		((mode & VR_WEAPON_CONTACT_CAP_BONK_HEAD) &&
 		 profile != VR_WEAPON_CONTACT_PROFILE_BONK) ||
 		(profile == VR_WEAPON_CONTACT_PROFILE_HROT &&
-		 !(mode & VR_WEAPON_CONTACT_CAP_MELEE)))
+		 !(mode & VR_WEAPON_CONTACT_CAP_MELEE)) ||
+		((profile == VR_WEAPON_CONTACT_PROFILE_DRAKE ||
+		  profile == VR_WEAPON_CONTACT_PROFILE_MJOLNIR) !=
+		 ((mode & VR_WEAPON_CONTACT_CAP_THROW) != 0)))
 		return;
 	cl.vr_weapon_contact_mode = mode;
 	cl.vr_weapon_contact_profile = profile;

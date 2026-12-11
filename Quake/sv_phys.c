@@ -4294,6 +4294,13 @@ static qboolean SV_DwellFunctionPin (int index, const char *name,
 	return true;
 }
 
+#include "vr_throw_qc.h"
+
+unsigned int SV_VRNativeThrowContactProfile (void)
+{
+	return SV_VRNativeThrowProfile ();
+}
+
 /* The installed QBJ3 revision is already identified by the shared exact
  * progs hash. Pin the entries the physical outcome borrows or admits. Native
  * scheduled attacks keep their original roots and fan traces. */
@@ -6824,13 +6831,15 @@ static qboolean SV_VRContactWeaponIdentity (edict_t *ent,
 	const vr_weapon_contact_t *contact)
 {
 	const char *weaponmodel;
+	const float max_weapon = contact && (contact->flags & VR_WEAPON_CONTACT_THROW) ?
+		16777216.0f : 4096.0f;
 	int axis;
 
 	if (!ent || ent->free || !contact || contact->modelindex <= 0 ||
 		contact->modelindex >= MAX_MODELS || !sv.model_precache[contact->modelindex] ||
-		!isfinite (ent->v.weapon) || ent->v.weapon < 0 || ent->v.weapon > 4096 ||
+		!isfinite (ent->v.weapon) || ent->v.weapon < 0 || ent->v.weapon > max_weapon ||
 		!isfinite (contact->weapon) || contact->weapon < 0 ||
-		contact->weapon > 4096 || floorf (contact->weapon) != contact->weapon ||
+		contact->weapon > max_weapon || floorf (contact->weapon) != contact->weapon ||
 		contact->weapon != ent->v.weapon)
 		return false;
 	weaponmodel = PR_GetString (ent->v.weaponmodel);
@@ -6961,6 +6970,7 @@ static qboolean SV_VRContactSampleValid (client_t *client, edict_t *ent,
 		VR_WEAPON_CONTACT_RIGHT_VALID;
 	unsigned int hands = contact->flags & hand_flags;
 	qboolean melee = (contact->flags & VR_WEAPON_CONTACT_IMMERSIVE_MELEE) != 0;
+	qboolean throwing = (contact->flags & VR_WEAPON_CONTACT_THROW) != 0;
 	int hand, axis;
 
 	if (!SV_VRContactOwnerLive (client, ent) ||
@@ -6989,7 +6999,20 @@ static qboolean SV_VRContactSampleValid (client_t *client, edict_t *ent,
 		  SV_VRDwellBerserkPairSelected (client, ent, cmd) ||
 		  SV_VRDirectMeleeContactSelected (client, ent, cmd, NULL)))
 		return false;
-	if (!melee && !SV_VRWeaponCollisionEnabled ())
+	if (throwing)
+	{
+		const unsigned int profile = SV_VRThrowContactProfile ();
+		if (contact->flags != (hands | VR_WEAPON_CONTACT_THROW) ||
+			hands == hand_flags || cmd->vr_akimbo_active || (cmd->buttons & BUTTON_ATTACK) ||
+			!(client->offered_contact_profiles & QSVR_CONTACT_PROFILE_CAP_THROW) ||
+			client->weapon_contact_last_mode < 0 ||
+			!(client->weapon_contact_last_mode & VR_WEAPON_CONTACT_CAP_THROW) ||
+			profile == VR_WEAPON_CONTACT_PROFILE_NONE ||
+			client->weapon_contact_last_profile != (int)profile ||
+			!SV_VRNativeThrowWeaponSelected (ent))
+			return false;
+	}
+	else if (!melee && !SV_VRWeaponCollisionEnabled ())
 		return false;
 	if (melee)
 		for (axis = 0; axis < 3; axis++)
@@ -8945,6 +8968,61 @@ static void SV_VRContactRemember (client_t *client, edict_t *ent,
 }
 
 /* Returns false only when a callback invalidated the player owner. */
+static qboolean SV_VRContactProcessThrow (client_t *client, edict_t *ent,
+	const vr_weapon_contact_t *contact)
+{
+	const int hand = (contact->flags & VR_WEAPON_CONTACT_LEFT_VALID) ? 0 : 1;
+	qcvm_t *vm = qcvm;
+	edict_t *edicts = qcvm->edicts;
+	globalvars_t *globals = pr_global_struct;
+	const globalvars_t saved_globals = *globals;
+	vec3_t origin, direction, angles, saved_angles;
+	float saved_params[OFS_PARM7 + 3 - OFS_RETURN];
+	const size_t trace_size = offsetof (globalvars_t, msg_entity) -
+		offsetof (globalvars_t, trace_allsolid);
+	const int saved_argc = qcvm->argc;
+	float span;
+	qboolean threw;
+
+	/* This single intent uses the contact packet's existing hand layout.
+	 * Its origin is the grip, and the one-unit segment encodes direction. */
+	if (SV_VRContactDistance (contact->grip[hand], contact->base[hand]) > 0.01f ||
+		!SV_VRContactEyeGripClear (ent, contact, hand))
+		return true;
+	VectorSubtract (contact->tip[hand], contact->base[hand], direction);
+	span = VectorNormalize (direction);
+	if (span < 0.99f || span > 1.01f)
+		return true;
+	VectorAdd (ent->v.origin, contact->grip[hand], origin);
+	VectorAngles (direction, NULL, angles);
+
+	ED_Retain (ent);
+	VectorCopy (ent->v.v_angle, saved_angles);
+	memcpy (saved_params, qcvm->globals + OFS_RETURN, sizeof (saved_params));
+	globals->self = EDICT_TO_PROG (ent);
+	globals->other = EDICT_TO_PROG (edicts);
+	globals->time = qcvm->time;
+	VectorCopy (angles, ent->v.v_angle);
+	threw = SV_VRNativeThrow (ent, origin, direction);
+	if (qcvm != vm || qcvm->edicts != edicts || pr_global_struct != globals)
+		return false;
+	if (client->active && client->edict == ent && !ent->free)
+		VectorCopy (saved_angles, ent->v.v_angle);
+	VectorCopy (saved_globals.v_forward, globals->v_forward);
+	VectorCopy (saved_globals.v_right, globals->v_right);
+	VectorCopy (saved_globals.v_up, globals->v_up);
+	memcpy (&globals->trace_allsolid, &saved_globals.trace_allsolid, trace_size);
+	memcpy (qcvm->globals + OFS_RETURN, saved_params, sizeof (saved_params));
+	globals->self = saved_globals.self;
+	globals->other = saved_globals.other;
+	globals->time = saved_globals.time;
+	qcvm->argc = saved_argc;
+	ED_Release (ent);
+	if (threw && SV_VRContactOwnerLive (client, ent))
+		SV_VRContactFeedback (client, hand);
+	return client->active && client->spawned && client->edict == ent && !ent->free;
+}
+
 static qboolean SV_VRContactProcessCommand (client_t *client, edict_t *ent,
 	const usercmd_t *queued_command)
 {
@@ -8968,6 +9046,12 @@ static qboolean SV_VRContactProcessCommand (client_t *client, edict_t *ent,
 	{
 		SV_ResetPrivateVRContactContinuity (client);
 		return true;
+	}
+
+	if (sample.flags & VR_WEAPON_CONTACT_THROW)
+	{
+		SV_ResetPrivateVRContactContinuity (client);
+		return SV_VRContactProcessThrow (client, ent, &sample);
 	}
 
 	if (!client->private_vr_contact_previous_valid)

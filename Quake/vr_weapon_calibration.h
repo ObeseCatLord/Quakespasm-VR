@@ -44,6 +44,8 @@ qboolean VR_WeaponCalibrationCurrentMuzzle(vec3_t out);
 qboolean VR_WeaponFamilySignature(const byte *data, size_t length,
 	unsigned long long *out_signature, vec3_t out_origin);
 qboolean VR_WeaponCalibrationStockRangedViewmodel(const char *name);
+/* Verified native melee that keeps its trigger input alongside gestures. */
+qboolean VR_WeaponCalibrationNativeHybridMelee(const char *model_name);
 /* Generic fallback convention/override; does not authorize physical damage. */
 qboolean VR_WeaponCalibrationLookupMelee(const char *model_name,
 	vr_melee_gesture_profile_t *out);

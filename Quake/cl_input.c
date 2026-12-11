@@ -725,11 +725,15 @@ static void CL_FinishMoveInternal (usercmd_t *cmd, qboolean isfinal)
 			extra_buttons[i]->state &= ~2;
 	}
 
+	const qboolean native_melee = (bits & 1u) &&
+		VR_InputUsesNativeMeleeTrigger ();
 	bits = VR_InputMergeMeleeAttack (bits, isfinal);
-	if (VR_InputSuppressUncalibratedAttack (cmd))
+	if ((cmd->vr_contact.flags & VR_WEAPON_CONTACT_IMMERSIVE_MELEE) ||
+		VR_InputSuppressUncalibratedAttack (cmd))
 		bits &= ~1u;
 	cmd->buttons = bits;
-	VR_InputSteerMeleeStrike (cmd);
+	if (!native_melee)
+		VR_InputSteerMeleeStrike (cmd);
 	cmd->impulse = in_impulse;
 
 	if (in_impulse_deferred)
@@ -1176,6 +1180,7 @@ static void CL_SendPrivateMove (const usercmd_t *cmd)
 	if (cl.paused)
 	{
 		/* Paused time is not command duration to replay on resume. */
+		VR_InputResetThrow ();
 		cl.move_msec_sample_valid = true;
 		cl.move_msec_sample_time = realtime;
 		cl.move_msec_fractional_carry = 0;
@@ -1216,6 +1221,11 @@ static void CL_SendPrivateMove (const usercmd_t *cmd)
 	sendcmd.seconds = sendcmd.msec * 0.001f;
 	seq = cl.movemessages;
 	sendcmd.sequence = seq;
+	if (seq >= 2)
+	{
+		VR_InputFinalizeThrow (&sendcmd);
+		VR_InputCommitContactContinuity (&sendcmd);
+	}
 	VR_InputTestGorillaHands (&sendcmd);
 	VR_InputCommitGorillaCommand (&sendcmd);
 	CL_MonkeOwnerAuthor (&sendcmd);

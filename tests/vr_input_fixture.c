@@ -38,6 +38,7 @@ client_static_t cls;
 client_state_t cl;
 double host_frametime;
 kbutton_t in_speed;
+kbutton_t in_attack;
 cvar_t cl_upspeed = {"cl_upspeed", "200", CVAR_NONE};
 cvar_t cl_forwardspeed = {"cl_forwardspeed", "200", CVAR_ARCHIVE_GAME};
 cvar_t cl_desktop_vanilla_run = {"cl_desktop_vanilla_run", "1", CVAR_ARCHIVE};
@@ -324,6 +325,16 @@ void VR_WeaponCalibrationAdjustInput (int hand, qboolean trigger, qboolean pose,
 qboolean VR_WeaponCalibrationLookupHeld (const char *name, qboolean enhanced,
 	vec3_t offset, float *scale)
 { (void)name; (void)enhanced; fixture_clear_vec (offset); if (scale) *scale = 0; return false; }
+const vr_progs_identity_t *VR_ProgsIdentityCurrent (void)
+{
+	static const vr_progs_identity_t identity;
+	return &identity;
+}
+qboolean VR_WeaponCalibrationNativeHybridMelee (const char *name)
+{
+	(void)name;
+	return false;
+}
 qboolean VR_WeaponCalibrationLookupMelee (const char *name, vr_melee_gesture_profile_t *out)
 { (void)name; if (out) memset (out, 0, sizeof (*out)); return false; }
 qboolean VR_WeaponCalibrationStockRangedViewmodel (const char *name)
