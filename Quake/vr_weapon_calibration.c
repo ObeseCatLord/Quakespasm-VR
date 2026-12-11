@@ -2851,12 +2851,6 @@ static qboolean VR_WeaponCalibrationApplyEnhancedFallbacks(void)
 		sizeof(vr_enhanced_weapon_fallbacks[0]));
 }
 
-static qboolean VR_WeaponCalibrationGameIs(const char *name)
-{
-	const char *game = COM_SkipPath(com_gamedir);
-	return game && !q_strcasecmp(game, name);
-}
-
 /* Cache successes and failures once per ReloadGame. No preset or lookup IO. */
 static qboolean VR_WeaponCalibrationADAssetMatches(
 	const char *path, const char *canonical_path)
@@ -3075,16 +3069,16 @@ static qboolean VR_WeaponCalibrationBuildPreset(
 {
 	*inherits_ad = false;
 	*count = 0;
-	if (VR_WeaponCalibrationGameIs("peril3.0"))
+	if (COM_CurrentModIs("peril3.0"))
 		return VR_WeaponCalibrationPresetAppendMuzzleRows(entries, count,
 			vr_peril_weapon_fallbacks, countof(vr_peril_weapon_fallbacks));
-	if (VR_WeaponCalibrationGameIs("qbj3"))
+	if (COM_CurrentModIs("qbj3"))
 		return VR_WeaponCalibrationPresetAppendQBJ3(entries, count);
-	if (VR_WeaponCalibrationGameIs("snack") ||
-		VR_WeaponCalibrationGameIs("snack3"))
+	if (COM_CurrentModIs("snack") ||
+		COM_CurrentModIs("snack3"))
 		return VR_WeaponCalibrationPresetAppendMuzzleRows(entries, count,
 			vr_snack_weapon_fallbacks, countof(vr_snack_weapon_fallbacks));
-	if (VR_WeaponCalibrationGameIs("alk"))
+	if (COM_CurrentModIs("alk"))
 		return VR_WeaponCalibrationPresetAppendSchema(entries, count,
 			vr_alk_axe_fallback, countof(vr_alk_axe_fallback)) &&
 			VR_WeaponCalibrationPresetAppendRows(entries, count,
@@ -3092,15 +3086,15 @@ static qboolean VR_WeaponCalibrationBuildPreset(
 			VR_WeaponCalibrationPresetAppendRows(entries, count,
 				preset == VR_WEAPON_PRESET_PLAGUE ? vr_alk_plague : vr_alk_classic,
 				countof(vr_alk_classic));
-	if (VR_WeaponCalibrationGameIs("enyo"))
+	if (COM_CurrentModIs("enyo"))
 		return VR_WeaponCalibrationPresetAppendSchema(entries, count,
 			vr_enyo_weapon_fallbacks, countof(vr_enyo_weapon_fallbacks));
-	if (VR_WeaponCalibrationGameIs("enhanced"))
+	if (COM_CurrentModIs("enhanced"))
 		preset = VR_WEAPON_PRESET_ENHANCED;
 	*inherits_ad = true;
 	if (!VR_WeaponCalibrationPresetAppendGeneric(entries, count, preset))
 		return false;
-	if (VR_WeaponCalibrationGameIs("bonkjam") &&
+	if (COM_CurrentModIs("bonkjam") &&
 		!VR_WeaponCalibrationPresetAppendSchema(entries, count,
 			vr_bonk_hammer_fallbacks, countof(vr_bonk_hammer_fallbacks)))
 		return false;
@@ -3109,7 +3103,7 @@ static qboolean VR_WeaponCalibrationBuildPreset(
 		return VR_WeaponCalibrationPresetAppendIdentifiedAD(entries, count);
 	return VR_WeaponCalibrationPresetAppendSchema(entries, count,
 			vr_copper_axe_fallback, countof(vr_copper_axe_fallback)) &&
-		(!VR_WeaponCalibrationGameIs("limjam") ||
+		(!COM_CurrentModIs("limjam") ||
 		 VR_WeaponCalibrationPresetAppendSchema(entries, count,
 			vr_alk_axe_fallback, countof(vr_alk_axe_fallback))) &&
 		VR_WeaponCalibrationPresetAppendIdentifiedAD(entries, count);
@@ -3394,15 +3388,15 @@ static void VR_WeaponFamilyRefresh(void)
  * Snack's other rows were copied from stock/AD meshes it does not ship. */
 static qboolean VR_WeaponFamilyHeldReserved(const char *path)
 {
-	if (VR_WeaponCalibrationGameIs("snack") ||
-		VR_WeaponCalibrationGameIs("snack3"))
+	if (COM_CurrentModIs("snack") ||
+		COM_CurrentModIs("snack3"))
 		return !strcmp(path, "progs/v_nail.mdl") ||
 			!strcmp(path, "progs/v_nail2.mdl");
 	return VR_WeaponCalibrationIdentifiedADProfile(path) ||
-		VR_WeaponCalibrationGameIs("peril3.0") ||
-		VR_WeaponCalibrationGameIs("qbj3") ||
-		VR_WeaponCalibrationGameIs("alk") ||
-		VR_WeaponCalibrationGameIs("enyo");
+		COM_CurrentModIs("peril3.0") ||
+		COM_CurrentModIs("qbj3") ||
+		COM_CurrentModIs("alk") ||
+		COM_CurrentModIs("enyo");
 }
 
 /* Leave room for vr_weapons.txt entries and vradjustweapon. */
@@ -3759,7 +3753,7 @@ static qboolean VR_WeaponCalibrationApplyBuiltinFallbacks(void)
 static void VR_WeaponCalibrationFilterLegacyGenericDefaults(
 	vr_weapon_schema_entry_t *entries, size_t count)
 {
-	const qboolean peril = VR_WeaponCalibrationGameIs("peril3.0");
+	const qboolean peril = COM_CurrentModIs("peril3.0");
 	if (!vr_weapon_calibration_inherits_ad && !peril)
 		return;
 	for (size_t i = 0; i < count; ++i)
@@ -4361,8 +4355,8 @@ void VR_WeaponCalibrationProjectileSourceOffset(const char *viewmodel,
 		 !q_strcasecmp(COM_SkipPath(com_gamedir), "hipnotic") &&
 		 !q_strcasecmp(viewmodel, "progs/v_prox.mdl")) ||
 		(weapon_bit == IT_SUPER_NAILGUN && viewmodel &&
-		 (VR_WeaponCalibrationGameIs("snack") ||
-		  VR_WeaponCalibrationGameIs("snack3")) &&
+		 (COM_CurrentModIs("snack") ||
+		  COM_CurrentModIs("snack3")) &&
 		 !q_strcasecmp(viewmodel, "progs/v_nail2.mdl"));
 
 	if (!out)
@@ -4374,8 +4368,8 @@ void VR_WeaponCalibrationProjectileSourceOffset(const char *viewmodel,
 	forward_offset = VR_WeaponCalibrationUpOnlySource(viewmodel) ?
 		up_only_offset : default_forward_offset;
 	if (weapon_bit == IT_NAILGUN && viewmodel &&
-		(VR_WeaponCalibrationGameIs("snack") ||
-		 VR_WeaponCalibrationGameIs("snack3")) &&
+		(COM_CurrentModIs("snack") ||
+		 COM_CurrentModIs("snack3")) &&
 		!q_strcasecmp(viewmodel, "progs/v_nail.mdl"))
 		forward_offset = snack_stakegun_forward_offset;
 

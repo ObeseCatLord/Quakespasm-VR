@@ -75,27 +75,43 @@ static int Sys_FileType (const char *path)
 	return S_ISDIR (st.st_mode) ? FS_ENT_DIRECTORY : FS_ENT_FILE;
 }
 
-static DIR *scan;
-static char scan_root[MAX_OSPATH];
-static findfile_t found;
+typedef struct
+{
+	findfile_t result;
+	DIR *dir;
+	const char *ext;
+	char root[MAX_OSPATH];
+} fixture_scan_t;
+
 static findfile_t *Sys_FindNext (findfile_t *previous)
 {
-	(void)previous;
-	struct dirent *entry = readdir (scan);
-	if (!entry) { closedir (scan); scan = NULL; return NULL; }
-	q_strlcpy (found.name, entry->d_name, sizeof (found.name));
-	char path[MAX_OSPATH];
-	int n = snprintf (path, sizeof (path), "%s/%s", scan_root, found.name);
-	assert (n >= 0 && (size_t)n < sizeof (path));
-	found.attribs = Sys_FileType (path) == FS_ENT_DIRECTORY ? FA_DIRECTORY : 0;
-	return &found;
+	fixture_scan_t *scan = (fixture_scan_t *)previous;
+	struct dirent *entry;
+	while ((entry = readdir (scan->dir)))
+	{
+		if (scan->ext && q_strcasecmp (COM_FileGetExtension (entry->d_name), scan->ext))
+			continue;
+		q_strlcpy (scan->result.name, entry->d_name, sizeof (scan->result.name));
+		char path[MAX_OSPATH];
+		int n = snprintf (path, sizeof (path), "%s/%s", scan->root, entry->d_name);
+		assert (n >= 0 && (size_t)n < sizeof (path));
+		scan->result.attribs = Sys_FileType (path) == FS_ENT_DIRECTORY ? FA_DIRECTORY : 0;
+		return &scan->result;
+	}
+	closedir (scan->dir);
+	free (scan);
+	return NULL;
 }
+
 static findfile_t *Sys_FindFirst (const char *root, const char *ext)
 {
-	assert (!ext && !scan);
-	q_strlcpy (scan_root, root, sizeof (scan_root));
-	scan = opendir (root);
-	return scan ? Sys_FindNext (NULL) : NULL;
+	DIR *dir = opendir (root);
+	if (!dir) return NULL;
+	fixture_scan_t *scan = Mem_Alloc (sizeof (*scan));
+	scan->dir = dir;
+	scan->ext = ext;
+	q_strlcpy (scan->root, root, sizeof (scan->root));
+	return Sys_FindNext (&scan->result);
 }
 static byte *COM_LoadMallocFile_TextMode_OSPath (const char *path, void *unused)
 {
@@ -140,6 +156,10 @@ static void expect_name (const char *dir, const char *name)
 }
 static void expect_precedence (void)
 {
+	item_named ("CasePack");
+	item_named ("loose-progs");
+	for (const filelist_item_t *item = modlist; item; item = item->next)
+		assert (strcmp (item->name, "placeholder") != 0);
 	expect_name ("description", "Description title");
 	expect_name ("loose", "Loose title");
 	expect_name ("catalog", "Catalog title");

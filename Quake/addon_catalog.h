@@ -46,7 +46,6 @@ typedef struct addon_catalog_entry_s
 	/* KEX: exact pak0.pak bytes. Q1Tools: estimate parsed from size_text,
 	 * clamped to INT_MAX, used only for progress display. */
 	int		size;
-	qboolean	installed;
 	/* KEX entries are transport-authenticated only; Q1Tools entries are
 	 * verified when every downloaded byte is covered by a SHA-256 digest. */
 	qboolean	verified;
@@ -72,6 +71,8 @@ addon_catalog_state_t AddonCatalog_State (void);
 const char *AddonCatalog_Message (void);
 int AddonCatalog_Count (void);
 const addon_catalog_entry_t *AddonCatalog_Entry (int index);
+/* Main thread only. The returned name is owned by the installed mod list. */
+const char *AddonCatalog_InstalledGameDir (const addon_catalog_entry_t *entry);
 qboolean AddonCatalog_EntryMatchesApproved (const addon_catalog_entry_t *current,
 	const addon_catalog_entry_t *expected);
 /* Returns the raw catalogue index and copies the matching entry atomically. */

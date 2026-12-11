@@ -701,21 +701,9 @@ static void Modlist_Add (const char *base, const char *name)
 	if (COM_ModForbiddenChars (name))
 		return;
 	char path[MAX_OSPATH];
-	q_snprintf (path, sizeof (path), "%s/%s/pak0.pak", base, name);
-	if (Sys_FileType (path) != FS_ENT_FILE)
-	{
-		q_snprintf (path, sizeof (path), "%s/%s/progs.dat", base, name);
-		if (Sys_FileType (path) != FS_ENT_FILE)
-		{
-			q_snprintf (path, sizeof (path), "%s/%s/csprogs.dat", base, name);
-			if (Sys_FileType (path) != FS_ENT_FILE)
-			{
-				q_snprintf (path, sizeof (path), "%s/%s/maps", base, name);
-				if (Sys_FileType (path) != FS_ENT_DIRECTORY)
-					return;
-			}
-		}
-	}
+	int written = q_snprintf (path, sizeof (path), "%s/%s", base, name);
+	if (written < 0 || (size_t)written >= sizeof (path) || !COM_IsPlayableGameDir (path))
+		return;
 
 	filelist_item_t *item = FileList_AddEx (name, sizeof (modinfo_t), &modlist);
 	modinfo_t		*info = (modinfo_t *)(item + 1);

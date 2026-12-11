@@ -357,7 +357,9 @@ qboolean COM_IsSafeGameDirName (const char *game);
 qboolean COM_IsSafeServerAddress (const char *server);
 qboolean COM_GameDirExists (const char *dir);
 /* True when pak0.pak exists for a game directory in any mounted content root. */
-qboolean COM_GameDirHasPak0 (const char *dir);
+const char *COM_ModCanonicalName (const char *name);
+qboolean COM_CurrentModIs (const char *name);
+qboolean COM_IsPlayableGameDir (const char *directory);
 qboolean COM_ValidateAddonPackFile (const char *path, int expected_size);
 qboolean COM_ValidateAddonPackSequence (const char *dir);
 qboolean	COM_GetLegacySaveDir (char *dst, size_t dstsize);

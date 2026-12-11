@@ -122,26 +122,15 @@ static void AddonCatalog_FinishOperation (unsigned int operation_id,
 }
 
 static void AddonCatalog_FinishInstallOperation (unsigned int operation_id,
-	const char *gamedir, qboolean installed, addon_catalog_state_t state,
-	const char *message, const char *cancel_message)
+	addon_catalog_state_t state, const char *message)
 {
-	int i;
-
 	SDL_LockMutex (addon_mutex);
-	if (AddonAtomicGet (&addon_operation_id) == (int)operation_id)
-	{
-		if (installed && !AddonCatalog_IsCancelled (operation_id))
-		{
-			for (i = 0; i < addon_count; i++)
-				if (!q_strcasecmp (addon_entries[i].gamedir, gamedir))
-					addon_entries[i].installed = true;
-		}
-		AddonCatalog_SetOperationResultLocked (operation_id, state, message, cancel_message);
-		if (addon_install_committing_operation == operation_id)
-			addon_install_committing_operation = 0;
-	}
+	AddonCatalog_SetOperationResultLocked (operation_id, state, message, "Add-on download cancelled");
+	if (addon_install_committing_operation == operation_id)
+		addon_install_committing_operation = 0;
 	SDL_UnlockMutex (addon_mutex);
 }
+
 #endif
 
 static qboolean AddonCatalog_ApprovedStringEqual (const char *current,
@@ -256,11 +245,6 @@ static qboolean AddonCatalog_IsSafeBaseURL (const char *url, char *out, size_t o
 	return len > 8;
 }
 
-static qboolean AddonCatalog_IsInstalled (const char *gamedir)
-{
-	return COM_GameDirHasPak0(gamedir);
-}
-
 static const char *AddonCatalog_InstallRoot (void)
 {
 	return COM_GetWriteRoot();
@@ -358,8 +342,27 @@ static qboolean AddonCatalog_HasGameDir (const addon_catalog_entry_t *entries, i
 	return false;
 }
 
+/* The official index advertises stale lengths for these exact PACK revisions.
+ * Keep strict lengths for every other entry, including alternate catalogues. */
+static int AddonCatalog_KEXSize (const char *url, const char *download, int declared)
+{
+	static const struct { const char *download; int declared, actual; } lengths[] = {
+		{"addons/eod/pak0.pak", 176058368, 176055623},
+		{"addons/eoe/pak0.pak", 232312832, 232311145},
+		{"addons/moon/pak0.pak", 6438912, 6435371},
+		{"addons/vestige/pak0.pak", 63012864, 63011548},
+	};
+
+	if (!strcmp (url, ADDON_DEFAULT_URL))
+		for (size_t i = 0; i < countof (lengths); ++i)
+			if (declared == lengths[i].declared && !strcmp (download, lengths[i].download))
+				return lengths[i].actual;
+	return declared;
+}
+
 /* Returns the number of safe entries; appends those whose gamedir is new. */
-static int AddonCatalog_ParseKEX (json_t *json, addon_catalog_entry_t *parsed, int *count)
+static int AddonCatalog_ParseKEX (json_t *json, const char *url,
+	addon_catalog_entry_t *parsed, int *count)
 {
 	const jsonentry_t *addons, *entry;
 	int valid = 0;
@@ -397,8 +400,7 @@ static int AddonCatalog_ParseKEX (json_t *json, addon_catalog_entry_t *parsed, i
 		q_strlcpy (item->name, name && *name ? name : gamedir, sizeof(item->name));
 		q_strlcpy (item->author, author ? author : "", sizeof(item->author));
 		q_strlcpy (item->description, description ? description : "", sizeof(item->description));
-		item->size = (int)*size;
-		item->installed = AddonCatalog_IsInstalled(item->gamedir);
+		item->size = AddonCatalog_KEXSize (url, download, (int)*size);
 		/* Ironwail's current schema has no verifiable digest field. */
 		item->verified = false;
 		item->source = ADDON_CATALOG_SOURCE_KEX;
@@ -464,7 +466,7 @@ static int AddonCatalog_ParseQ1Tools (json_t *json, addon_catalog_entry_t *parse
 		if (!ok || item->num_parts <= 0)
 			continue;
 		valid++;
-		/* KEX entries come first and win on a shared gamedir: FindGameDir and
+		/* Q1Tools entries win on a shared gamedir: FindGameDir and
 		 * the approval flow address entries by gamedir alone. */
 		if (AddonCatalog_HasGameDir (parsed, *count, gamedir))
 			continue;
@@ -480,8 +482,6 @@ static int AddonCatalog_ParseQ1Tools (json_t *json, addon_catalog_entry_t *parse
 		item->size = AddonCatalog_ParseSize (size);
 		item->source = ADDON_CATALOG_SOURCE_Q1TOOLS;
 		item->zip = true;
-		/* Loose progs.dat/maps mods have no pak0; the folder marks them. */
-		item->installed = COM_GameDirExists (item->gamedir);
 		all_parts_hashed = true;
 		for (i = 0; i < item->num_parts; i++)
 			if (!item->parts[i].sha256[0])
@@ -672,7 +672,7 @@ static int AddonCatalog_RefreshThread (void *unused)
 			q_strlcpy (kex_error, "invalid HTTPS catalogue URL", sizeof (kex_error));
 		else if ((json = AddonCatalog_FetchManifest (url, operation_id, kex_error, sizeof (kex_error))) != NULL)
 		{
-			if (!AddonCatalog_ParseKEX (json, parsed, &count))
+			if (!AddonCatalog_ParseKEX (json, base, parsed, &count))
 				q_strlcpy (kex_error, "no safe add-ons", sizeof (kex_error));
 			JSON_Free (json);
 		}
@@ -1170,21 +1170,6 @@ done:
 	return ok;
 }
 
-static qboolean AddonCatalog_IsGameDir (const char *path)
-{
-	static const char *const markers[] = {"pak0.pak", "progs.dat", "csprogs.dat", "maps"};
-	char marker[MAX_OSPATH];
-	size_t i;
-
-	for (i = 0; i < countof (markers); i++)
-	{
-		if ((size_t)q_snprintf (marker, sizeof (marker), "%s/%s", path, markers[i]) < sizeof (marker) &&
-			Sys_FileType (marker) == (i == countof (markers) - 1 ? FS_ENT_DIRECTORY : FS_ENT_FILE))
-			return true;
-	}
-	return false;
-}
-
 typedef struct addon_find_game_s
 {
 	char *result;
@@ -1198,7 +1183,7 @@ static qboolean AddonCatalog_FindGameDirVisit (const char *name, const char *pat
 	qboolean directory, void *context)
 {
 	addon_find_game_t *find = (addon_find_game_t *)context;
-	if (directory && name[0] != '.')
+	if (directory && name[0] != '.' && strcmp (name, "__MACOSX"))
 		find->count += AddonCatalog_FindGameDirIn (path, find->result, find->size, find->depth - 1);
 	return true;
 }
@@ -1209,7 +1194,7 @@ static int AddonCatalog_FindGameDirIn (const char *path, char *result, size_t si
 {
 	addon_find_game_t find;
 
-	if (AddonCatalog_IsGameDir (path))
+	if (COM_IsPlayableGameDir (path))
 	{
 		q_strlcpy (result, path, size);
 		return 1;
@@ -1321,11 +1306,8 @@ static int AddonCatalog_InstallZipThread (addon_install_t *job)
 	/* No updates in place: an existing folder is never replaced. */
 	if (AddonCatalog_Exists (destination))
 	{
-		AddonCatalog_FinishInstallOperation (operation_id, job->entry.gamedir,
-			true, ADDON_CATALOG_READY, "Add-on is already installed",
-			"Add-on download cancelled");
-		free (job);
-		return 0;
+		failure = "Install folder already exists; move it aside before downloading";
+		goto fail;
 	}
 	/* Stage inside the install root so the final move is a same-volume rename. */
 	for (i = 0; i < 100 && !stage_created; i++)
@@ -1432,19 +1414,16 @@ static int AddonCatalog_InstallZipThread (addon_install_t *job)
 
 	if (!AddonCatalog_MoveDir (game, destination))
 	{
-		exists = AddonCatalog_Exists (destination);
+		exists = COM_IsPlayableGameDir (destination);
 		AddonCatalog_RemoveTree (stage);
-		AddonCatalog_FinishInstallOperation (operation_id, job->entry.gamedir,
-			exists, exists ? ADDON_CATALOG_READY : ADDON_CATALOG_ERROR,
-			exists ? "Add-on is already installed" : "Could not finalize add-on install",
-			"Add-on download cancelled");
+		AddonCatalog_FinishInstallOperation (operation_id, exists ? ADDON_CATALOG_READY : ADDON_CATALOG_ERROR,
+			exists ? "Add-on is already installed" : "Could not finalize add-on install");
 		free (job);
 		return exists ? 0 : 1;
 	}
 	AddonCatalog_RemoveTree (stage);
-	AddonCatalog_FinishInstallOperation (operation_id, job->entry.gamedir,
-		true, ADDON_CATALOG_READY, "Add-on installed; select it from Mods",
-		"Add-on download cancelled");
+	AddonCatalog_FinishInstallOperation (operation_id, ADDON_CATALOG_READY,
+		"Add-on installed; select it from Mods");
 	free (job);
 	return 0;
 
@@ -1546,9 +1525,8 @@ static int AddonCatalog_InstallThread (void *userdata)
 	if (final_exists)
 	{
 		Sys_remove (tmp);
-		AddonCatalog_FinishInstallOperation (job->operation_id, job->entry.gamedir,
-			true, ADDON_CATALOG_READY, "Add-on is already installed",
-			"Add-on download cancelled");
+		AddonCatalog_FinishInstallOperation (job->operation_id, ADDON_CATALOG_READY,
+			"Add-on is already installed");
 		free(job);
 		return 0;
 	}
@@ -1556,15 +1534,13 @@ static int AddonCatalog_InstallThread (void *userdata)
 	if (Sys_rename (tmp, final) != 0)
 	{
 		Sys_remove (tmp);
-		AddonCatalog_FinishInstallOperation (job->operation_id, job->entry.gamedir,
-			false, ADDON_CATALOG_ERROR, "Could not finalize add-on install",
-			"Add-on download cancelled");
+		AddonCatalog_FinishInstallOperation (job->operation_id, ADDON_CATALOG_ERROR,
+			"Could not finalize add-on install");
 		free(job);
 		return 1;
 	}
-	AddonCatalog_FinishInstallOperation (job->operation_id, job->entry.gamedir,
-		true, ADDON_CATALOG_READY, "Add-on installed; select it from Mods",
-		"Add-on download cancelled");
+	AddonCatalog_FinishInstallOperation (job->operation_id, ADDON_CATALOG_READY,
+		"Add-on installed; select it from Mods");
 	free(job);
 	return 0;
 }
@@ -1588,12 +1564,13 @@ static void AddonCatalog_List_f (void)
 			AddonCatalog_SourceName (addon_entries[i].source), addon_entries[i].gamedir,
 			addon_entries[i].size_text[0] ? addon_entries[i].size_text : va ("%d", addon_entries[i].size),
 			addon_entries[i].verified ? "verified" : "unverified",
-			addon_entries[i].installed ? " installed" : "", addon_entries[i].name);
+			AddonCatalog_InstalledGameDir (&addon_entries[i]) ? " installed" : "", addon_entries[i].name);
 	SDL_UnlockMutex (addon_mutex);
 }
 
 static void AddonCatalog_Install_f (void)
 {
+	addon_catalog_entry_t entry;
 	int index;
 
 	if (!developer.value || Cmd_Argc () != 2)
@@ -1601,10 +1578,15 @@ static void AddonCatalog_Install_f (void)
 		Con_Printf ("addon_install <gamedir> (requires developer 1)\n");
 		return;
 	}
-	index = AddonCatalog_FindGameDir (Cmd_Argv (1), NULL);
+	index = AddonCatalog_FindGameDir (Cmd_Argv (1), &entry);
 	if (index < 0)
 	{
 		Con_Printf ("addon_install: %s is not in the catalogue\n", Cmd_Argv (1));
+		return;
+	}
+	if (AddonCatalog_InstalledGameDir (&entry))
+	{
+		Con_Printf ("Add-on is already installed\n");
 		return;
 	}
 	AddonCatalog_StartInstall (index, true);
@@ -1672,6 +1654,8 @@ void AddonCatalog_Poll (void)
 	{
 		SDL_WaitThread(addon_install_thread, NULL);
 		addon_install_thread = NULL;
+		if (state == ADDON_CATALOG_READY)
+			Modlist_Init ();
 	}
 }
 
@@ -1782,6 +1766,35 @@ int AddonCatalog_Count (void)
 	return count;
 }
 
+static const char *AddonCatalog_FindLocalGameDir (const char *gamedir)
+{
+	const char *case_match = NULL;
+	int matches = 0;
+
+	for (const filelist_item_t *item = modlist; item; item = item->next)
+	{
+		if (!strcmp (item->name, gamedir))
+			return item->name;
+		if (!q_strcasecmp (item->name, gamedir))
+		{
+			case_match = item->name;
+			++matches;
+		}
+	}
+	return matches == 1 ? case_match : NULL;
+}
+
+const char *AddonCatalog_InstalledGameDir (const addon_catalog_entry_t *entry)
+{
+	const char *local = AddonCatalog_FindLocalGameDir (entry->gamedir);
+	if (local || entry->source != ADDON_CATALOG_SOURCE_Q1TOOLS)
+		return local;
+	for (const filelist_item_t *item = modlist; item; item = item->next)
+		if (!q_strcasecmp (COM_ModCanonicalName (item->name), entry->gamedir))
+			return item->name;
+	return NULL;
+}
+
 const addon_catalog_entry_t *AddonCatalog_Entry (int index)
 {
 	if (!addon_mutex)
@@ -1854,7 +1867,7 @@ static qboolean AddonCatalog_StartInstallInternal (int index,
 		SDL_UnlockMutex (addon_mutex);
 		return false;
 	}
-	if (entry->installed)
+	if (AddonCatalog_FindLocalGameDir (entry->gamedir))
 	{
 		q_strlcpy (addon_message, "Add-on is already installed", sizeof(addon_message));
 		SDL_UnlockMutex (addon_mutex);

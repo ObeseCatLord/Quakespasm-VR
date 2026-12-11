@@ -4358,7 +4358,7 @@ void SV_BonkHammerCacheProgram (void)
 	ddef_t *skin = ED_FindGlobal ("hammer_skin"), *parm = ED_FindGlobal ("parm11");
 
 	qcvm->bonk_hammer_program = qcvm == &sv.qcvm && qcvm->progs && qcvm->globals &&
-		!q_strcasecmp (COM_SkipPath (com_gamedir), "bonkjam") &&
+		COM_CurrentModIs ("bonkjam") &&
 		qcvm->progssize == 684974 &&
 		!memcmp (qcvm->progssha256, expected_sha256, sizeof (expected_sha256)) &&
 		qcvm->progs->numstatements == 49492 &&

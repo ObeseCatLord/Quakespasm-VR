@@ -6162,14 +6162,6 @@ static void M_Mods_RefreshInstalled (void)
 	M_MenuChanged ();
 }
 
-static qboolean M_Mods_IsInstalledGameDir (const char *gamedir)
-{
-	for (filelist_item_t *item = modlist; item; item = item->next)
-		if (!q_strcasecmp (item->name, gamedir))
-			return true;
-	return false;
-}
-
 static void M_Mods_PlayInstalled (const char *gamedir)
 {
 	mods_keyboard = false;
@@ -6221,10 +6213,11 @@ static void M_Mods_ConfirmCatalogueInstall (void)
 		q_strlcpy (mods_catalogue_feedback, "Entry changed. Return and select it again.", sizeof (mods_catalogue_feedback));
 		return;
 	}
-	if (current.installed || M_Mods_IsInstalledGameDir (current.gamedir))
+	const char *local = AddonCatalog_InstalledGameDir (&current);
+	if (local)
 	{
 		mods_catalogue_details = false;
-		M_Mods_SelectInstalled (current.gamedir);
+		M_Mods_SelectInstalled (local);
 		return;
 	}
 	if (AddonCatalog_StartInstallApproved (index, &mods_catalogue_approved, true))
@@ -6241,9 +6234,10 @@ static void M_Mods_OpenCatalogueEntry (int match)
 	addon_catalog_entry_t item;
 	if (M_Mods_CatalogueEntry (match, &item) < 0)
 		return;
-	if (item.installed || M_Mods_IsInstalledGameDir (item.gamedir))
+	const char *local = AddonCatalog_InstalledGameDir (&item);
+	if (local)
 	{
-		M_Mods_PlayInstalled (item.gamedir);
+		M_Mods_PlayInstalled (local);
 		return;
 	}
 	if (AddonCatalog_State () == ADDON_CATALOG_INSTALLING ||
@@ -6261,7 +6255,7 @@ static void M_Mods_FinishCatalogueInstall (void)
 	if (!mods_catalogue_install_active || state == ADDON_CATALOG_INSTALLING)
 		return;
 	mods_catalogue_install_active = false;
-	if (state == ADDON_CATALOG_READY && AddonCatalog_FindGameDir (mods_catalogue_approved.gamedir, &installed) >= 0 && installed.installed)
+	if (state == ADDON_CATALOG_READY && AddonCatalog_FindGameDir (mods_catalogue_approved.gamedir, &installed) >= 0 && AddonCatalog_InstalledGameDir (&installed))
 	{
 		int i;
 		Modlist_Init ();
@@ -6621,7 +6615,7 @@ static void M_Mods_Draw (cb_context_t *cbx)
 				20 * CHARACTER_SIZE, item.name,
 				selected ? m_mods_ticker.scroll_time : 0.0, true);
 			M_PrintWhite (cbx, 240, layout.list_top + i * layout.row_height,
-				(item.installed || M_Mods_IsInstalledGameDir (item.gamedir)) ? "Installed" :
+				AddonCatalog_InstalledGameDir (&item) ? "Installed" :
 				(item.verified ? "Verified" : "Unverified"));
 		}
 		else

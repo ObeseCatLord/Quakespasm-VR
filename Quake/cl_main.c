@@ -1255,10 +1255,9 @@ void CL_ServerModDownload_Accept (void)
 
 	Modlist_Init ();
 	installed = CL_FindInstalledServerGame (entry.gamedir);
-	if (installed || entry.installed)
+	if (installed)
 	{
-		q_strlcpy (cl_servermod_download.info.game,
-			installed ? installed : entry.gamedir,
+		q_strlcpy (cl_servermod_download.info.game, installed,
 			sizeof (cl_servermod_download.info.game));
 		CL_ServerModDownload_Resume (cl_servermod_download.info.game);
 		return;
@@ -1378,13 +1377,6 @@ void CL_ServerModDownload_Frame (void)
 			return;
 		}
 		CL_ServerModDownload_Error ("This server add-on is not in the catalogue");
-		return;
-	}
-	if (entry.installed)
-	{
-		q_strlcpy (cl_servermod_download.info.game, entry.gamedir,
-			sizeof (cl_servermod_download.info.game));
-		CL_ServerModDownload_Resume (entry.gamedir);
 		return;
 	}
 	cl_servermod_download.approved = entry;

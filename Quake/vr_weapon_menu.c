@@ -775,7 +775,6 @@ static qboolean VR_WeaponMenu_AmmoStatKnown (const vr_weapon_menu_entry_t *entry
 	return rogue_row == (active >= RIT_LAVA_NAILGUN);
 }
 
-static qboolean VR_WeaponMenu_GameDirIs (const char *name);
 
 static qboolean VR_WeaponMenu_AddWWheelSlot (int weaponnum, int impulse,
 	qboolean have_entvaroffs, int entvaroffs)
@@ -808,7 +807,7 @@ static qboolean VR_WeaponMenu_AddWWheelSlot (int weaponnum, int impulse,
 		vr_weapon_menu_wwheel_labels[index];
 	entry->selector = weaponnum;
 	entry->impulse = impulse;
-	entry->owned_stat = VR_WeaponMenu_GameDirIs ("enyo") ? STAT_VR_WEAPONS : STAT_ITEMS;
+	entry->owned_stat = COM_CurrentModIs ("enyo") ? STAT_VR_WEAPONS : STAT_ITEMS;
 	entry->owned_mask = weaponnum;
 	entry->active_stat = STAT_ACTIVEWEAPON;
 	entry->active_mask = weaponnum;
@@ -986,7 +985,7 @@ static void VR_WeaponMenu_ApplySchemaMetadata (
 			sizeof (vr_weapon_menu_schema_models[index]));
 		entry->model_path = vr_weapon_menu_schema_models[index];
 		if (entry->label == vr_weapon_menu_wwheel_labels[index] &&
-			!(entry->game_profile && VR_WeaponMenu_GameDirIs ("peril3.0") &&
+			!(entry->game_profile && COM_CurrentModIs ("peril3.0") &&
 			  ((entry->schema_fields | fields) & VR_SCHEMA_WHEEL_VIEWMODEL)))
 			VR_WeaponMenu_SchemaLabel (vr_weapon_menu_wwheel_labels[index],
 				sizeof (vr_weapon_menu_wwheel_labels[index]), schema->model_path, entry->id);
@@ -996,7 +995,7 @@ static void VR_WeaponMenu_ApplySchemaMetadata (
 		q_strlcpy (vr_weapon_menu_held_models[index], schema->viewmodel_path,
 			sizeof (vr_weapon_menu_held_models[index]));
 		entry->viewmodel_path = vr_weapon_menu_held_models[index];
-		if (entry->game_profile && VR_WeaponMenu_GameDirIs ("peril3.0"))
+		if (entry->game_profile && COM_CurrentModIs ("peril3.0"))
 		{
 			/* An authored held identity may replace a native upgrade entirely. */
 			VR_WeaponMenu_SchemaLabel (vr_weapon_menu_wwheel_labels[index],
@@ -1137,7 +1136,7 @@ static void VR_WeaponMenu_ApplySchema (
 	{
 		/* Peril's copied offset-only profile is calibration input, not a
 		 * held-identity override for the native upgradeable wheel slots. */
-		if (VR_WeaponMenu_GameDirIs ("peril3.0") &&
+		if (COM_CurrentModIs ("peril3.0") &&
 			!(schemas[s].wheel.fields & ~VR_SCHEMA_WHEEL_VIEWMODEL))
 			continue;
 		if (VR_WeaponMenu_AddSchemaEntry (&schemas[s].wheel))
@@ -1145,22 +1144,16 @@ static void VR_WeaponMenu_ApplySchema (
 	}
 }
 
-static qboolean VR_WeaponMenu_GameDirIs (const char *name)
-{
-	const char *game = COM_SkipPath (com_gamedir);
-	return game && name && !q_strcasecmp (game, name);
-}
-
 static qboolean VR_WeaponMenu_IsSnackGame (void)
 {
-	return VR_WeaponMenu_GameDirIs ("snack") ||
-		VR_WeaponMenu_GameDirIs ("snack3");
+	return COM_CurrentModIs ("snack") ||
+		COM_CurrentModIs ("snack3");
 }
 
 static qboolean VR_WeaponMenu_IsMjolnirGame (void)
 {
-	return VR_WeaponMenu_GameDirIs ("mjolnir") ||
-		VR_WeaponMenu_GameDirIs ("mjolnir1.0");
+	return COM_CurrentModIs ("mjolnir") ||
+		COM_CurrentModIs ("mjolnir1.0");
 }
 
 static vr_progs_family_t VR_WeaponMenu_Family (void)
@@ -1173,17 +1166,17 @@ static vr_progs_family_t VR_WeaponMenu_Family (void)
  * byte-for-byte but owns its own replacement roster and profile. */
 static qboolean VR_WeaponMenu_IsADWeaponGame (void)
 {
-	if (VR_WeaponMenu_GameDirIs ("peril3.0") || VR_WeaponMenu_IsMjolnirGame ())
+	if (COM_CurrentModIs ("peril3.0") || VR_WeaponMenu_IsMjolnirGame ())
 		return false;
-	return VR_WeaponMenu_GameDirIs ("ad") ||
-		VR_WeaponMenu_GameDirIs ("hwjam2") ||
+	return COM_CurrentModIs ("ad") ||
+		COM_CurrentModIs ("hwjam2") ||
 		VR_WeaponMenu_Family () == VR_PROGS_FAMILY_AD;
 }
 
 static qboolean VR_WeaponMenu_UsesADWeaponUpgrades (void)
 {
 	return VR_WeaponMenu_IsADWeaponGame () ||
-		VR_WeaponMenu_GameDirIs ("peril3.0");
+		COM_CurrentModIs ("peril3.0");
 }
 
 static int VR_WeaponMenu_ProfileAmmoMaxStat (int ammo_stat)
@@ -1345,7 +1338,7 @@ static void VR_WeaponMenu_AddProfile (
 
 static void VR_WeaponMenu_LoadBuiltinProfiles (void)
 {
-	const qboolean peril = VR_WeaponMenu_GameDirIs ("peril3.0");
+	const qboolean peril = COM_CurrentModIs ("peril3.0");
 	if (peril)
 		VR_WeaponMenu_AddProfile (vr_weapon_menu_peril_profile,
 			sizeof (vr_weapon_menu_peril_profile) / sizeof (vr_weapon_menu_peril_profile[0]));
@@ -1356,20 +1349,20 @@ static void VR_WeaponMenu_LoadBuiltinProfiles (void)
 		VR_WeaponMenu_AddProfile (vr_weapon_menu_snack_profile,
 			sizeof (vr_weapon_menu_snack_profile) /
 			sizeof (vr_weapon_menu_snack_profile[0]));
-	if (VR_WeaponMenu_GameDirIs ("dwell") ||
-		VR_WeaponMenu_GameDirIs ("dwellv2p2"))
+	if (COM_CurrentModIs ("dwell") ||
+		COM_CurrentModIs ("dwellv2p2"))
 		VR_WeaponMenu_AddProfile (vr_weapon_menu_dwell_profile,
 			sizeof (vr_weapon_menu_dwell_profile) /
 			sizeof (vr_weapon_menu_dwell_profile[0]));
-	if (VR_WeaponMenu_GameDirIs ("alk") || VR_WeaponMenu_GameDirIs ("limjam"))
+	if (COM_CurrentModIs ("alk") || COM_CurrentModIs ("limjam"))
 		VR_WeaponMenu_AddProfile (vr_weapon_menu_alkaline_profile,
 			sizeof (vr_weapon_menu_alkaline_profile) /
 			sizeof (vr_weapon_menu_alkaline_profile[0]));
-	if (VR_WeaponMenu_GameDirIs ("enyo"))
+	if (COM_CurrentModIs ("enyo"))
 		VR_WeaponMenu_AddProfile (vr_weapon_menu_enyo_profile,
 			sizeof (vr_weapon_menu_enyo_profile) /
 			sizeof (vr_weapon_menu_enyo_profile[0]));
-	if (VR_WeaponMenu_GameDirIs ("qbj3"))
+	if (COM_CurrentModIs ("qbj3"))
 		VR_WeaponMenu_AddProfile (vr_weapon_menu_qbj3_profile,
 			sizeof (vr_weapon_menu_qbj3_profile) /
 			sizeof (vr_weapon_menu_qbj3_profile[0]));
@@ -1377,7 +1370,7 @@ static void VR_WeaponMenu_LoadBuiltinProfiles (void)
 		VR_WeaponMenu_AddProfile (vr_weapon_menu_mjolnir_profile,
 			sizeof (vr_weapon_menu_mjolnir_profile) /
 			sizeof (vr_weapon_menu_mjolnir_profile[0]));
-	if (VR_WeaponMenu_GameDirIs ("mg3"))
+	if (COM_CurrentModIs ("mg3"))
 		VR_WeaponMenu_AddProfile (vr_weapon_menu_mg3_profile,
 			sizeof (vr_weapon_menu_mg3_profile) /
 			sizeof (vr_weapon_menu_mg3_profile[0]));
@@ -1434,10 +1427,10 @@ static void VR_WeaponMenu_LoadBuiltinProfiles (void)
 	if (peril || VR_WeaponMenu_Family () == VR_PROGS_FAMILY_HROT ||
 		VR_WeaponMenu_IsADWeaponGame () || VR_WeaponMenu_IsSnackGame () ||
 		(VR_WeaponMenu_Family () == VR_PROGS_FAMILY_DRAKE && !VR_WeaponMenu_IsMjolnirGame ()) ||
-		VR_WeaponMenu_GameDirIs ("alk") ||
-		VR_WeaponMenu_GameDirIs ("limjam") || VR_WeaponMenu_GameDirIs ("enyo") ||
-		VR_WeaponMenu_GameDirIs ("qbj3") || VR_WeaponMenu_GameDirIs ("dwell") ||
-		VR_WeaponMenu_GameDirIs ("dwellv2p2"))
+		COM_CurrentModIs ("alk") ||
+		COM_CurrentModIs ("limjam") || COM_CurrentModIs ("enyo") ||
+		COM_CurrentModIs ("qbj3") || COM_CurrentModIs ("dwell") ||
+		COM_CurrentModIs ("dwellv2p2"))
 		vr_weapon_menu_wwheel_catalog.authoritative_schema = 1;
 }
 
@@ -1813,7 +1806,7 @@ static const vr_weapon_menu_alias_t *VR_WeaponMenu_Aliases (
 		*count = countof (vr_weapon_menu_ad_aliases);
 		return vr_weapon_menu_ad_aliases;
 	}
-	if (VR_WeaponMenu_GameDirIs ("mg3"))
+	if (COM_CurrentModIs ("mg3"))
 	{
 		*count = countof (vr_weapon_menu_mg3_aliases);
 		return vr_weapon_menu_mg3_aliases;
@@ -1886,7 +1879,7 @@ static const char *VR_WeaponMenu_EntryViewmodel (const vr_weapon_menu_entry_t *e
 	if (!(entry->schema_fields & VR_SCHEMA_WHEEL_VIEWMODEL))
 	{
 		const vr_weapon_menu_alias_t *alias;
-		if (entry->game_profile && VR_WeaponMenu_GameDirIs ("enyo") && entry->selector == 4)
+		if (entry->game_profile && COM_CurrentModIs ("enyo") && entry->selector == 4)
 			return (VR_WeaponMenu_Stat (stats, num_stats, STAT_VR_WEAPONS) & 16384) ?
 				"progs/ee_v_av72.mdl" : "progs/ee_v_smgs.mdl";
 		if ((alias = VR_WeaponMenu_EntryAlias (entry, stats, num_stats)) != NULL)
@@ -1904,7 +1897,7 @@ static const char *VR_WeaponMenu_EntryPreviewPath (const vr_weapon_menu_entry_t 
 	if (!(entry->schema_fields & VR_SCHEMA_WHEEL_MODEL))
 	{
 		const vr_weapon_menu_alias_t *alias;
-		if (entry->game_profile && VR_WeaponMenu_GameDirIs ("enyo") && entry->selector == 4)
+		if (entry->game_profile && COM_CurrentModIs ("enyo") && entry->selector == 4)
 			return (VR_WeaponMenu_Stat (stats, num_stats, STAT_VR_WEAPONS) & 16384) ?
 				"progs/ee_g_av72.mdl" : "progs/ee_g_smgs.mdl";
 		if ((alias = VR_WeaponMenu_EntryAlias (entry, stats, num_stats)) != NULL)
@@ -1924,7 +1917,7 @@ static const char *VR_WeaponMenu_EntryLabel (const vr_weapon_menu_entry_t *entry
 	const int *stats, size_t num_stats)
 {
 	const vr_weapon_menu_alias_t *alias;
-	if (entry->game_profile && VR_WeaponMenu_GameDirIs ("peril3.0"))
+	if (entry->game_profile && COM_CurrentModIs ("peril3.0"))
 	{
 		static const struct { const char *model; const char *label; } identities[] = {
 			{"progs/v_shadaxe0.mdl", "QUAKE AXE"},
@@ -1958,7 +1951,7 @@ static const char *VR_WeaponMenu_EntryLabel (const vr_weapon_menu_entry_t *entry
 static qpic_t *VR_WeaponMenu_EntryIcon (const vr_weapon_menu_entry_t *entry,
 	const int *stats, size_t num_stats)
 {
-	if (VR_WeaponMenu_GameDirIs ("peril3.0"))
+	if (COM_CurrentModIs ("peril3.0"))
 	{
 		/* gfx.wad is inherited stock art. Peril's SMGs and replacement
 		 * weapons have no correct icon in Sbar_WeaponMenuIcon's bank. */
@@ -1995,7 +1988,7 @@ static qboolean VR_WeaponMenu_EntryModelMatches (
 	}
 	if (model_path && entry->game_profile && !(entry->schema_fields & VR_SCHEMA_WHEEL_VIEWMODEL))
 	{
-		if (VR_WeaponMenu_GameDirIs ("enyo") && entry->selector == 4 &&
+		if (COM_CurrentModIs ("enyo") && entry->selector == 4 &&
 			(!q_strcasecmp (model_path, "progs/ee_v_smgs.mdl") ||
 			 !q_strcasecmp (model_path, "progs/ee_v_av72.mdl")))
 			return true;
@@ -2003,7 +1996,7 @@ static qboolean VR_WeaponMenu_EntryModelMatches (
 			((entry->selector == IT_SUPER_SHOTGUN && !q_strcasecmp (model_path, "progs/v_shot2.mdl")) ||
 			 (entry->selector == IT_LIGHTNING && !q_strcasecmp (model_path, "progs/v_light.mdl"))))
 			return true;
-		if (VR_WeaponMenu_GameDirIs ("peril3.0") && entry->selector == IT_AXE &&
+		if (COM_CurrentModIs ("peril3.0") && entry->selector == IT_AXE &&
 			(!q_strcasecmp (model_path, "progs/v_shadaxe0.mdl") ||
 			 !q_strcasecmp (model_path, "progs/v_shadaxe3.mdl")))
 			return true;
@@ -2011,7 +2004,7 @@ static qboolean VR_WeaponMenu_EntryModelMatches (
 			!q_strncasecmp (model_path, "progs/v_shadaxe", 15) &&
 			model_path[15] >= '0' && model_path[15] <= '5' && !q_strcasecmp (model_path + 16, ".mdl"))
 			return true;
-		if ((VR_WeaponMenu_GameDirIs ("dwell") || VR_WeaponMenu_GameDirIs ("dwellv2p2")) &&
+		if ((COM_CurrentModIs ("dwell") || COM_CurrentModIs ("dwellv2p2")) &&
 			((entry->selector == IT_AXE && !q_strcasecmp (model_path, "progs/v_axeb.mdl")) ||
 			 (entry->selector == IT_SUPER_NAILGUN && !q_strcasecmp (model_path, "progs/v_nail3.mdl"))))
 			return true;
@@ -2118,7 +2111,7 @@ static qboolean VR_WeaponMenu_EntrySelectable (const vr_weapon_menu_entry_t *ent
 		!VR_WeaponMenu_AmmoStatKnown (entry, stats, num_stats))
 		return true; /* Unknown pool: QC reports "not enough ammo" itself. */
 	ammo = VR_WeaponMenu_Stat (stats, num_stats, entry->ammo_stat);
-	if (entry->game_profile && VR_WeaponMenu_GameDirIs ("peril3.0") &&
+	if (entry->game_profile && COM_CurrentModIs ("peril3.0") &&
 		((entry->selector == IT_SUPER_SHOTGUN && entry->ammo_stat == STAT_SHELLS) ||
 		 (entry->selector == IT_SUPER_NAILGUN && entry->ammo_stat == STAT_NAILS)))
 		return ammo >= 2; /* W_ChangeWeapon, including two-shell Widowmaker. */

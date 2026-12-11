@@ -1089,7 +1089,7 @@ const mod_held_melee_recipe_t *Mod_GetHeldMeleeRecipe (const char *source)
 {
 	for (size_t i = 0; source && i < countof (mod_held_melee_recipes); ++i)
 		if (!strcmp (source, mod_held_melee_recipes[i].source) &&
-			!q_strcasecmp (COM_SkipPath (com_gamedir), mod_held_melee_recipes[i].game))
+			COM_CurrentModIs (mod_held_melee_recipes[i].game))
 			return &mod_held_melee_recipes[i];
 	return NULL;
 }
@@ -1098,7 +1098,7 @@ static const mod_held_melee_recipe_t *Mod_HeldMeleeRecipeForName (const char *na
 {
 	for (size_t i = 0; name && i < countof (mod_held_melee_recipes); ++i)
 		if (!strcmp (name, mod_held_melee_recipes[i].held) &&
-			!q_strcasecmp (COM_SkipPath (com_gamedir), mod_held_melee_recipes[i].game))
+			COM_CurrentModIs (mod_held_melee_recipes[i].game))
 			return &mod_held_melee_recipes[i];
 	return NULL;
 }

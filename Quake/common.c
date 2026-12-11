@@ -3485,6 +3485,33 @@ qboolean COM_ModForbiddenChars (const char *p)
 	return !*p || !strcmp (p, ".") || strstr (p, "..") || strstr (p, "/") || strstr (p, "\\") || strstr (p, ":") || strstr (p, "\"") || strstr (p, ";");
 }
 
+/* Long-lived mod folder names and their Q1Tools catalogue identifiers.
+ * This is content-family equivalence, not a server or filesystem name check. */
+const char *COM_ModCanonicalName (const char *name)
+{
+	static const struct { const char *original, *canonical; } aliases[] = {
+		{"alk", "alkaline"},
+		{"bonkjam", "bonk"},
+		{"dwellv2p2", "dwell"},
+		{"quake_rooftop_jam_v2", "qrtjam"},
+		{"ravenkeep", "rk"},
+		{"snack3", "sp"},
+		{"tcj_r3", "tcj2022"},
+		{"tcj", "tcj2022"},
+	};
+
+	for (size_t i = 0; i < countof (aliases); ++i)
+		if (!q_strcasecmp (name, aliases[i].original))
+			return aliases[i].canonical;
+	return name;
+}
+
+qboolean COM_CurrentModIs (const char *name)
+{
+	return !q_strcasecmp (COM_ModCanonicalName (COM_SkipPath (com_gamedir)),
+		COM_ModCanonicalName (name));
+}
+
 qboolean COM_IsSafeGameDirName (const char *game)
 {
 	const unsigned char *p;
@@ -3789,26 +3816,25 @@ qboolean COM_GameDirExists (const char *dir)
 	return false;
 }
 
-/* Catalogue installation state is based on the primary pak, not merely a
- * leftover game directory. Keep this query beside the filesystem root policy. */
-qboolean COM_GameDirHasPak0 (const char *dir)
+/* Shared by local mod discovery and the archive installer's root detection. */
+qboolean COM_IsPlayableGameDir (const char *directory)
 {
+	static const char *const files[] = {"progs.dat", "csprogs.dat"};
 	char path[MAX_OSPATH];
-	int i;
+	int written;
 
-	if (!dir || COM_ModForbiddenChars (dir))
+	if (Sys_FileType (directory) != FS_ENT_DIRECTORY)
 		return false;
-
-	for (i = 0; i < com_numbasedirs; i++)
+	if (COM_FindNumberedPack (directory, 0, path, sizeof (path)))
+		return true;
+	for (size_t i = 0; i < countof (files); ++i)
 	{
-		char directory[MAX_OSPATH];
-		int written = q_snprintf (directory, sizeof (directory), "%s/%s", com_basedirs[i], dir);
-		if (written >= 0 && (size_t)written < sizeof (directory) &&
-			COM_FindNumberedPack (directory, 0, path, sizeof (path)))
+		written = q_snprintf (path, sizeof (path), "%s/%s", directory, files[i]);
+		if (written >= 0 && (size_t)written < sizeof (path) && Sys_FileType (path) == FS_ENT_FILE)
 			return true;
 	}
-
-	return false;
+	written = q_snprintf (path, sizeof (path), "%s/maps", directory);
+	return written >= 0 && (size_t)written < sizeof (path) && Sys_FileType (path) == FS_ENT_DIRECTORY;
 }
 
 /*

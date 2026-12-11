@@ -32,6 +32,8 @@ production += '#include "json.h"\n'
 production += (ROOT / "Quake/json.c").read_text().replace('#include "quakedef.h"', "", 1)
 production += between(host, "static filelist_item_t *FileList_AddEx (", "/*\n==================\nFileList_Add\n")
 production += between(host, "static void FileList_Clear (", "static void FileList_Init (")
+production += between(common, "static qboolean COM_FindNumberedPack (", "/*\n=================\nCOM_AddGameDirectory")
+production += between(common, "qboolean COM_IsPlayableGameDir (", "/*\n=================\nCOM_FOpenConfigFile")
 production += between(host, "filelist_item_t *modlist;", "//==============================================================================\n// ericw -- demo list")
 source = (ROOT / "tests/modlist_metadata_fixture.c").read_text()
 source = source.replace("/* TYPES */", types).replace("/* PRODUCTION */", production)
@@ -46,6 +48,11 @@ with tempfile.TemporaryDirectory(prefix="qsvr-modlist-metadata-") as temp:
         for directory in directories:
             (root / directory / "maps").mkdir(parents=True)
     base, overlay = roots
+    (base / "CasePack").mkdir()
+    (base / "CasePack/PAK0.PAK").touch()
+    (base / "loose-progs").mkdir()
+    (base / "loose-progs/progs.dat").touch()
+    (base / "placeholder").mkdir()
     (base / "description/descript.ion").write_text("\n  Description title  \nIgnored line\n")
     (base / "description/mapdb.json").write_text(mapdb("description", "Losing mapdb title"))
     (base / "loose/mapdb.json").write_text(mapdb("renamed-loose", "Loose title"))
