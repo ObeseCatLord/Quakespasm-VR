@@ -3334,15 +3334,26 @@ static void VR_WeaponFamilyConsider(const char *path)
 	free(data);
 }
 
-/* A viewmodel path literal: progs/...v_*.mdl, any case, within MAX_QPATH. */
-static qboolean VR_WeaponFamilyCandidate(const char *text, size_t len)
+/* Quoth switches between ordinary and centered held models at runtime. */
+static qboolean VR_WeaponFamilyCandidate(const char *text, size_t len,
+	qboolean quoth)
 {
+	static const char *const centered[] = {
+		"c_shot2.mdl", "c_nail.mdl", "c_nail2.mdl", "c_rock.mdl",
+		"c_rock2.mdl", "c_light.mdl", "c_ham.mdl", "c_lance.mdl",
+	};
 	const char *base;
 	if (len < 12 || len >= MAX_QPATH || q_strncasecmp(text, "progs/", 6) ||
 		q_strcasecmp(text + len - 4, ".mdl"))
 		return false;
 	base = strrchr(text, '/') + 1;
-	return !q_strncasecmp(base, "v_", 2) || q_strcasestr(base, "_v_") != NULL;
+	if (!q_strncasecmp(base, "v_", 2) || q_strcasestr(base, "_v_"))
+		return true;
+	if (quoth)
+		for (size_t i = 0; i < countof(centered); ++i)
+			if (!q_strcasecmp(base, centered[i]))
+				return true;
+	return false;
 }
 
 static void VR_WeaponFamilyRefresh(void)
@@ -3368,13 +3379,14 @@ static void VR_WeaponFamilyRefresh(void)
 	if (data && Sys_FileRead(handle, data, (int)length) == (int)length)
 	{
 		size_t start = 0;
+		const qboolean quoth = VR_ProgsIdentityCurrent()->family == VR_PROGS_FAMILY_QUOTH;
 		data[length] = 0;
 		/* Scan NUL-terminated runs; the string table is a subset of these. */
 		for (size_t i = 0; i <= (size_t)length; ++i)
 		{
 			if (data[i])
 				continue;
-			if (VR_WeaponFamilyCandidate((const char *)data + start, i - start))
+			if (VR_WeaponFamilyCandidate((const char *)data + start, i - start, quoth))
 				VR_WeaponFamilyConsider((const char *)data + start);
 			start = i + 1;
 		}
@@ -3940,6 +3952,29 @@ qboolean VR_ProgsIdentityParse(const byte *data, size_t size,
 		VR_ProgsHasFunction(&view, "W_Fire_HROT_tosslandmine") &&
 		VR_ProgsHasString(&view, "progs/v_crossbow_center.mdl"))
 		out->family = VR_PROGS_FAMILY_HROT;
+	else if (VR_ProgsHasField(&view, "weapons") &&
+		VR_ProgsHasFunction(&view, "weapon_proximity_gun") &&
+		VR_ProgsHasFunction(&view, "W_FireSaw") &&
+		VR_ProgsHasString(&view, "progs/v_alkaxe20fps.mdl") &&
+		VR_ProgsHasString(&view, "progs/v_laserg40fps.mdl"))
+	{
+		out->family = VR_PROGS_FAMILY_ALKALINE;
+		out->alkaline_slot_cycle = VR_ProgsHasFunction(&view, "W_ChangeSlot") &&
+			VR_ProgsHasFunction(&view, "ArrayGet*weaponslots");
+		out->alkaline_nail3_v2 = out->alkaline_slot_cycle &&
+			VR_ProgsHasString(&view, "progs/v_nail3_v2.mdl");
+	}
+	else if (VR_ProgsHasField(&view, "items2") &&
+		VR_ProgsHasFunction(&view, "weapon_quadbarrel") &&
+		VR_ProgsHasFunction(&view, "weapon_longSword") &&
+		VR_ProgsHasString(&view, "progs/v_shot4.mdl") &&
+		VR_ProgsHasString(&view, "progs/v_lsword.mdl"))
+		out->family = VR_PROGS_FAMILY_NE_RUINS;
+	else if (VR_ProgsHasField(&view, "gunitems") &&
+		VR_ProgsHasField(&view, "guninuse") &&
+		VR_ProgsHasFunction(&view, "weapon_antishambler") &&
+		VR_ProgsHasString(&view, "progs/v_asha.mdl"))
+		out->family = VR_PROGS_FAMILY_OUM;
 	else if (VR_ProgsHasField(&view, "arsenal") && VR_ProgsHasField(&view, "war") &&
 		VR_ProgsHasFunction(&view, "War_SetCurrentAmmo"))
 		out->family = VR_PROGS_FAMILY_DRAKE;
@@ -4087,6 +4122,15 @@ qboolean VR_WeaponCalibrationLookupMelee(const char *model_name,
 	for (size_t i = 0; i < sizeof(default_melee_models) / sizeof(default_melee_models[0]); ++i)
 		if (!strcmp(default_name, default_melee_models[i]))
 			out->enabled = true;
+	/* These mods switch the active melee model without changing its slot.
+	 * Their authored attacks still consume the ordinary gesture pulse. */
+	if ((!strcmp(model_name, "progs/c_ham.mdl") &&
+		 VR_ProgsIdentityCurrent()->family == VR_PROGS_FAMILY_QUOTH) ||
+		(!strcmp(model_name, "progs/v_lsword.mdl") &&
+		 VR_ProgsIdentityCurrent()->family == VR_PROGS_FAMILY_NE_RUINS) ||
+		(COM_CurrentModIs("mcj2") &&
+		 !q_strncasecmp(model_name, "progs/v_axe_", sizeof("progs/v_axe_") - 1)))
+		out->enabled = VR_WeaponFamilyMatch(model_name) != NULL;
 	const mod_held_melee_recipe_t *recipe = Mod_GetHeldMeleeRecipe (model_name);
 	if (recipe && recipe->contact_profile == VR_WEAPON_CONTACT_PROFILE_BONK)
 		out->enabled = true; // Input additionally requires the exact Bonk/head offer.

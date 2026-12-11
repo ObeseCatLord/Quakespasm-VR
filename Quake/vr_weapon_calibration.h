@@ -63,14 +63,21 @@ typedef enum
 	VR_PROGS_FAMILY_ZER,       /* Zerstorer chainsaw/chain-lightning/SRE. */
 	VR_PROGS_FAMILY_PD_LASER,  /* progs_dump fork with a 128-bit laser cannon (Sacrilege). */
 	VR_PROGS_FAMILY_QUAKEVR,   /* QuakeVR mode-based arsenal. */
-	VR_PROGS_FAMILY_HROT      /* HROT Quake / HROT Jam arsenal. */
+	VR_PROGS_FAMILY_HROT,     /* HROT Quake / HROT Jam arsenal. */
+	VR_PROGS_FAMILY_ALKALINE, /* Alkaline's separate weapons mask and 12-slot roster. */
+	VR_PROGS_FAMILY_NE_RUINS, /* The Altar of Storms weapon variants. */
+	VR_PROGS_FAMILY_OUM      /* Operation: Urth Majik gunitems/guninuse. */
 } vr_progs_family_t;
+
+#define VR_NE_RUINS_ANCIENT_LIGHTNING 8388608
 
 typedef struct
 {
 	vr_progs_family_t family;
 	qboolean valid;     /* A version 6 progs.dat was found and parsed. */
 	qboolean rerelease; /* 2021 rerelease localized QuakeC ($qc_ strings). */
+	qboolean alkaline_slot_cycle; /* Alkaline builds with W_ChangeSlot dispatch. */
+	qboolean alkaline_nail3_v2; /* Table-based Alkaline super nailgun model. */
 } vr_progs_identity_t;
 
 qboolean VR_ProgsIdentityParse(const byte *data, size_t size,

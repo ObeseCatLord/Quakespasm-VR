@@ -156,15 +156,71 @@ PICKS = [
     Pick('mjolnir', 'progs/zerstorer/v_stun.mdl', grip=(12, -2, -11), scale=0.7, tip=(20.5, 0, -7.5), kind='gun'),  # zer stun
     Pick('dwellv2p2', 'progs/v_axeb.mdl', grip=(26, -13, -32), scale=0.4, tip=(42, -14, -15), kind='melee'),  # dwell v_axeb (right axe of the pair)
     Pick('dwellv2p2', 'progs/v_rail.mdl', grip=(17, 0, -17), scale=0.65, tip=(38, 0, -12), kind='gun'),  # dwell v_rail
-    # mcj2 (Copper 1.30 based; installed as mcj2_upd1/mcj2): blocky models
-    Pick('mcj2_upd1/mcj2', 'progs/v_axe2.mdl', grip=(30, -20, -22), scale=0.33, tip=(44, -20, -8), kind='melee'),  # axe, gold/fish variants
-    Pick('mcj2_upd1/mcj2', 'progs/v_axe_3d.mdl', grip=(32, -21, -20), scale=0.33, tip=(33, -25, 0), kind='melee'),  # 3D axe
-    Pick('mcj2_upd1/mcj2', 'progs/v_hand.mdl', grip=(16, -15, -17), scale=0.5, tip=(25, -17, -13), kind='melee'),  # block-placing hand
-    Pick('mcj2_upd1/mcj2', 'progs/v_shot.mdl', grip=(8, 0, -13), scale=0.5, tip=(22, 0, -11), kind='gun'),
-    Pick('mcj2_upd1/mcj2', 'progs/v_shot2.mdl', grip=(16, 0, -17), scale=0.5, tip=(34, 0, -15.3), kind='gun'),
-    Pick('mcj2_upd1/mcj2', 'progs/v_nail.mdl', grip=(10, 0, -22), scale=0.5, tip=(36, 0, -15), kind='gun'),
-    Pick('mcj2_upd1/mcj2', 'progs/v_nail2.mdl', grip=(12, 0, -20), scale=0.5, tip=(35.5, 0, -16.3), kind='gun'),
-    Pick('mcj2_upd1/mcj2', 'progs/v_rock.mdl', grip=(7, 0, -24), scale=0.5, tip=(38, 0, -19), kind='gun'),
-    Pick('mcj2_upd1/mcj2', 'progs/v_rock2.mdl', grip=(19, 0, -28), scale=0.45, tip=(51, 0, -21), kind='gun'),
-    Pick('mcj2_upd1/mcj2', 'progs/v_light.mdl', grip=(10, 0, -28), scale=0.5, tip=(39, 2.5, -19), kind='gun'),
+    # MCJ2 catalogue install. These meshes reproduce the old nested install's rows.
+    Pick('mcj2', 'progs/v_axe2.mdl', grip=(30, -20, -22), scale=0.33, tip=(44, -20, -8), kind='melee'),  # axe, gold/fish variants
+    Pick('mcj2', 'progs/v_axe_3d.mdl', grip=(32, -21, -20), scale=0.33, tip=(33, -25, 0), kind='melee'),  # 3D axe
+    Pick('mcj2', 'progs/v_hand.mdl', grip=(16, -15, -17), scale=0.5, tip=(25, -17, -13), kind='melee'),  # block-placing hand
+    Pick('mcj2', 'progs/v_shot.mdl', grip=(8, 0, -13), scale=0.5, tip=(22, 0, -11), kind='gun'),
+    Pick('mcj2', 'progs/v_shot2.mdl', grip=(16, 0, -17), scale=0.5, tip=(34, 0, -15.3), kind='gun'),
+    Pick('mcj2', 'progs/v_nail.mdl', grip=(10, 0, -22), scale=0.5, tip=(36, 0, -15), kind='gun'),
+    Pick('mcj2', 'progs/v_nail2.mdl', grip=(12, 0, -20), scale=0.5, tip=(35.5, 0, -16.3), kind='gun'),
+    Pick('mcj2', 'progs/v_rock.mdl', grip=(7, 0, -24), scale=0.5, tip=(38, 0, -19), kind='gun'),
+    Pick('mcj2', 'progs/v_rock2.mdl', grip=(19, 0, -28), scale=0.45, tip=(51, 0, -21), kind='gun'),
+    Pick('mcj2', 'progs/v_light.mdl', grip=(10, 0, -28), scale=0.5, tip=(39, 2.5, -19), kind='gun'),
+
+    # Antigravity Jam and Sewer Jam 3 share this Alkaline Super Nailgun revision.
+    # It shares the v_nail3 quantization origin and its receiver landmarks are
+    # within 0.22 units of the donor. Centre the tip among the four openings.
+    Pick('agjam', 'progs/v_nail3_v2.mdl', held=(-4, 3.5, 19), scale=0.35, tip=(35.71, 0, -16.25), kind='gun'),
+    # The normal and artifact shotguns share one signature. Use the stock double
+    # shotgun scale for this similarly sized mesh, with a grip on the rear receiver.
+    Pick('mc_hj26', 'progs/v_shota.mdl', grip=(1.5, 0, -6.5), scale=0.8, tip=(15.1, -0.15, -6.25), kind='gun'),
+    # OUM's right-hand grips sit below the rear receivers. Use the front face
+    # of each barrel, including the Anti-Shambler's forward tube extension.
+    Pick('oum', 'progs/v_plasma.mdl', grip=(2, -10.1, -22), scale=0.45, tip=(37.55, -10.2, -14), kind='gun'),
+    Pick('oum', 'progs/v_asha.mdl', grip=(-3, -8.15, -15.5), scale=0.45, tip=(35.65, -7.4, -9.3), kind='gun'),
+    # The Ruins quad-barrel grip sits in the modelled firing hand at the receiver.
+    Pick('ne_ruins', 'progs/v_shot4.mdl', grip=(16, -0.9, -13.25), scale=0.65, tip=(24.78, -0.42, -8.65), kind='gun'),
+    # Dark Triad's sidearm has a visible firing hand and a single bore.
+    Pick('darktriad', 'progs/v_shot.mdl', grip=(10, -3.4, -10), scale=0.55, tip=(21.8, -2.8, -5.6), kind='gun'),
+
+    # Quoth's centered models are shared by Immortal and Meat Jam. Frame-zero
+    # overlays line up the stock receivers and barrel faces after the centered
+    # meshes drop or collapse the peripheral geometry. Copy the regular stock
+    # grip in model space so each mesh uses its own quantization origin.
+    Pick('quoth', 'progs/c_shot2.mdl', grip=(7.7999, -0.76676, -7.40856), scale=0.8, tip=(13.69916, -0.01085, -8.00012), kind='gun'),
+    Pick('quoth', 'progs/c_nail.mdl', grip=(19.60759, 0.04471, -13.06746), scale=0.5, tip=(30.19937, -0.0608, -13.7399), kind='gun'),
+    Pick('quoth', 'progs/c_nail2.mdl', grip=(23.50016, -0.17382, -15.55022), scale=0.5, tip=(35.8083, -0.07802, -16.61582), kind='gun'),
+    Pick('quoth', 'progs/c_rock.mdl', grip=(15.41924, 0.09608, -9.35651), scale=0.5, tip=(23.42677, 0.10573, -10.64132), kind='gun'),
+    Pick('quoth', 'progs/c_rock2.mdl', grip=(20.58406, 1.11372, -14.38292), scale=0.5, tip=(49, 0, -15), kind='gun'),
+    Pick('quoth', 'progs/c_light.mdl', grip=(8.72705, 0.79802, -9.8998), scale=0.5, tip=(27.64156, 0.12583, -11.39199), kind='gun'),
+    # The regular Quoth v_ham matches the stock Hipnotic hammer signature.
+    Pick('quoth', 'progs/c_ham.mdl', grip=(23.72914, -10.36215, -23.52107), scale=0.33, tip=(46.05049, -4.68518, -15.29705), kind='melee'),
+    # v_lance and c_lance have the same visible receiver and muzzle ring. Use
+    # the lightning gun's scale, a rear receiver grip, and the muzzle ring centre.
+    Pick('quoth', 'progs/c_lance.mdl', grip=(8, 0, -14.5), scale=0.5, tip=(30.79, 0, -10.1), kind='gun'),
+
+    # Authored held offsets and scale from legacy1.0's Blockquake preset, also
+    # in vr_blockquake_classic. Tips use the ready mesh's cutting edge or bore
+    # centre, averaging the openings on multi-barrel weapons.
+    Pick('blockquake', 'progs/v_axe.mdl', held=(-9, 38, 45), scale=0.2, tip=(59.74, -29.47, -5.01), kind='melee'),
+    Pick('blockquake', 'progs/v_shot.mdl', held=(-7, 6.8, 35.5), scale=0.2, tip=(59.07, -0.03, -23.99), kind='gun'),
+    Pick('blockquake', 'progs/v_shot2.mdl', held=(-5.6, 10.2, 42), scale=0.2, tip=(69.65, -0.06, -26.78), kind='gun'),
+    Pick('blockquake', 'progs/v_nail.mdl', held=(-9, 15, 40), scale=0.2, tip=(70.9, -0.10, -31.08), kind='gun'),
+    Pick('blockquake', 'progs/v_nail2.mdl', held=(-6, 13.5, 39), scale=0.2, tip=(80.55, -0.08, -28.8), kind='gun'),
+    Pick('blockquake', 'progs/v_rock.mdl', held=(0, 11.8, 72), scale=0.2, tip=(73.86, -0.07, -26.06), kind='gun'),
+    Pick('blockquake', 'progs/v_rock2.mdl', held=(26, 13.8, 69), scale=0.2, tip=(79.19, -0.07, -27.05), kind='gun'),
+    Pick('blockquake', 'progs/v_light.mdl', held=(-9, 13.5, 51), scale=0.2, tip=(94.55, -0.05, -37.44), kind='gun'),
+
+    # The Ruins: the sword stands upright in idle1. Use the palm on the hilt
+    # and the blade's upper vertex. The Book's first pose anchors the casting
+    # palm and the point above its fingers, with the book floating offhand.
+    Pick('ne_ruins', 'progs/v_lsword.mdl', grip=(27, -17, -16), scale=0.25, tip=(27.43, -15.74, 31.27), kind='melee'),
+    Pick('ne_ruins', 'progs/v_book.mdl', grip=(17, -13, -6), scale=0.3, tip=(19.5, -12, 0), kind='cast'),
+
+    # Compared the ready and firing poses to distinguish each firing hand
+    # from the stock or support arm, and each bore from the muzzle flash.
+    Pick('darktriad', 'progs/v_shot2.mdl', grip=(2, -6, -12), scale=0.45, tip=(35.85, -4.99, -9.77), kind='gun'),
+    Pick('darktriad', 'progs/v_nail.mdl', grip=(22, -6, -16), scale=0.45, tip=(38.25, -9.6, -12.06), kind='gun'),
+    Pick('darktriad', 'progs/v_rock.mdl', grip=(21, -1, -14), scale=0.45, tip=(40.49, -3.85, -10.6), kind='gun'),
 ]

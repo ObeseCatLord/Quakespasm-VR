@@ -182,6 +182,10 @@ static qboolean VR_InputGestureMeleeProfile (vr_melee_gesture_profile_t *profile
 	 * until the outgoing command is checked after CSQC. */
 	if (!profile || !model || Mod_HrotSickleSourceCRC (model))
 		return false;
+	/* This spell displays the axe model but attacks as a ranged weapon. */
+	if (cl.stats[STAT_ACTIVEWEAPON] == VR_NE_RUINS_ANCIENT_LIGHTNING &&
+		VR_ProgsIdentityCurrent ()->family == VR_PROGS_FAMILY_NE_RUINS)
+		return false;
 	recipe = Mod_GetHeldMeleeRecipe (model->name);
 	if (recipe && recipe->contact_profile == VR_WEAPON_CONTACT_PROFILE_BONK &&
 		!VR_InputBonkOffered ())
@@ -4166,6 +4170,9 @@ static const vr_mod_action_t vr_mod_actions[] = {
 
 	/* ReProject MOON: wear a nearby magic item (documented pm_use action). */
 	{"moon", "grip_l", "impulse 192"},
+
+	/* Operation: Urth Majik: selecting the held Anti-Shambler changes mode. */
+	VR_MOD_ALTFIRE ("oum", "impulse 3"),
 
 	/* Re:Mobilize and Sacrilege (progs_dump): offhand light hook, held (quake.rc). */
 	VR_MOD_ALTFIRE ("rm1.2", "+hook"),

@@ -47,6 +47,7 @@ gameplay commands either.
 | mjolnir | Power shield toggle | left_x | `impulse 59` | `bindlist.lst` "power shield"; `default.cfg` `bind "l"`; string "Press 'L' to toggle." |
 | immortal, meatjam, quoth | Flashlight | altfire, grip_r | `impulse 13` | Each release maps its `flashlight` alias to this impulse. |
 | moon | Wear a nearby magic item | grip_l | `impulse 192` | `Description.txt` and the `pm_use` alias. |
+| oum | Select the Anti-Shambler or change its firing mode | altfire, grip_r | `impulse 3` | QuakeC switches mode if the Anti-Shambler is already held. |
 | rm1.2 (Re:Mobilize), sacrilege | Offhand light hook (hold) | altfire, grip_r | `+hook` | `quake.rc` `alias +hook "impulse 24"`, `alias -hook "impulse 25"`, `bind MOUSE2 +hook`; `sac_readme.txt` |
 | vr (Violent Rumble) | Secondary fire | altfire, grip_r | `impulse 228` | readme "NEW IMPULSES"; `quake.rc` `bind "MOUSE2" "impulse 228"` |
 | vr | Quick grapple (hold) | grip_l | `+qgrap` | readme; `quake.rc` `alias "+qgrap" "impulse 240"` / `"-qgrap" "impulse 241"` |

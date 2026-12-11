@@ -124,6 +124,46 @@ static const vr_weapon_menu_profile_entry_t vr_weapon_menu_hrot_profile[] = {
 	VR_NATIVE_PROFILE(STAT_ITEMS, IT_LIGHTNING, 8, "LIGHTNING GUN", "progs/g_tesla.mdl", "progs/v_tesla.mdl", STAT_CELLS, 200)
 };
 
+static const vr_weapon_menu_profile_entry_t vr_weapon_menu_mcj2_profile[] = {
+	VR_NATIVE_PROFILE(STAT_ITEMS, IT_AXE, 1, "PICKAXE", "progs/g_axe.mdl", "progs/v_axe2.mdl", -1, 0),
+	VR_NATIVE_PROFILE(STAT_ITEMS, IT_SHOTGUN, 2, "SHOTGUN", "progs/g_shotgn.mdl", "progs/v_shot.mdl", STAT_SHELLS, 100),
+	VR_NATIVE_PROFILE(STAT_ITEMS, IT_SUPER_SHOTGUN, 3, "SUPER SHOTGUN", "progs/g_shot.mdl", "progs/v_shot2.mdl", STAT_SHELLS, 100),
+	VR_NATIVE_PROFILE(STAT_ITEMS, IT_NAILGUN, 4, "SPUD LAUNCHER", "progs/g_nail.mdl", "progs/v_nail.mdl", STAT_NAILS, 200),
+	VR_NATIVE_PROFILE(STAT_ITEMS, IT_SUPER_NAILGUN, 5, "SUPER SPUD LAUNCHER", "progs/g_nail2.mdl", "progs/v_nail2.mdl", STAT_NAILS, 200),
+	VR_NATIVE_PROFILE(STAT_ITEMS, IT_GRENADE_LAUNCHER, 6, "FIRE CRACKER", "progs/g_rock.mdl", "progs/v_rock.mdl", STAT_ROCKETS, 100),
+	VR_NATIVE_PROFILE(STAT_ITEMS, IT_ROCKET_LAUNCHER, 7, "RIBCAGE", "progs/g_rock2.mdl", "progs/v_rock2.mdl", STAT_ROCKETS, 100),
+	VR_NATIVE_PROFILE(STAT_ITEMS, IT_LIGHTNING, 8, "SOUL STAFF", "progs/g_light.mdl", "progs/v_light.mdl", STAT_CELLS, 100)
+};
+
+/* OUM's published QuakeC stores ownership and selection separately from .items
+ * and .weapon. Its axe, chainsaw and single shotgun all share .weapon 4096. */
+enum
+{
+	VR_OUM_AXE = 1, VR_OUM_SHOTGUN = 2, VR_OUM_SUPER_SHOTGUN = 4,
+	VR_OUM_NAILGUN = 8, VR_OUM_SUPER_NAILGUN = 16, VR_OUM_GRENADE = 32,
+	VR_OUM_ROCKET = 64, VR_OUM_LIGHTNING = 128, VR_OUM_PLASMA = 256,
+	VR_OUM_ANTISHAMBLER = 512, VR_OUM_CHAINSAW = 1024
+};
+
+#define VR_OUM_PROFILE(bit, impulse, label, model, held, ammo, max) \
+	{bit, 0, impulse, label, model, STAT_VR_WEAPONS, bit, STAT_VR_WEAPON2, bit, ammo, max, held}
+
+static const vr_weapon_menu_profile_entry_t vr_weapon_menu_oum_profile[] = {
+	VR_OUM_PROFILE(VR_OUM_AXE, 1, "AXE", "progs/v_axe.mdl", "progs/v_axe.mdl", -1, 0),
+	VR_OUM_PROFILE(VR_OUM_CHAINSAW, 1, "CHAINSAW", "progs/g_saw.mdl", "progs/v_saw.mdl", -1, 0),
+	VR_OUM_PROFILE(VR_OUM_SHOTGUN, 2, "SHOTGUN", "progs/g_shotgn.mdl", "progs/v_shot.mdl", STAT_SHELLS, 100),
+	VR_OUM_PROFILE(VR_OUM_SUPER_SHOTGUN, 2, "RIOT CONTROLLER", "progs/g_dshot.mdl", "progs/v_dshot.mdl", STAT_SHELLS, 100),
+	VR_OUM_PROFILE(VR_OUM_ANTISHAMBLER, 3, "ANTI-SHAMBLER", "progs/g_asha.mdl", "progs/v_asha.mdl", STAT_CELLS, 100),
+	VR_OUM_PROFILE(VR_OUM_NAILGUN, 4, "NAILGUN", "progs/g_nail.mdl", "progs/v_nail.mdl", STAT_NAILS, 200),
+	VR_OUM_PROFILE(VR_OUM_SUPER_NAILGUN, 4, "SUPER NAILGUN", "progs/g_nail2.mdl", "progs/v_nail2.mdl", STAT_NAILS, 200),
+	VR_OUM_PROFILE(VR_OUM_PLASMA, 5, "PLASMA GUN", "progs/g_plasma.mdl", "progs/v_plasma.mdl", STAT_CELLS, 100),
+	VR_OUM_PROFILE(VR_OUM_GRENADE, 6, "GRENADE LAUNCHER", "progs/g_rock.mdl", "progs/v_rock.mdl", STAT_ROCKETS, 100),
+	VR_OUM_PROFILE(VR_OUM_ROCKET, 7, "ROCKET LAUNCHER", "progs/g_rock2.mdl", "progs/v_rock2.mdl", STAT_ROCKETS, 100),
+	VR_OUM_PROFILE(VR_OUM_LIGHTNING, 8, "LIGHTNING GUN", "progs/g_light.mdl", "progs/v_light.mdl", STAT_CELLS, 100)
+};
+
+#undef VR_OUM_PROFILE
+
 /* pak2 my_progs/weapons.qc: eight native selectors, twelve held identities.
  * AD upgrades replace their parent slot; they are not additional commands. */
 static const vr_weapon_menu_profile_entry_t vr_weapon_menu_peril_profile[] = {
@@ -165,6 +205,9 @@ static const vr_weapon_menu_profile_entry_t vr_weapon_menu_dwell_profile[] = {
 	{512, 0, 32, "RIFLE", "progs/g_rifle.mdl", STAT_VR_MODITEMS, 32, STAT_ACTIVEWEAPON, 512, STAT_SHELLS, 100, "progs/v_rifle.mdl"}
 };
 
+enum {VR_ALKALINE_SAW = 256, VR_ALKALINE_PLASMA = 512,
+	VR_ALKALINE_LASER = 1024, VR_ALKALINE_MINE = 8192};
+
 static const vr_weapon_menu_profile_entry_t vr_weapon_menu_alkaline_profile[] = {
 	VR_NATIVE_PROFILE(STAT_VR_WEAPONS, 4096, 1, "AXE", "progs/g_axe_alk.mdl", "progs/v_alkaxe20fps.mdl", -1, 0),
 	VR_NATIVE_PROFILE(STAT_VR_WEAPONS, 1, 2, "SHOTGUN", "progs/g_shotgn.mdl", "progs/v_shot40fps.mdl", STAT_SHELLS, 100),
@@ -174,10 +217,35 @@ static const vr_weapon_menu_profile_entry_t vr_weapon_menu_alkaline_profile[] = 
 	VR_NATIVE_PROFILE(STAT_VR_WEAPONS, 16, 6, "GRENADE", "progs/g_rock.mdl", "progs/v_rock_40fps.mdl", STAT_ROCKETS, 100),
 	VR_NATIVE_PROFILE(STAT_VR_WEAPONS, 32, 7, "ROCKET", "progs/g_rock2.mdl", "progs/v_rock2_40fps.mdl", STAT_ROCKETS, 100),
 	VR_NATIVE_PROFILE(STAT_VR_WEAPONS, 64, 228, "LIGHTNING", "progs/g_light.mdl", "progs/v_light.mdl", STAT_CELLS, 100),
-	VR_NATIVE_PROFILE(STAT_VR_WEAPONS, 256, 226, "SAW", "progs/g_saw.mdl", "progs/v_saw.mdl", -1, 0),
-	VR_NATIVE_PROFILE(STAT_VR_WEAPONS, 512, 227, "PLASMA", "progs/g_plasma.mdl", "progs/v_plasma.mdl", STAT_CELLS, 100),
-	VR_NATIVE_PROFILE(STAT_VR_WEAPONS, 1024, 225, "LASER", "progs/g_laserg.mdl", "progs/v_laserg40fps.mdl", STAT_CELLS, 100),
-	VR_NATIVE_PROFILE(STAT_VR_WEAPONS, 8192, 229, "MINE", "progs/g_mine.mdl", "progs/v_mine_40fps.mdl", STAT_ROCKETS, 100)
+	VR_NATIVE_PROFILE(STAT_VR_WEAPONS, VR_ALKALINE_SAW, 226, "SAW", "progs/g_saw.mdl", "progs/v_saw.mdl", -1, 0),
+	VR_NATIVE_PROFILE(STAT_VR_WEAPONS, VR_ALKALINE_PLASMA, 227, "PLASMA", "progs/g_plasma.mdl", "progs/v_plasma.mdl", STAT_CELLS, 100),
+	VR_NATIVE_PROFILE(STAT_VR_WEAPONS, VR_ALKALINE_LASER, 225, "LASER", "progs/g_laserg.mdl", "progs/v_laserg40fps.mdl", STAT_CELLS, 100),
+	VR_NATIVE_PROFILE(STAT_VR_WEAPONS, VR_ALKALINE_MINE, 229, "MINE", "progs/g_mine.mdl", "progs/v_mine_40fps.mdl", STAT_ROCKETS, 100)
+};
+
+/* W_ChangeSlot searches forward from the held weapon or the start of the
+ * requested slot when a different slot is held. Each group uses one pool. */
+typedef struct {
+	int impulse;
+	size_t count;
+	int selectors[3];
+} vr_weapon_menu_alkaline_cycle_t;
+
+static const vr_weapon_menu_alkaline_cycle_t vr_weapon_menu_alkaline_cycles[] = {
+	{1, 2, {IT_AXE, VR_ALKALINE_SAW}},
+	{6, 2, {IT_GRENADE_LAUNCHER, VR_ALKALINE_MINE}},
+	{8, 3, {IT_LIGHTNING, VR_ALKALINE_LASER, VR_ALKALINE_PLASMA}},
+};
+
+enum {VR_NE_RUINS_BOOK = 128, VR_NE_RUINS_LONGSWORD = 512, VR_NE_RUINS_QUADBARREL = 1024};
+
+static const vr_weapon_menu_profile_entry_t vr_weapon_menu_ne_ruins_profile[] = {
+	VR_NATIVE_PROFILE(STAT_VR_ITEMS2, VR_NE_RUINS_QUADBARREL, 3,
+		"QUAD-BARREL SHOTGUN", "progs/g_shot4.mdl", "progs/v_shot4.mdl", STAT_SHELLS, 100),
+	VR_NATIVE_PROFILE(STAT_ITEMS, VR_NE_RUINS_BOOK, 250,
+		"SPELLBOOK", "progs/book.mdl", "progs/v_book.mdl", -1, 0),
+	VR_NATIVE_PROFILE(STAT_ITEMS, VR_NE_RUINS_ANCIENT_LIGHTNING, 8,
+		"ANCIENT LIGHTNING", "progs/v_axe.mdl", "progs/v_axe.mdl", STAT_CELLS, 100)
 };
 
 static const vr_weapon_menu_profile_entry_t vr_weapon_menu_enyo_profile[] = {
@@ -1010,7 +1078,20 @@ static void VR_WeaponMenu_ApplySchemaMetadata (
 	if (fields & VR_SCHEMA_WHEEL_BITMASK)
 		entry->selector = schema->bitmask;
 	if (fields & VR_SCHEMA_WHEEL_IMPULSE)
-		entry->impulse = schema->impulse;
+	{
+		/* Shipped Alkaline/LimJam declarations used 224 for the saw
+		 * and 226 for the mine. QuakeC dispatches 226 and 229. */
+		const qboolean stale_alkaline_impulse = entry->game_profile &&
+			VR_ProgsIdentityCurrent ()->family == VR_PROGS_FAMILY_ALKALINE &&
+			(fields & (VR_SCHEMA_WHEEL_BITMASK | VR_SCHEMA_WHEEL_MODEL)) ==
+				(VR_SCHEMA_WHEEL_BITMASK | VR_SCHEMA_WHEEL_MODEL) &&
+			((schema->bitmask == VR_ALKALINE_SAW && schema->impulse == 224 &&
+			  !q_strcasecmp (schema->model_path, "progs/g_saw.mdl")) ||
+			 (schema->bitmask == VR_ALKALINE_MINE && schema->impulse == 226 &&
+			  !q_strcasecmp (schema->model_path, "progs/g_mine.mdl")));
+		if (!stale_alkaline_impulse)
+			entry->impulse = schema->impulse;
+	}
 	if ((fields & VR_SCHEMA_WHEEL_SCALE) && isfinite (schema->scale) && schema->scale > 0.0f)
 		entry->model_scale = schema->scale;
 	if (fields & VR_SCHEMA_WHEEL_OFFSET)
@@ -1336,9 +1417,49 @@ static void VR_WeaponMenu_AddProfile (
 		VR_WeaponMenu_AddProfileEntry (&profile[i]);
 }
 
+static const vr_weapon_menu_alkaline_cycle_t *VR_WeaponMenu_AlkalineCycle (int selector)
+{
+	for (size_t i = 0; i < countof (vr_weapon_menu_alkaline_cycles); ++i)
+	{
+		const vr_weapon_menu_alkaline_cycle_t *cycle = &vr_weapon_menu_alkaline_cycles[i];
+		for (size_t j = 0; j < cycle->count; ++j)
+			if (cycle->selectors[j] == selector)
+				return cycle;
+	}
+	return NULL;
+}
+
+static void VR_WeaponMenu_AddAlkalineProfile (const vr_progs_identity_t *identity)
+{
+	for (size_t i = 0; i < countof (vr_weapon_menu_alkaline_profile); ++i)
+	{
+		vr_weapon_menu_profile_entry_t entry = vr_weapon_menu_alkaline_profile[i];
+		if (identity->family == VR_PROGS_FAMILY_ALKALINE)
+		{
+			const vr_weapon_menu_alkaline_cycle_t *cycle =
+				VR_WeaponMenu_AlkalineCycle (entry.selector);
+			/* In the table-based builds, cases 225–230 fall through
+			 * to axe. Slot cycling and the final case 231 work. */
+			if (entry.selector == IT_AXE)
+				entry.impulse = 231;
+			else if (identity->alkaline_slot_cycle && cycle)
+				entry.impulse = cycle->impulse;
+			else if (entry.selector == IT_GRENADE_LAUNCHER)
+				entry.impulse = 230;
+			else if (entry.selector == IT_SUPER_NAILGUN && identity->alkaline_nail3_v2)
+				entry.viewmodel_path = "progs/v_nail3_v2.mdl";
+		}
+		VR_WeaponMenu_AddProfileEntry (&entry);
+	}
+}
+
 static void VR_WeaponMenu_LoadBuiltinProfiles (void)
 {
+	const vr_progs_identity_t *identity = VR_ProgsIdentityCurrent ();
 	const qboolean peril = COM_CurrentModIs ("peril3.0");
+	const qboolean mcj2 = COM_CurrentModIs ("mcj2");
+	const qboolean alkaline = identity->family == VR_PROGS_FAMILY_ALKALINE ||
+		COM_CurrentModIs ("alk") || COM_CurrentModIs ("limjam");
 	if (peril)
 		VR_WeaponMenu_AddProfile (vr_weapon_menu_peril_profile,
 			sizeof (vr_weapon_menu_peril_profile) / sizeof (vr_weapon_menu_peril_profile[0]));
@@ -1354,10 +1475,11 @@ static void VR_WeaponMenu_LoadBuiltinProfiles (void)
 		VR_WeaponMenu_AddProfile (vr_weapon_menu_dwell_profile,
 			sizeof (vr_weapon_menu_dwell_profile) /
 			sizeof (vr_weapon_menu_dwell_profile[0]));
-	if (COM_CurrentModIs ("alk") || COM_CurrentModIs ("limjam"))
-		VR_WeaponMenu_AddProfile (vr_weapon_menu_alkaline_profile,
-			sizeof (vr_weapon_menu_alkaline_profile) /
-			sizeof (vr_weapon_menu_alkaline_profile[0]));
+	if (alkaline)
+		VR_WeaponMenu_AddAlkalineProfile (identity);
+	if (mcj2)
+		VR_WeaponMenu_AddProfile (vr_weapon_menu_mcj2_profile,
+			countof (vr_weapon_menu_mcj2_profile));
 	if (COM_CurrentModIs ("enyo"))
 		VR_WeaponMenu_AddProfile (vr_weapon_menu_enyo_profile,
 			sizeof (vr_weapon_menu_enyo_profile) /
@@ -1376,28 +1498,36 @@ static void VR_WeaponMenu_LoadBuiltinProfiles (void)
 			sizeof (vr_weapon_menu_mg3_profile[0]));
 	/* -quoth also raises the hipnotic HUD flag; Quoth's 65536/8388608 bits are
 	 * its bomb and plasma gun, not hipnotic's proximity gun/laser cannon. */
-	if (hipnotic && !peril && VR_WeaponMenu_Family () != VR_PROGS_FAMILY_QUOTH)
+	if (hipnotic && !peril && !alkaline && identity->family != VR_PROGS_FAMILY_QUOTH)
 	{
 		/* Without a wwheel.txt the profile supplies the command; only the
 		 * rerelease progs understands the direct 225-227 impulses. */
-		if (VR_ProgsIdentityCurrent ()->rerelease)
+		if (identity->rerelease)
 			VR_WeaponMenu_AddProfile (vr_weapon_menu_hipnotic_rerelease_profile,
 				countof (vr_weapon_menu_hipnotic_rerelease_profile));
 		else
 			VR_WeaponMenu_AddProfile (vr_weapon_menu_hipnotic_profile,
 				countof (vr_weapon_menu_hipnotic_profile));
 	}
-	if (rogue && !peril)
+	if (rogue && !peril && !alkaline)
 		VR_WeaponMenu_AddProfile (vr_weapon_menu_rogue_profile,
 			sizeof (vr_weapon_menu_rogue_profile) /
 			sizeof (vr_weapon_menu_rogue_profile[0]));
 	/* Progs-identified families. Directory-specific profiles above win. */
 	if (!peril && !VR_WeaponMenu_IsMjolnirGame ())
-		switch (VR_WeaponMenu_Family ())
+		switch (identity->family)
 		{
 		case VR_PROGS_FAMILY_HROT:
 			VR_WeaponMenu_AddProfile (vr_weapon_menu_hrot_profile,
 				countof (vr_weapon_menu_hrot_profile));
+			break;
+		case VR_PROGS_FAMILY_NE_RUINS:
+			VR_WeaponMenu_AddProfile (vr_weapon_menu_ne_ruins_profile,
+				countof (vr_weapon_menu_ne_ruins_profile));
+			break;
+		case VR_PROGS_FAMILY_OUM:
+			VR_WeaponMenu_AddProfile (vr_weapon_menu_oum_profile,
+				countof (vr_weapon_menu_oum_profile));
 			break;
 		case VR_PROGS_FAMILY_DRAKE:
 			VR_WeaponMenu_AddProfile (vr_weapon_menu_drake_profile,
@@ -1424,11 +1554,11 @@ static void VR_WeaponMenu_LoadBuiltinProfiles (void)
 		}
 	/* Only the primary's verified complete families suppress stock guesses.
 	 * Drake's arsenal replaces every stock slot (its HUD bits are classes). */
-	if (peril || VR_WeaponMenu_Family () == VR_PROGS_FAMILY_HROT ||
+	if (peril || identity->family == VR_PROGS_FAMILY_HROT ||
 		VR_WeaponMenu_IsADWeaponGame () || VR_WeaponMenu_IsSnackGame () ||
-		(VR_WeaponMenu_Family () == VR_PROGS_FAMILY_DRAKE && !VR_WeaponMenu_IsMjolnirGame ()) ||
-		COM_CurrentModIs ("alk") ||
-		COM_CurrentModIs ("limjam") || COM_CurrentModIs ("enyo") ||
+		(identity->family == VR_PROGS_FAMILY_DRAKE && !VR_WeaponMenu_IsMjolnirGame ()) ||
+		alkaline || mcj2 || identity->family == VR_PROGS_FAMILY_OUM ||
+		COM_CurrentModIs ("enyo") ||
 		COM_CurrentModIs ("qbj3") || COM_CurrentModIs ("dwell") ||
 		COM_CurrentModIs ("dwellv2p2"))
 		vr_weapon_menu_wwheel_catalog.authoritative_schema = 1;
@@ -1578,7 +1708,7 @@ void VR_WeaponMenu_ReloadGame (void)
 		Mem_Free (data);
 
 	VR_WeaponMenu_LoadWheelArt ();
-	if (!vr_weapon_menu_has_wwheel)
+	if (!vr_weapon_menu_has_wwheel && VR_WeaponMenu_Family () != VR_PROGS_FAMILY_OUM)
 		VR_WeaponMenu_SeedStock ();
 	VR_WeaponMenu_LoadBuiltinProfiles ();
 	if (VR_WeaponMenu_LoadSchema (schema_entries, &schema_count, &schema_metadata))
@@ -1780,6 +1910,11 @@ static const vr_weapon_menu_alias_t vr_weapon_menu_mg3_aliases[] = {
 	{IT_AXE, STAT_ITEMS, 128, "progs/v_hammer.mdl", "progs/g_hammer.mdl", "HAMMER", 128},
 };
 
+/* The longsword replaces the axe model under the same .weapon bit. */
+static const vr_weapon_menu_alias_t vr_weapon_menu_ne_ruins_aliases[] = {
+	{IT_AXE, STAT_VR_ITEMS2, VR_NE_RUINS_LONGSWORD, "progs/v_lsword.mdl", "progs/v_lsword.mdl", "LONG SWORD", 0},
+};
+
 /* Quoth W_SetCurrentAmmo: items2 IT_HAMMER (8) turns the axe into the hammer. */
 static const vr_weapon_menu_alias_t vr_weapon_menu_quoth_aliases[] = {
 	{IT_AXE, STAT_VR_ITEMS2, 8, "progs/v_ham.mdl", "progs/g_ham.mdl", "HAMMER", 0},
@@ -1813,6 +1948,9 @@ static const vr_weapon_menu_alias_t *VR_WeaponMenu_Aliases (
 	}
 	switch (VR_WeaponMenu_IsMjolnirGame () ? VR_PROGS_FAMILY_UNKNOWN : VR_WeaponMenu_Family ())
 	{
+	case VR_PROGS_FAMILY_NE_RUINS:
+		*count = countof (vr_weapon_menu_ne_ruins_aliases);
+		return vr_weapon_menu_ne_ruins_aliases;
 	case VR_PROGS_FAMILY_QUOTH:
 		*count = countof (vr_weapon_menu_quoth_aliases);
 		return vr_weapon_menu_quoth_aliases;
@@ -1832,6 +1970,12 @@ static qboolean VR_WeaponMenu_EntryStatActiveBase (const vr_weapon_menu_entry_t 
 	if (entry->active_stat >= 0)
 	{
 		const int stat = VR_WeaponMenu_Stat (stats, num_stats, entry->active_stat);
+		if (!stat && stats == cl.stats && entry->active_stat == STAT_VR_WEAPON2 &&
+			entry->game_profile && VR_WeaponMenu_Family () == VR_PROGS_FAMILY_OUM)
+		{
+			const char *model = VR_WeaponMenu_CurrentModelPath (stats, num_stats);
+			return model && entry->viewmodel_path && !q_strcasecmp (model, entry->viewmodel_path);
+		}
 		return entry->active_mask ? (stat & entry->active_mask) != 0 : stat != 0;
 	}
 	return entry->selector != 0 &&
@@ -2082,6 +2226,12 @@ static qboolean VR_WeaponMenu_EntryOwned (const vr_weapon_menu_entry_t *entry,
 			(VR_WeaponMenu_Stat (stats, num_stats, STAT_ITEMS) | client_items) :
 			VR_WeaponMenu_Stat (stats, num_stats, entry->owned_stat);
 		owned = entry->owned_mask ? (stat & entry->owned_mask) != 0 : stat != 0;
+		/* The Ruins checks the union of both inventory fields for spells. */
+		if (!owned && entry->owned_stat == STAT_ITEMS &&
+			(entry->selector == VR_NE_RUINS_BOOK ||
+			 entry->selector == VR_NE_RUINS_ANCIENT_LIGHTNING) &&
+			VR_WeaponMenu_Family () == VR_PROGS_FAMILY_NE_RUINS)
+			owned = (VR_WeaponMenu_Stat (stats, num_stats, STAT_VR_ITEMS2) & entry->owned_mask) != 0;
 	}
 	else if (entry->selector && !(entry->schema_fields & VR_WHEEL_OWNERSHIP_FIELDS))
 	{
@@ -2097,6 +2247,55 @@ static qboolean VR_WeaponMenu_EntryOwned (const vr_weapon_menu_entry_t *entry,
 	return owned || active;
 }
 
+static const vr_weapon_menu_alkaline_cycle_t *VR_WeaponMenu_EntryAlkalineCycle (
+	const vr_weapon_menu_entry_t *entry)
+{
+	if (!entry->game_profile || entry->owned_stat != STAT_VR_WEAPONS ||
+		!VR_ProgsIdentityCurrent ()->alkaline_slot_cycle)
+		return NULL;
+	const vr_weapon_menu_alkaline_cycle_t *cycle = VR_WeaponMenu_AlkalineCycle (entry->selector);
+	return cycle && cycle->impulse == entry->impulse ? cycle : NULL;
+}
+
+static int VR_WeaponMenu_AlkalineCycleTarget (const vr_weapon_menu_alkaline_cycle_t *cycle,
+	const int *stats, size_t num_stats)
+{
+	const int active = VR_WeaponMenu_Stat (stats, num_stats, STAT_ACTIVEWEAPON);
+	const int owned = VR_WeaponMenu_Stat (stats, num_stats, STAT_VR_WEAPONS);
+	size_t start = 0;
+	for (size_t i = 0; i < cycle->count; ++i)
+		if (cycle->selectors[i] == active)
+			start = i + 1;
+	for (size_t i = 0; i < cycle->count; ++i)
+	{
+		const int selector = cycle->selectors[(start + i) % cycle->count];
+		if (owned & selector)
+			return selector;
+	}
+	return 0;
+}
+
+static int VR_WeaponMenu_OUMCycleTarget (int impulse, const int *stats, size_t num_stats)
+{
+	const int active = VR_WeaponMenu_Stat (stats, num_stats, STAT_VR_WEAPON2);
+	const int owned = VR_WeaponMenu_Stat (stats, num_stats, STAT_VR_WEAPONS);
+	switch (impulse)
+	{
+	case 1:
+		return active != VR_OUM_CHAINSAW && (owned & VR_OUM_CHAINSAW) ?
+			VR_OUM_CHAINSAW : VR_OUM_AXE;
+	case 2:
+		return active != VR_OUM_SUPER_SHOTGUN && (owned & VR_OUM_SUPER_SHOTGUN) &&
+			VR_WeaponMenu_Stat (stats, num_stats, STAT_SHELLS) >= 2 ?
+			VR_OUM_SUPER_SHOTGUN : VR_OUM_SHOTGUN;
+	case 4:
+		return active != VR_OUM_SUPER_NAILGUN && (owned & VR_OUM_SUPER_NAILGUN) ?
+			VR_OUM_SUPER_NAILGUN : VR_OUM_NAILGUN;
+	default:
+		return 0;
+	}
+}
+
 static qboolean VR_WeaponMenu_EntrySelectable (const vr_weapon_menu_entry_t *entry,
 	qboolean active, const int *stats, size_t num_stats)
 {
@@ -2105,12 +2304,52 @@ static qboolean VR_WeaponMenu_EntrySelectable (const vr_weapon_menu_entry_t *ent
 		entry->source == VR_WEAPON_CATALOG_SOURCE_DISCOVERED ||
 		entry->impulse <= 0)
 		return false;
-	if (active || entry->ammo_stat < 0 || entry->ammo_stat == STAT_AMMO)
+	if (active)
+		return true;
+	if (entry->game_profile && entry->active_stat == STAT_VR_WEAPON2 &&
+		VR_WeaponMenu_Family () == VR_PROGS_FAMILY_OUM)
+	{
+		const int target = VR_WeaponMenu_OUMCycleTarget (entry->impulse, stats, num_stats);
+		if (target && target != entry->selector)
+			return false;
+		if (entry->selector == VR_OUM_SUPER_NAILGUN)
+			return VR_WeaponMenu_Stat (stats, num_stats, STAT_NAILS) >= 2;
+	}
+	const vr_weapon_menu_alkaline_cycle_t *cycle = VR_WeaponMenu_EntryAlkalineCycle (entry);
+	if (cycle && VR_WeaponMenu_AlkalineCycleTarget (cycle, stats, num_stats) != entry->selector)
+		return false;
+	if (entry->ammo_stat < 0 || entry->ammo_stat == STAT_AMMO)
 		return true;
 	if ((size_t)entry->ammo_stat >= num_stats ||
 		!VR_WeaponMenu_AmmoStatKnown (entry, stats, num_stats))
 		return true; /* Unknown pool: QC reports "not enough ammo" itself. */
 	ammo = VR_WeaponMenu_Stat (stats, num_stats, entry->ammo_stat);
+	if (entry->impulse == 8 && entry->ammo_stat == STAT_CELLS &&
+		VR_WeaponMenu_Family () == VR_PROGS_FAMILY_NE_RUINS)
+	{
+		const int current = VR_WeaponMenu_Stat (stats, num_stats, STAT_ACTIVEWEAPON);
+		const int owned = VR_WeaponMenu_Stat (stats, num_stats, STAT_ITEMS) |
+			VR_WeaponMenu_Stat (stats, num_stats, STAT_VR_ITEMS2);
+		const qboolean ancient = current == IT_LIGHTNING || !(owned & IT_LIGHTNING) ||
+			(current == VR_NE_RUINS_ANCIENT_LIGHTNING && ammo < 1);
+		return entry->selector == VR_NE_RUINS_ANCIENT_LIGHTNING ?
+			ancient : !ancient && ammo > 0;
+	}
+	if (entry->impulse == 3 && entry->ammo_stat == STAT_SHELLS &&
+		VR_WeaponMenu_Family () == VR_PROGS_FAMILY_NE_RUINS)
+	{
+		/* W_ChangeWeapon prefers the owned quad-barrel at four shells
+		 * unless it is already held, when 3 switches back to the SSG. */
+		if (entry->selector == VR_NE_RUINS_QUADBARREL)
+			return ammo >= 4;
+		if (entry->selector == IT_SUPER_SHOTGUN)
+			return ammo >= 2 && (ammo < 4 ||
+				VR_WeaponMenu_Stat (stats, num_stats, STAT_ACTIVEWEAPON) == VR_NE_RUINS_QUADBARREL ||
+				!(VR_WeaponMenu_Stat (stats, num_stats, STAT_VR_ITEMS2) & VR_NE_RUINS_QUADBARREL));
+	}
+	if (entry->game_profile && COM_CurrentModIs ("mcj2") &&
+		(entry->selector == IT_SUPER_SHOTGUN || entry->selector == IT_SUPER_NAILGUN))
+		return ammo >= 2;
 	if (entry->game_profile && COM_CurrentModIs ("peril3.0") &&
 		((entry->selector == IT_SUPER_SHOTGUN && entry->ammo_stat == STAT_SHELLS) ||
 		 (entry->selector == IT_SUPER_NAILGUN && entry->ammo_stat == STAT_NAILS)))
@@ -2555,7 +2794,8 @@ static int VR_WeaponMenu_AddDiscoveredEntry (int selector,
 
 void VR_WeaponMenu_ObserveActive (void)
 {
-	const int selector = cl.stats[STAT_ACTIVEWEAPON];
+	const int selector = VR_WeaponMenu_Family () == VR_PROGS_FAMILY_OUM ?
+		cl.stats[STAT_VR_WEAPON2] : cl.stats[STAT_ACTIVEWEAPON];
 	const char *model_path;
 	const vr_weapon_menu_catalog_t *catalog;
 	size_t index = 0;
@@ -3320,6 +3560,22 @@ unsigned int VR_WeaponMenu_SessionGeneration (void)
 
 /* Two visible rows sending one impulse means one of them cannot be chosen.
  * Report each distinct conflict set once (developer builds/logs). */
+static qboolean VR_WeaponMenu_DuplicateImpulse (
+	const vr_weapon_menu_entry_t *first, const vr_weapon_menu_entry_t *second)
+{
+	if (first->impulse <= 0 || first->impulse != second->impulse)
+		return false;
+	const vr_weapon_menu_alkaline_cycle_t *cycle = VR_WeaponMenu_EntryAlkalineCycle (first);
+	if (cycle && cycle == VR_WeaponMenu_EntryAlkalineCycle (second))
+		return false;
+	/* Altar of Storms switches between these rows with its shared impulse. */
+	if (first->impulse == 3 && VR_WeaponMenu_Family () == VR_PROGS_FAMILY_NE_RUINS &&
+		((first->selector == IT_SUPER_SHOTGUN && second->selector == VR_NE_RUINS_QUADBARREL) ||
+		 (second->selector == IT_SUPER_SHOTGUN && first->selector == VR_NE_RUINS_QUADBARREL)))
+		return false;
+	return true;
+}
+
 static int VR_WeaponMenu_CheckDuplicateImpulses (void)
 {
 	static unsigned int reported_signature;
@@ -3330,8 +3586,7 @@ static int VR_WeaponMenu_CheckDuplicateImpulses (void)
 	int duplicates = 0;
 	for (int i = 0; i < count; ++i)
 		for (int j = i + 1; j < count; ++j)
-			if (visible[i].entry->impulse > 0 &&
-				visible[i].entry->impulse == visible[j].entry->impulse)
+			if (VR_WeaponMenu_DuplicateImpulse (visible[i].entry, visible[j].entry))
 			{
 				signature = signature * 31u + (unsigned int)visible[i].entry->id * 7u +
 					(unsigned int)visible[j].entry->id + (unsigned int)visible[i].entry->impulse;
@@ -3342,8 +3597,7 @@ static int VR_WeaponMenu_CheckDuplicateImpulses (void)
 	reported_signature = signature;
 	for (int i = 0; i < count; ++i)
 		for (int j = i + 1; j < count; ++j)
-			if (visible[i].entry->impulse > 0 &&
-				visible[i].entry->impulse == visible[j].entry->impulse)
+			if (VR_WeaponMenu_DuplicateImpulse (visible[i].entry, visible[j].entry))
 				Con_DPrintf ("VR: weapon wheel rows \"%s\" and \"%s\" both send impulse %d (%s)\n",
 					visible[i].label ? visible[i].label : "?",
 					visible[j].label ? visible[j].label : "?",

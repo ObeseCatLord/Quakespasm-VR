@@ -37,7 +37,12 @@ def families():
 
 
 def candidates(progs):
-    for raw in progs.split(b'\0'):
+    strings = progs.split(b'\0')
+    quoth = all(marker in strings for marker in (
+        b'weapon_bomb', b'weapon_plasmagun', b'W_Bomb', b'progs/v_bomb.mdl'))
+    centered = {'c_shot2.mdl', 'c_nail.mdl', 'c_nail2.mdl', 'c_rock.mdl',
+                'c_rock2.mdl', 'c_light.mdl', 'c_ham.mdl', 'c_lance.mdl'}
+    for raw in strings:
         if not raw or len(raw) >= 64:
             continue
         try:
@@ -46,7 +51,7 @@ def candidates(progs):
             continue
         base = text.rsplit('/', 1)[-1].lower()
         if text.lower().startswith('progs/') and text.lower().endswith('.mdl') and len(text) >= 12 and \
-                (base.startswith('v_') or '_v_' in base):
+                (base.startswith('v_') or '_v_' in base or (quoth and base in centered)):
             yield text
 
 
