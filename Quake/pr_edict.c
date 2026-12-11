@@ -180,7 +180,7 @@ void ED_Free (edict_t *ed)
 	/* A breakable or moving support can disappear inside a QC callback.
 	 * Retire private movement's ground reference before the slot can be
 	 * reused or the next movement check sees it as stale. */
-	if (qcvm == &sv.qcvm && sv.active && sv.state == ss_active)
+	if (qcvm == &sv.qcvm && sv.active && sv.state == ss_active && ed != qcvm->edicts)
 	{
 		const int removed = EDICT_TO_PROG (ed);
 		for (int i = 0; i < svs.maxclients; i++)

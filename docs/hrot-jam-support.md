@@ -33,3 +33,25 @@ A desktop test broke the boards while standing on them. The installed build
 disconnected with `stale ground entity`. With the fix, the boards were freed,
 the client stayed fully signed on, and `mapname` remained `start`. The room
 acoustics line is a normal map-load message.
+
+## Other removable supports
+
+The installed BSP entity lists contain 819 breakable brushes across 29 maps
+and 173 brush entities whose names appear in a `killtarget` on the same map.
+Those are candidate removal paths, including breakable floors, walls and
+trains. A match does not establish that a player can stand on the entity
+when it is removed. The fix runs when any such support is freed, so it does
+not depend on HROT's classnames or on a list of affected maps.
+
+Upstream vkQuake (`c7ed7272d`) and QuakeSpasm (`13f16f2b`) unlink and free
+the entity without clearing all QuakeC references. vkQuake's native pusher
+lookup rejects a freed support or one that is no longer solid. QuakeSpasm
+uses its ordinary collision and landing path. Neither has this fork's
+private movement check that disconnected the player. Retiring the affected
+rider's reference at entity removal keeps that check useful for invalid
+state while letting the normal movement code find a new floor.
+
+The stock platform test also removes an actual e1m1 lift while a player is
+standing on it. Both desktop and generated VR input cases completed and
+acknowledged another movement command after removal. The normal lift carry
+and jump-off test passed as well.

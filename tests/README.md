@@ -3329,6 +3329,8 @@ or `100` covers shorter/longer command durations (default25ms).
 
 Additional selected cases:
 
+- `-body-retire` (also with `-vr`): free the lift under its rider, then
+  verify that the player stays connected and the next move is acknowledged.
 - `-palms`: real reliable capability exchange and raw hand codec, planted
   hands plus body support, a deliberate subthreshold stroke, quiet/batched
   movement, local anchor height and OFF.

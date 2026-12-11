@@ -572,6 +572,23 @@ int main (int argc, char **argv)
 	VectorCopy (plat->v.origin, initial_plat);
 	PrepareLiquidCase (peers[0], states[0], position, 0);
 	assert (SV_GetGroundPusher (peers[0]->edict) == plat);
+	if (COM_CheckParm ("-body-retire"))
+	{
+		client_t *peer = peers[0];
+		edict_t *rider = peer->edict;
+		assert (peer->private_pmove_walk_selected);
+		assert (rider->v.groundentity == EDICT_TO_PROG (plat));
+		const int completed = peer->private_completed_move;
+		ED_Free (plat);
+		assert (!rider->v.groundentity && !((int)rider->v.flags & FL_ONGROUND));
+		realtime += host_frametime;
+		LiquidSend (peer, states[0], 0, 0, 0, vr, 0);
+		GapWorldFrame ();
+		CheckCompletedSnapshot (peer, states[0]);
+		assert (peer->private_completed_move > completed);
+		puts ("STOCK_PUSHER_BODY_RETIRE_PASSED");
+		return 0;
+	}
 	if (COM_CheckParm ("-palms") || COM_CheckParm ("-palms-only") || COM_CheckParm ("-palms-blocked") ||
 		COM_CheckParm ("-palms-replace") || COM_CheckParm ("-palms-retire") ||
 		COM_CheckParm ("-pending-replace") || COM_CheckParm ("-pending-retire"))
