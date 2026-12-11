@@ -59,6 +59,11 @@ qboolean V_TrackedPresentationHandAngles (int hand, vec3_t angles)
 	return VR_LocomotionControllerDevice (&frame, hand, &device) &&
 		VR_LocomotionHandAngles (device.matrix, 0, 32, angles);
 }
+qboolean V_TrackedMovementAngles (int mode, int hand, vec3_t angles)
+{
+	assert (mode == VR_MOVEMENT_MODE_FOLLOW_HAND);
+	return V_TrackedPresentationHandAngles (hand, angles);
+}
 const mod_held_melee_recipe_t *Mod_GetHeldMeleeRecipe (const char *name)
 { return prepared_held && !strcmp(name,held_recipe.source) ? &held_recipe : NULL; }
 const mod_akimbo_pair_recipe_t *Mod_GetAkimboPairRecipe (const char *name)
@@ -478,7 +483,8 @@ static void check_hybrid_input (int hand)
 	strcpy (model.name, "progs/v_lsword.mdl");
 	progs_identity.family = VR_PROGS_FAMILY_NE_RUINS;
 	assert (VR_InputUsesNativeMeleeTrigger ());
-	assert (VR_InputNativeMeleeReach () == 80.0f);
+	const float (*fan)[2];
+	assert (VR_InputNativeMeleeReach (&model, &fan) == 80.0f && !fan);
 	in_attack.state = 1;
 	assert (VR_InputMergeMeleeAttack (BUTTON_ATTACK, true) & BUTTON_ATTACK);
 	step (hand, .12f, 0, 2.5f);
@@ -540,9 +546,40 @@ static void check_hybrid_input (int hand)
 	keybindings[K_VR_RTRIGGER] = NULL;
 }
 
+static void check_native_reach_and_fan (void)
+{
+	const float (*fan)[2];
+	vr_input_generic_melee_t swing = {.aim_count = 2, .aim_next = 2};
+	vr_melee_arc_target_t hit;
+	const vec3_t near_max = {92, 5, 8}, near_min = {88, -5, -8};
+	const vec3_t outside_max = {110, 5, 8}, outside_min = {102, -5, -8};
+	vec3_t angles_a = {0, -20, 0}, angles_b = {0, 20, 0}, right_axis, up_axis;
+	vr_melee_arc_target_t left = {.mins = {38, -38, -6}, .maxs = {46, -30, 6}};
+	vr_melee_arc_target_t right = {.mins = {38, 30, -6}, .maxs = {46, 38, 6}};
+	const vec3_t center = {1, 0, 0};
+	float reach;
+
+	reset (1, false, 1.75f);
+	strcpy (model.name, "progs/v_axeb.mdl");
+	cl.viewent.model = &model;
+	reach = VR_InputNativeMeleeReach (&model, &fan);
+	assert (reach == 96 && !fan);
+	AngleVectors (angles_a, swing.aim[0].forward, right_axis, up_axis);
+	AngleVectors (angles_b, swing.aim[1].forward, right_axis, up_axis);
+	assert (VR_InputMeleeArcCandidate (&swing, vec3_origin, reach, near_min, near_max, &hit));
+	assert (!VR_InputMeleeArcCandidate (&swing, vec3_origin, 64, near_min, near_max, &hit));
+	assert (!VR_InputMeleeArcCandidate (&swing, vec3_origin, reach, outside_min, outside_max, &hit));
+
+	const float sickle[5][2] = {{50,-40},{60,-20},{70,0},{60,20},{50,40}};
+	assert (VR_InputMeleeFanCoverage (sickle, vec3_origin, center, &left, &right) == 3);
+	assert (VR_InputMeleeFanCoverage (sickle, vec3_origin, center, &right, &right) == 1);
+	assert (VR_InputMeleeFanCoverage (sickle, vec3_origin, center, &left, &left) == 0);
+}
+
 int main (void)
 {
 	check_stroke();
+	check_native_reach_and_fan();
 	check_hybrid_input (0);
 	check_hybrid_input (1);
 	for(int index=0;index<2;++index)

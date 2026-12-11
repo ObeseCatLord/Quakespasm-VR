@@ -4036,6 +4036,10 @@ typedef struct sv_vr_weapon_pose_scope_s
 	qboolean stock_lightning_damage_started;
 	qboolean shot_basis_valid;
 	int stock_id1_program; /* 0 unchecked, 1 pinned id1, -1 other */
+	int swing_model;
+	unsigned short swing_epoch;
+	float swing_previous_recovery;
+	vec3_t swing_angles[3];
 	vec3_t origin, body_origin, v_angle, forward, right, up, shot_angles;
 	/* The (temporary) origin QC replaced with its first setorigin. */
 	vec3_t relocation_base;
@@ -4057,7 +4061,7 @@ typedef enum
 	SV_VR_AXE_TRACE_SCOPE_NONE,
 	SV_VR_AXE_TRACE_SCOPE_STOCK,
 	SV_VR_AXE_TRACE_SCOPE_DWELL,
-	SV_VR_AXE_TRACE_SCOPE_BONK_WHIFF,
+	SV_VR_AXE_TRACE_SCOPE_BONK_SWING,
 	SV_VR_AXE_TRACE_SCOPE_HROT_HIT
 } sv_vr_axe_trace_scope_mode_t;
 
@@ -4071,6 +4075,7 @@ static struct
 	edict_t *player;
 	const dfunction_t *function;
 	trace_t trace;
+	vec3_t bonk_aim;
 	qboolean active, dwell_force_miss, dwell_has_contact, dwell_invalidated;
 } sv_vr_axe_trace_scope;
 
@@ -4762,10 +4767,8 @@ static qboolean SV_AkimboCommandValid (client_t *client,
 		client->protocol_qsvr != QSVR_PROTOCOL_PINNED || !cmd ||
 		!cmd->vr_active || !cmd->vr_handpos_relative ||
 		!cmd->vr_akimbo_active ||
-		(cmd->vr_akimbo_berserk &&
-		 !qbj3_berserk &&
-		 (!SV_VRDwellBerserkMeleeEnabled () ||
-		  !SV_DwellBerserkAkimboProgramLoaded ())) ||
+		(cmd->vr_akimbo_berserk && !qbj3_berserk &&
+		 !SV_DwellBerserkAkimboWeaponSelected (client->edict)) ||
 		cmd->sequence <= 0 || cmd->msec < 1 || cmd->msec > 125 ||
 		!isfinite (cmd->vr_contact_received) || cmd->vr_contact_received < 0 ||
 		realtime < cmd->vr_contact_received ||
@@ -4807,11 +4810,20 @@ static qboolean SV_VRStockID1Program (sv_vr_weapon_pose_scope_t *scope)
 	return scope->stock_id1_program > 0;
 }
 
+qboolean SV_VRNativeSwingSelected (edict_t *ent)
+{
+	int subtype;
+	return SV_DwellBerserkAkimboWeaponSelected (ent) ||
+		(SV_VRDirectMeleeSelected (ent, &subtype) &&
+		 subtype != SV_VR_DIRECT_MELEE_BONK_HAMMER);
+}
+
 /* Native gdb runtime tests call this directly; see FUNC_NOIPA. */
 FUNC_NOIPA static void SV_BeginPrivateVRWeaponPose (edict_t *ent, client_t *client,
 	const usercmd_t *cmd, sv_vr_weapon_pose_scope_t *scope)
 {
 	vec3_t muzzle, source_offset;
+	const vec3_t *swing_angles = NULL;
 	sv_vr_weapon_pose_scope_t *previous;
 	memset (scope, 0, sizeof (*scope));
 	scope->ent = ent;
@@ -4841,11 +4853,36 @@ FUNC_NOIPA static void SV_BeginPrivateVRWeaponPose (edict_t *ent, client_t *clie
 	VectorCopy (pr_global_struct->v_right, scope->right);
 	VectorCopy (pr_global_struct->v_up, scope->up);
 
+	/* A recovery change confirms that QC actually accepted this gesture.
+	 * Another button pulse during recovery cannot redirect its later Think. */
+	if (!previous && client->private_vr_swing_model != ent->v.weaponmodel)
+		client->private_vr_swing_until = 0;
+	if (!previous && ent->v.health > 0 && !ent->v.deadflag && SV_VRNativeSwingSelected (ent))
+	{
+		const eval_t *recovery = GetEdictFieldValue (ent, ED_FindFieldOffset ("attack_finished"));
+		if (recovery && isfinite (recovery->_float))
+		{
+			if (client->private_vr_swing_model == ent->v.weaponmodel &&
+				client->private_vr_swing_epoch == client->private_move_discontinuity_epoch &&
+				qcvm->time < client->private_vr_swing_until)
+				swing_angles = client->private_vr_swing_angles;
+			if ((cmd->buttons & BUTTON_ATTACK) && !cmd->impulse && recovery->_float <= qcvm->time)
+			{
+				scope->swing_model = ent->v.weaponmodel;
+				scope->swing_epoch = client->private_move_discontinuity_epoch;
+				scope->swing_previous_recovery = recovery->_float;
+				VectorCopy (cmd->vr_handrot, scope->swing_angles[0]);
+				memcpy (&scope->swing_angles[1], cmd->vr_akimbo_angles,
+					sizeof (cmd->vr_akimbo_angles));
+				swing_angles = NULL;
+			}
+		}
+	}
+
 	if (!scope->akimbo_invalidated &&
 		(SV_QBJ3TwinNailgunProgramLoaded () || SV_EnyoAkimboProgramLoaded () ||
 		 SV_PerilAkimboWeaponSelected (ent) ||
-		 (SV_VRDwellBerserkMeleeEnabled () &&
-		  SV_DwellBerserkAkimboWeaponSelected (ent))) &&
+		 SV_DwellBerserkAkimboWeaponSelected (ent)) &&
 		SV_AkimboCommandValid (client, cmd, scope->body_origin))
 	{
 		int hand, axis;
@@ -4854,12 +4891,11 @@ FUNC_NOIPA static void SV_BeginPrivateVRWeaponPose (edict_t *ent, client_t *clie
 			for (axis = 0; axis < 3; axis++)
 				scope->akimbo_muzzle[hand][axis] = scope->body_origin[axis] +
 					cmd->vr_akimbo_muzzle[hand][axis];
-			VectorCopy (cmd->vr_akimbo_angles[hand],
+			VectorCopy (swing_angles ? swing_angles[hand + 1] : cmd->vr_akimbo_angles[hand],
 				scope->akimbo_angles[hand]);
 		}
 		scope->akimbo_pose_valid = true;
 		scope->dwell_berserk_pose_valid = cmd->vr_akimbo_berserk &&
-			SV_VRDwellBerserkMeleeEnabled () &&
 			SV_DwellBerserkAkimboWeaponSelected (ent);
 	}
 	/* Dwell's pinned makevectors site selects the striking hand later. QC
@@ -4901,7 +4937,7 @@ FUNC_NOIPA static void SV_BeginPrivateVRWeaponPose (edict_t *ent, client_t *clie
 	VectorAdd (scope->body_origin, cmd->vr_handpos, muzzle);
 	if (VectorLength (cmd->vr_handpos) > SV_VR_MAX_MUZZLE_OFFSET)
 		VectorAdd (scope->body_origin, ent->v.view_ofs, muzzle);	/* beyond arm reach: use the eye */
-	VectorCopy (cmd->vr_handrot, ent->v.v_angle);
+	VectorCopy (swing_angles ? swing_angles[0] : cmd->vr_handrot, ent->v.v_angle);
 	/* QuakeC sees zero roll as camera tilt, but its matching gun-shot
 	 * makevectors call needs the full tracked basis for lateral spread. */
 	/* Paired weapons own their selected-hand basis and source at their pinned
@@ -5308,6 +5344,24 @@ FUNC_NOIPA static void SV_EndPrivateVRWeaponPoseGuarded (edict_t *ent,
 		return;
 	if (restore_entity && !ent->free)
 	{
+		client_t *client = scope->client;
+		if (scope->swing_model && !scope->origin_relocated &&
+			client->active && client->edict == ent && ent->v.health > 0 &&
+			!ent->v.deadflag && ent->v.weaponmodel == scope->swing_model &&
+			client->private_move_discontinuity_epoch == scope->swing_epoch)
+		{
+			const eval_t *recovery = GetEdictFieldValue (ent, ED_FindFieldOffset ("attack_finished"));
+			if (recovery && isfinite (recovery->_float) && recovery->_float > qcvm->time &&
+				recovery->_float > scope->swing_previous_recovery)
+			{
+				client->private_vr_swing_model = scope->swing_model;
+				client->private_vr_swing_epoch = scope->swing_epoch;
+				client->private_vr_swing_until = fmin (qcvm->time + 0.8,
+					fmax (qcvm->time + 0.25, recovery->_float));
+				memcpy (client->private_vr_swing_angles, scope->swing_angles,
+					sizeof (scope->swing_angles));
+			}
+		}
 		if (!scope->origin_relocated)
 		{
 			VectorCopy (scope->origin, ent->v.origin);
@@ -5702,14 +5756,14 @@ void SV_VRStockAxeClearTraceScope (void)
 	memset (&sv_vr_axe_trace_scope, 0, sizeof (sv_vr_axe_trace_scope));
 }
 
-qboolean SV_BonkHammerWhiffTrace (edict_t *ignore, int nomonsters,
+qboolean SV_BonkHammerSwingTrace (edict_t *ignore, int nomonsters,
 	const vec3_t start, const vec3_t end, trace_t *trace)
 {
 	static const int sites[] = {13531, 13547, 13578, 13616, 13649};
 	client_t *client = sv_vr_axe_trace_scope.client;
 	edict_t *player = sv_vr_axe_trace_scope.player;
 	if (!trace || !sv_vr_axe_trace_scope.active ||
-		sv_vr_axe_trace_scope.mode != SV_VR_AXE_TRACE_SCOPE_BONK_WHIFF ||
+		sv_vr_axe_trace_scope.mode != SV_VR_AXE_TRACE_SCOPE_BONK_SWING ||
 		!SV_BonkHammerProgramLoaded () || !client || !client->active ||
 		!client->spawned || client->protocol_qsvr != QSVR_PROTOCOL_PINNED ||
 		client->edict != player || !player || player->free || ignore != player ||
@@ -5723,10 +5777,18 @@ qboolean SV_BonkHammerWhiffTrace (edict_t *ignore, int nomonsters,
 	for (size_t i = 0; i < countof (sites); ++i)
 		if (qcvm->xstatement == sites[i])
 		{
-			memset (trace, 0, sizeof (*trace));
-			trace->fraction = 1.0f;
-			trace->ent = qcvm->edicts;
-			VectorCopy (end, trace->endpos);
+			vec3_t head_forward, head_right, head_up, delta, aim_start, aim_end;
+			vec3_t forward, right, up;
+			/* Leave QC facing the head for its airborne dash. Rotate only
+			 * the native combat rays, keeping their offsets and lengths. */
+			AngleVectors (player->v.v_angle, head_forward, head_right, head_up);
+			AngleVectors (sv_vr_axe_trace_scope.bonk_aim, forward, right, up);
+			VectorSubtract (end, start, delta);
+			VectorMA (start, DotProduct (delta, head_forward), forward, aim_end);
+			VectorMA (aim_end, DotProduct (delta, head_right), right, aim_end);
+			VectorMA (aim_end, DotProduct (delta, head_up), up, aim_end);
+			VectorCopy (start, aim_start);
+			*trace = SV_Move (aim_start, vec3_origin, vec3_origin, aim_end, MOVE_NORMAL, ignore);
 			return true;
 		}
 	return false; // Nested floor/gameplay traces and desktop roots stay native.
@@ -5888,7 +5950,7 @@ void SV_VRAxeTraceLeaveFunction (void)
 	}
 
 	if (sv_vr_axe_trace_scope.active &&
-		sv_vr_axe_trace_scope.mode == SV_VR_AXE_TRACE_SCOPE_BONK_WHIFF)
+		sv_vr_axe_trace_scope.mode == SV_VR_AXE_TRACE_SCOPE_BONK_SWING)
 	{
 		if (qcvm != &sv.qcvm || !qcvm->progs ||
 			qcvm->xfunction == sv_vr_axe_trace_scope.function)
@@ -5953,6 +6015,7 @@ void SV_ResetPrivateVRContactState (client_t *client)
 {
 	if (!client)
 		return;
+	client->private_vr_swing_until = 0;
 	client->private_vr_contact_last_sequence = 0;
 	client->private_vr_contact_cursor_valid = false;
 	client->private_vr_contact_spawn_seen = false;
@@ -5967,6 +6030,7 @@ static void SV_VRContactInvalidateAccepted (client_t *client)
 {
 	if (!client)
 		return;
+	client->private_vr_swing_until = 0;
 	SV_ResetPrivateVRContactContinuity (client);
 	if (!client->private_vr_contact_cursor_valid ||
 		client->lastmovemessage > client->private_vr_contact_last_sequence)
@@ -6987,17 +7051,9 @@ static qboolean SV_VRContactSampleValid (client_t *client, edict_t *ent,
 		(contact->flags & ~VR_WEAPON_CONTACT_KNOWN_FLAGS) || !hands ||
 		!SV_VRContactWeaponIdentity (ent, contact))
 		return false;
-	if ((contact->flags & VR_WEAPON_CONTACT_HEAD_PRESENT) &&
-		(!melee || !SV_VRDirectMeleeContactSelected (client, ent, cmd, NULL)))
-		return false;
-	if (melee &&
-		!((SV_VRStockAxeContactProfile () !=
-			VR_WEAPON_CONTACT_PROFILE_NONE &&
-			(hands == VR_WEAPON_CONTACT_LEFT_VALID ||
-			 hands == VR_WEAPON_CONTACT_RIGHT_VALID) &&
-			SV_VRStockAxeMeleeEnabled ()) ||
-		  SV_VRDwellBerserkPairSelected (client, ent, cmd) ||
-		  SV_VRDirectMeleeContactSelected (client, ent, cmd, NULL)))
+	if (melee ? (!(contact->flags & VR_WEAPON_CONTACT_HEAD_PRESENT) ||
+		!SV_VRDirectMeleeContactSelected (client, ent, cmd, NULL)) :
+		(contact->flags & VR_WEAPON_CONTACT_HEAD_PRESENT))
 		return false;
 	if (throwing)
 	{
@@ -8214,14 +8270,21 @@ static qboolean SV_VRDirectMeleeOutcome
 		if (!contact)
 		{
 			SV_VRStockAxeClearTraceScope ();
-			sv_vr_axe_trace_scope.mode = SV_VR_AXE_TRACE_SCOPE_BONK_WHIFF;
+			sv_vr_axe_trace_scope.mode = SV_VR_AXE_TRACE_SCOPE_BONK_SWING;
 			sv_vr_axe_trace_scope.client = client;
 			sv_vr_axe_trace_scope.player = ent;
 			sv_vr_axe_trace_scope.function = &qcvm->functions[470];
+			VectorCopy (cmd->vr_handrot, sv_vr_axe_trace_scope.bonk_aim);
 			sv_vr_axe_trace_scope.active = true;
 			G_FLOAT (OFS_PARM0) = tier;
 			qcvm->argc = 1;
+			friendly_fire_scope = SV_CoopFriendlyFireBegin (ent);
 			PR_ExecuteProgram (470);
+			if (friendly_fire_scope)
+			{
+				SV_CoopFriendlyFireEnd ();
+				friendly_fire_scope = false;
+			}
 			SV_VRStockAxeClearTraceScope ();
 		}
 		else
@@ -8342,7 +8405,7 @@ static qboolean SV_VRDirectMeleeOutcome
 		subtype, first_outcome);
 
 cleanup:
-	if (sv_vr_axe_trace_scope.mode == SV_VR_AXE_TRACE_SCOPE_BONK_WHIFF)
+	if (sv_vr_axe_trace_scope.mode == SV_VR_AXE_TRACE_SCOPE_BONK_SWING)
 		SV_VRStockAxeClearTraceScope ();
 	if (outcome_ok && first_outcome)
 	{
@@ -8473,7 +8536,10 @@ static qboolean SV_VRContactProcessDirectMelee (client_t *client, edict_t *ent,
 		client->private_vr_direct_melee_hit_entities[hand],
 		client->private_vr_direct_melee_hit_count[hand], &contact,
 		&contact_time, &blocked);
-	if (blocked)
+	/* Mesh contact remains a movement input for Bonk's floor and wall.
+	 * Actor damage runs through the native fan at the earned tier. */
+	if (blocked || (hit && subtype == SV_VR_DIRECT_MELEE_BONK_HAMMER &&
+		(contact.ent->v.solid != SOLID_BSP || contact.ent->v.takedamage)))
 		hit = false;
 	if (!hit && speed >= 0.05f)
 		goto settle;
@@ -8497,6 +8563,8 @@ static qboolean SV_VRContactProcessDirectMelee (client_t *client, edict_t *ent,
 		int stroke_subtype = client->private_vr_direct_melee_subtype[hand];
 		qboolean accepted;
 		float deadline = client->private_vr_direct_melee_deadline[hand];
+		if (!first && subtype == SV_VR_DIRECT_MELEE_BONK_HAMMER)
+			break;
 
 		if (!first && (!isfinite (qcvm->time) || !isfinite (deadline) ||
 			(float)qcvm->time >= deadline ||

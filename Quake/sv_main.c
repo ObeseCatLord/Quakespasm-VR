@@ -5332,38 +5332,12 @@ static void SV_AppendWeaponContactProtocol (client_t *client)
 	mode = SV_VRWeaponCollisionEnabled () ?
 		VR_WEAPON_CONTACT_CAP_COLLISION : 0u;
 	profile = VR_WEAPON_CONTACT_PROFILE_NONE;
-	if (SV_VRStockAxeMeleeEnabled ())
-	{
-		mode |= VR_WEAPON_CONTACT_CAP_MELEE;
-		profile = SV_VRStockAxeContactProfile ();
-	}
-	else if (SV_VRDwellBerserkMeleeEnabled () &&
-		SV_DwellBerserkAkimboWeaponSelected (client->edict))
-	{
-		mode |= VR_WEAPON_CONTACT_CAP_MELEE;
-		profile = VR_WEAPON_CONTACT_PROFILE_DWELL;
-	}
-	else if (SV_VRQBJ3MeleeEnabled ())
-	{
-		mode |= VR_WEAPON_CONTACT_CAP_MELEE;
-		profile = VR_WEAPON_CONTACT_PROFILE_QBJ3;
-	}
-	else if (SV_VREnyoMeleeEnabled ())
-	{
-		mode |= VR_WEAPON_CONTACT_CAP_MELEE;
-		profile = VR_WEAPON_CONTACT_PROFILE_ENYO;
-	}
-	else if (SV_VRBonkMeleeEnabled () &&
+	/* Bonk's movement needs the gesture's charge tier and the tracked head. */
+	if (SV_VRBonkMeleeEnabled () &&
 		SV_BonkHammerWeaponSelected (client->edict))
 	{
 		mode |= VR_WEAPON_CONTACT_CAP_MELEE | VR_WEAPON_CONTACT_CAP_BONK_HEAD;
 		profile = VR_WEAPON_CONTACT_PROFILE_BONK;
-	}
-	else if ((client->offered_contact_profiles & QSVR_CONTACT_PROFILE_CAP_HROT) &&
-		SV_VRHrotMeleeEnabled () && SV_HrotSickleWeaponSelected (client->edict))
-	{
-		mode |= VR_WEAPON_CONTACT_CAP_MELEE;
-		profile = VR_WEAPON_CONTACT_PROFILE_HROT;
 	}
 	else if ((client->offered_contact_profiles & QSVR_CONTACT_PROFILE_CAP_THROW) &&
 		(profile = SV_VRThrowContactProfile ()) != VR_WEAPON_CONTACT_PROFILE_NONE)
@@ -5425,7 +5399,7 @@ static void SV_AppendAkimboProtocol (client_t *client)
 		offer_mask |= AKIMBO_OFFER_QBJ3_BERSERK;
 	if (SV_EnyoAkimboProgramLoaded ())
 		offer_mask |= AKIMBO_OFFER_ENYO;
-	if (SV_VRDwellBerserkMeleeEnabled ())
+	if (SV_DwellBerserkAkimboProgramLoaded ())
 		offer_mask |= AKIMBO_OFFER_DWELL;
 	offer_mask &= AKIMBO_OFFER_MASK;
 	if (client->akimbo_last_advertised_mask == (signed char)offer_mask ||

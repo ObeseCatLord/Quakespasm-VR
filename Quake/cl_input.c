@@ -732,7 +732,7 @@ static void CL_FinishMoveInternal (usercmd_t *cmd, qboolean isfinal)
 		VR_InputSuppressUncalibratedAttack (cmd))
 		bits &= ~1u;
 	cmd->buttons = bits;
-	if (!native_melee)
+	if (isfinal && !native_melee)
 		VR_InputSteerMeleeStrike (cmd);
 	cmd->impulse = in_impulse;
 

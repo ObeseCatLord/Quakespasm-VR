@@ -97,8 +97,8 @@ void VR_InputResetThrow (void);
 void VR_InputFinalizeThrow (usercmd_t *cmd);
 void VR_InputCommitContactContinuity (const usercmd_t *cmd);
 void	 VR_InputSteerMeleeStrike (usercmd_t *cmd);
-/* Selected supported axe edge in the raw presentation hand frame. False without
- * an admitted MELEE profile; callers may use calibrated generic fallback. */
+/* Supported axe edge in the raw presentation hand frame. Callers may use
+ * their calibrated fallback when the selected model has no cached edge. */
 qboolean VR_InputStockAxePresentationEdgeOffsets (int physical_hand,
 	vec3_t base, vec3_t tip);
 struct entity_s;
@@ -111,8 +111,6 @@ int VR_InputCrosshairAimRays (vec3_t starts[2], vec3_t forwards[2]);
 void VR_InputTriggerHaptic (int logical_role, float duration_seconds, float amplitude);
 qboolean VR_InputSuppressUncalibratedAttack (const usercmd_t *cmd);
 qboolean VR_InputSuppressBonkAttack (const usercmd_t *cmd);
-qboolean VR_InputSuppressHrotAttack (const usercmd_t *cmd);
-qboolean VR_InputSuppressProfileMeleeAttack (usercmd_t *cmd);
 /* Preview observes intent; only command finalization consumes it. */
 unsigned int VR_InputMergeMeleeAttack (unsigned int buttons, qboolean isfinal);
 void VR_InputInvalidateMotion (void);

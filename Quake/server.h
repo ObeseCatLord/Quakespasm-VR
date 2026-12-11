@@ -405,6 +405,11 @@ typedef struct client_s
 	unsigned int private_cmd_queue_head;
 	unsigned int private_cmd_queue_count;
 	unsigned int private_cmd_queue_msec;
+	/* Aim for a native delayed swing that QuakeC accepted. */
+	int private_vr_swing_model;
+	unsigned short private_vr_swing_epoch;
+	double private_vr_swing_until;
+	vec3_t private_vr_swing_angles[3]; /* primary, anatomical left, right */
 	/* Authoritative physical button contact follows queued command ownership;
 	 * this cursor and one previous pose are only continuity state. */
 	int private_vr_contact_last_sequence;
@@ -703,6 +708,7 @@ qboolean SV_VRQBJ3MeleeEnabled (void);
 qboolean SV_VREnyoMeleeEnabled (void);
 qboolean SV_VRBonkMeleeEnabled (void);
 qboolean SV_VRHrotMeleeEnabled (void);
+qboolean SV_VRNativeSwingSelected (edict_t *ent);
 unsigned int SV_VRThrowContactProfile (void);
 unsigned int SV_VRNativeThrowContactProfile (void);
 void SV_ReceiveVRIKPoseV2 (client_t *client, const vrik_v2_pose_t *pose,

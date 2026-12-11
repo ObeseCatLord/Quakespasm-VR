@@ -3550,23 +3550,18 @@ tests/vr_dwell_runtime.sh tests/vr_dwell_physical_outcome.gdb
 tests/vr_dwell_runtime.sh tests/vr_dwell_contact_runtime.gdb
 ```
 
+Set `QSVR_DWELL_BINARY` to an unoptimized debug executable if the compiler
+inlines the GDB fixture's breakpoints.
+
 The default policy fixture checks explicit enable/disable and exact-program
 rejection. The outcome fixture executes native whiff and synthetic accepted-hit
 callbacks, cooldown rejection, pending native-think exclusion and float-clock
-expiry, plus native haste and teammate shielding. The contact fixture uses
-linked targets and real edge sweeps, checks
-simultaneous hands, reversals, pending-native continuity, deferred body pose,
-anatomical native strike selection with zero movement duration, ordinary
-physics queue draining, held-trigger suppression and desktop native attacks.
-It reproduced the pending-native continuity failure before its fix. The
-integrated held-trigger assertion clears cooldown so native cooldown cannot
-mask broken engine suppression; desktop input remains the scheduling control.
-
-The direct outcome fixture bypasses admission; the contact fixture exercises
-admission and ordinary physics separately. The private WALK trial remains
-stock-program-only; testing the shared maintenance pose helper does not widen
-that admission. These fixtures do not qualify tracked rendering, alignment,
-headset feel, Windows or ARM.
+expiry, plus native haste and teammate shielding. That direct outcome fixture
+bypasses admission. The contact runtime fixture verifies that production rejects
+the old contact command, still accepts the paired axes, and keeps the original
+aim when the hand turns and another attack arrives during recovery. It runs the
+scheduled native strike, observes the full 96-unit trace, and damages a linked
+target 88 units away. The tests are headless and use the pinned Dwell program.
 
 ## Stock axe server regression
 

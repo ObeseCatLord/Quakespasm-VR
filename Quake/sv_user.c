@@ -1588,6 +1588,18 @@ static qboolean SV_ReadPrivateClientMove (void)
 	readcmd.seconds = 0; // latest-command mode uses the normal server frame clock
 	readcmd.vr_contact_received = realtime;
 	host_client->private_latest_buttons = readcmd.buttons;
+	/* Keep the aim belonging to a pending attack edge when a newer motion
+	 * sample arrives before native physics has consumed that edge. */
+	if ((host_client->private_latched_buttons & 1u) &&
+		readcmd.vr_active && readcmd.vr_handpos_relative &&
+		host_client->cmd.vr_active && host_client->cmd.vr_handpos_relative &&
+		SV_VRNativeSwingSelected (host_client->edict))
+	{
+		VectorCopy (host_client->cmd.vr_handrot, readcmd.vr_handrot);
+		if (readcmd.vr_akimbo_active && host_client->cmd.vr_akimbo_active)
+			memcpy (readcmd.vr_akimbo_angles, host_client->cmd.vr_akimbo_angles,
+				sizeof (readcmd.vr_akimbo_angles));
+	}
 	host_client->private_latched_buttons |= readcmd.buttons & 3; // attack and jump
 	if (readcmd.impulse)
 		host_client->private_latched_impulse = readcmd.impulse;

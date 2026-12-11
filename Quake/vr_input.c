@@ -33,6 +33,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
 
 #include "quakedef.h"
+#include <float.h>
 #include "menu.h"
 #include "pmove.h"
 #include "r_vrik.h"
@@ -142,13 +143,6 @@ static qboolean VR_InputBonkOffered (void)
 }
 static qboolean VR_InputBonkPhysicalAllowed (void);
 
-static qboolean VR_InputHrotOffered (void)
-{
-	return cl.protocol_qsvr == QSVR_PROTOCOL_PINNED &&
-		cl.vr_weapon_contact_profile == VR_WEAPON_CONTACT_PROFILE_HROT &&
-		(cl.vr_weapon_contact_mode & VR_WEAPON_CONTACT_CAP_MELEE) != 0;
-}
-
 static qmodel_t *VR_InputMeleeViewmodel (void)
 {
 	const int index = cl.stats[STAT_WEAPON];
@@ -163,17 +157,10 @@ static qmodel_t *VR_InputMeleeViewmodel (void)
 	return model && !model->needload && model->type == mod_alias ? model : NULL;
 }
 
-static qboolean VR_InputHrotMeleeAuthorized (void)
+static qboolean VR_InputHrotSickleSelected (const qmodel_t *model)
 {
-	const qmodel_t *model = VR_InputMeleeViewmodel ();
-	vr_melee_gesture_profile_t profile = {0};
-
-	if (!VR_InputHrotOffered () || cl.stats[STAT_ACTIVEWEAPON] != IT_AXE ||
-		!model || model != cl.viewent.model || !Mod_HrotSickleSourceCRC (model))
-		return false;
-	/* The offer supplies the default. An explicit per-model disable wins. */
-	VR_WeaponCalibrationLookupMelee (model->name, &profile);
-	return !profile.has_enabled || profile.enabled;
+	return cl.stats[STAT_ACTIVEWEAPON] == IT_AXE && model == cl.viewent.model &&
+		Mod_HrotSickleSourceCRC (model) != 0;
 }
 
 static qboolean VR_InputGestureMeleeProfile (vr_melee_gesture_profile_t *profile)
@@ -181,9 +168,7 @@ static qboolean VR_InputGestureMeleeProfile (vr_melee_gesture_profile_t *profile
 	const qmodel_t *model = VR_InputMeleeViewmodel ();
 	const mod_held_melee_recipe_t *recipe;
 
-	/* HROT sends physical contact only. Leave the native trigger available
-	 * until the outgoing command is checked after CSQC. */
-	if (!profile || !model || Mod_HrotSickleSourceCRC (model) || VR_InputThrowWeapon ())
+	if (!profile || !model || VR_InputThrowWeapon ())
 		return false;
 	/* This spell displays the axe model but attacks as a ranged weapon. */
 	if (cl.stats[STAT_ACTIVEWEAPON] == VR_NE_RUINS_ANCIENT_LIGHTNING &&
@@ -193,60 +178,28 @@ static qboolean VR_InputGestureMeleeProfile (vr_melee_gesture_profile_t *profile
 	if (recipe && recipe->contact_profile == VR_WEAPON_CONTACT_PROFILE_BONK &&
 		!VR_InputBonkOffered ())
 		return false;
-	return VR_WeaponCalibrationLookupMelee (model->name, profile);
+	VR_WeaponCalibrationLookupMelee (model->name, profile);
+	if (VR_InputHrotSickleSelected (model))
+	{
+		stockaxe_edge_t edge;
+		if (Mod_GetHrotSickleEdge (model,
+			Mod_Extradata_CheckSkin (cl.viewent.model, cl.viewent.skinnum),
+			cl.viewent.skinnum, &edge))
+		{
+			/* The pinned MDLs provide a default that works without a contact offer. */
+			if (!profile->has_enabled)
+				profile->enabled = true;
+			if (!profile->has_ready_frame)
+				profile->ready_frame = HROT_SICKLE_READY_FRAME;
+		}
+	}
+	return profile->enabled;
 }
 
 qboolean VR_InputGestureMeleeActive (void)
 {
 	vr_melee_gesture_profile_t profile;
 	return VR_InputGestureMeleeProfile (&profile);
-}
-
-static qboolean VR_InputMeleeAuthorized (void)
-{
-	if (VR_InputHrotOffered ())
-		return VR_InputHrotMeleeAuthorized ();
-	return cl.protocol_qsvr == QSVR_PROTOCOL_PINNED &&
-		(cl.vr_weapon_contact_mode & VR_WEAPON_CONTACT_CAP_MELEE) != 0 &&
-		(cl.vr_weapon_contact_profile == VR_WEAPON_CONTACT_PROFILE_STOCK ||
-		 cl.vr_weapon_contact_profile == VR_WEAPON_CONTACT_PROFILE_ALK ||
-		 cl.vr_weapon_contact_profile == VR_WEAPON_CONTACT_PROFILE_COPPER) &&
-		vr_immersive_melee.value != 0.0f;
-}
-static qboolean VR_InputDwellMeleeAuthorized (void)
-{
-	return cl.protocol_qsvr == QSVR_PROTOCOL_PINNED &&
-		(cl.vr_weapon_contact_mode & VR_WEAPON_CONTACT_CAP_MELEE) != 0 &&
-		cl.vr_weapon_contact_profile == VR_WEAPON_CONTACT_PROFILE_DWELL &&
-		vr_immersive_melee.value != 0.0f;
-}
-
-static qboolean VR_InputQBJ3MeleeAuthorized (void)
-{
-	return cl.protocol_qsvr == QSVR_PROTOCOL_PINNED &&
-		(cl.vr_weapon_contact_mode & VR_WEAPON_CONTACT_CAP_MELEE) != 0 &&
-		cl.vr_weapon_contact_profile == VR_WEAPON_CONTACT_PROFILE_QBJ3 &&
-		isfinite (vr_immersive_melee.value) && vr_immersive_melee.value != 0.0f;
-}
-
-static qboolean VR_InputHeldMeleeAuthorized (void)
-{
-	return cl.protocol_qsvr == QSVR_PROTOCOL_PINNED &&
-		(cl.vr_weapon_contact_mode & VR_WEAPON_CONTACT_CAP_MELEE) != 0 &&
-		(cl.vr_weapon_contact_profile == VR_WEAPON_CONTACT_PROFILE_QBJ3 ||
-		 cl.vr_weapon_contact_profile == VR_WEAPON_CONTACT_PROFILE_ENYO ||
-		 VR_InputBonkOffered ()) &&
-		isfinite (vr_immersive_melee.value) && vr_immersive_melee.value != 0.0f;
-}
-
-/* Only these existing mod-specific streams have matching client and server
- * outcomes. Ordinary axes keep their native gesture attack. */
-static qboolean VR_InputPhysicalMeleeAllowed (void)
-{
-	vr_melee_gesture_profile_t profile;
-	return (VR_InputQBJ3MeleeAuthorized () || VR_InputDwellMeleeAuthorized () ||
-		(cl.vr_weapon_contact_profile == VR_WEAPON_CONTACT_PROFILE_ENYO &&
-		 VR_InputHeldMeleeAuthorized ())) && VR_InputGestureMeleeProfile (&profile);
 }
 
 static qboolean VR_InputUsesNativeSwordCharge (void)
@@ -323,6 +276,14 @@ void VR_InputResetThrow (void)
 	memset (&vr_input_throw, 0, sizeof (vr_input_throw));
 }
 
+/* Sample the native attack direction during the stroke, independently of
+ * the held model's tip and length. */
+#define VR_MELEE_ARC_SAMPLES 24
+typedef struct
+{
+	vec3_t grip, forward;
+} vr_melee_arc_sample_t;
+
 /* Generic fallback owns input intent only; native QC still owns combat. */
 typedef struct
 {
@@ -341,8 +302,13 @@ typedef struct
 	uint64_t sample_id;
 	float arc;
 	float base_arc; /* grip-side travel this stroke, metres */
+	vr_melee_arc_sample_t aim[VR_MELEE_ARC_SAMPLES];
+	int aim_count, aim_next;
+	double strike_aim_until;
+	vec3_t strike_aim;
 } vr_input_generic_melee_t;
 static vr_input_generic_melee_t vr_input_generic_melee[2];
+static int vr_input_melee_strike_hand = -1;
 
 static vr_fbt_manager_t vr_input_fbt_manager;
 static qboolean vr_input_fbt_initialized;
@@ -420,8 +386,6 @@ static qboolean VR_InputAkimboRecipeIsDwell (
 static qboolean VR_InputAkimboRecipeIsQBJ3Fist (
 	const mod_akimbo_pair_recipe_t *recipe, const qmodel_t *model);
 static qboolean VR_InputAkimboRecipeIsBerserk (
-	const mod_akimbo_pair_recipe_t *recipe, const qmodel_t *model);
-static qboolean VR_InputAkimboMeleeAuthorized (
 	const mod_akimbo_pair_recipe_t *recipe, const qmodel_t *model);
 static qboolean VR_InputAkimboHandDevicesAccepted (
 	const vrxr_frame_t *frame);
@@ -1754,16 +1718,10 @@ static qboolean VR_InputSelectedStockAxe (int *modelindex_out,
 	stockaxe_edge_t *edge_out)
 {
 	const int modelindex = cl.stats[STAT_WEAPON];
-	const qboolean alkaline = cl.vr_weapon_contact_profile ==
-		VR_WEAPON_CONTACT_PROFILE_ALK;
-	const qboolean copper = cl.vr_weapon_contact_profile ==
-		VR_WEAPON_CONTACT_PROFILE_COPPER;
-	const qboolean hrot = VR_InputHrotOffered ();
-	const char *modelname = alkaline ? "progs/v_alkaxe20fps.mdl" :
-		"progs/v_axe.mdl";
 	qmodel_t *model;
 	aliashdr_t *geometry;
 	stockaxe_edge_t edge;
+	qboolean hrot;
 	const int skin = cl.viewent.skinnum;
 
 	if (modelindex_out)
@@ -1781,15 +1739,24 @@ static qboolean VR_InputSelectedStockAxe (int *modelindex_out,
 		!edge_out || modelindex < 1 || modelindex >= MAX_MODELS)
 		return false;
 	model = cl.model_precache[modelindex];
-	if (!model || model->needload || model != cl.viewent.model ||
-		(!hrot && !copper && strcmp (model->name, modelname)) || skin < 0)
+	if (!model || model->needload || model != cl.viewent.model || skin < 0)
+		return false;
+	hrot = VR_InputHrotSickleSelected (model);
+	if (hrot)
+	{
+		vr_melee_gesture_profile_t profile;
+		if (!VR_InputGestureMeleeProfile (&profile) ||
+			profile.ready_frame != HROT_SICKLE_READY_FRAME)
+			return false;
+	}
+	else if (!VR_InputGestureMeleeActive ())
 		return false;
 	geometry = (aliashdr_t *)Mod_Extradata_CheckSkin (model, skin);
 	if (!geometry || geometry->poseverttype != PV_QUAKE1 ||
 		!(hrot ? Mod_GetHrotSickleEdge (model, geometry, skin, &edge) :
-		  copper ? Mod_GetCopperAxeEdge (model, skin, &edge) :
-		  alkaline ? Mod_GetAlkalineAxeEdge (model, skin, &edge) :
-			Mod_GetStockAxeEdge (model, skin, &edge)) || !edge.valid)
+		  (Mod_GetStockAxeEdge (model, skin, &edge) ||
+		   Mod_GetCopperAxeEdge (model, skin, &edge) ||
+		   Mod_GetAlkalineAxeEdge (model, skin, &edge))) || !edge.valid)
 		return false;
 
 	*modelindex_out = modelindex;
@@ -1814,24 +1781,12 @@ qboolean VR_InputMeleeReadyPose (const entity_t *entity,
 	if (VR_InputUsesNativeSwordCharge () && ((in_attack.state & 1) ||
 		vr_input_native_melee_held == model))
 		return false;
-	if (Mod_HrotSickleSourceCRC (model))
-	{
-		stockaxe_edge_t edge;
-		if (!VR_InputHrotMeleeAuthorized () ||
-			geometry != Mod_Extradata_CheckSkin (entity->model, entity->skinnum) ||
-			!Mod_GetHrotSickleEdge (model, geometry, entity->skinnum, &edge))
-			return false;
-		ready_frame = HROT_SICKLE_READY_FRAME;
-	}
-	else
-	{
-		if (!VR_InputGestureMeleeProfile (&profile) ||
-			geometry != Mod_Extradata_CheckSkin (entity->model, entity->skinnum))
-			return false;
-		ready_frame = profile.ready_frame;
-		if (ready_frame < 0 || ready_frame >= geometry->numframes)
-			ready_frame = 0;
-	}
+	if (!VR_InputGestureMeleeProfile (&profile) ||
+		geometry != Mod_Extradata_CheckSkin (entity->model, entity->skinnum))
+		return false;
+	ready_frame = profile.ready_frame;
+	if (ready_frame < 0 || ready_frame >= geometry->numframes)
+		ready_frame = 0;
 	pose = geometry->frames[ready_frame].firstpose;
 	for (const aliashdr_t *surface = geometry; surface; surface = surface->nextsurface)
 	{
@@ -2007,7 +1962,7 @@ qboolean VR_InputStockAxePresentationEdgeOffsets (int hand,
 	stockaxe_edge_t edge;
 	int modelindex, skin;
 
-	if (!render_base || !render_tip || !VR_InputMeleeAuthorized () ||
+	if (!render_base || !render_tip ||
 		!VR_InputSelectedStockAxe (&modelindex, &model, &skin,
 			&geometry, &edge))
 		return false;
@@ -2104,17 +2059,21 @@ static qboolean VR_InputGestureMeleeKnownPairSelection (void)
 	return VR_InputAkimboRecipeIsBerserk (recipe, model);
 }
 
-/* Gesture geometry is classified by each loader's name/payload admission,
- * independently of the server's physical-contact profile. Classic caches
- * contain pose 0 only; an authored nonzero ready pose must not borrow them. */
+/* Gesture geometry uses the cache for the selected ready pose. */
 static qboolean VR_InputGenericMeleeCachedEdge (qmodel_t *model,
 	aliashdr_t *geometry, int skin, int pose, stockaxe_edge_t *edge)
 {
 	qboolean found;
 	if (geometry->poseverttype == PV_QUAKE1)
+	{
+		if (geometry->numframes > HROT_SICKLE_READY_FRAME &&
+			pose == geometry->frames[HROT_SICKLE_READY_FRAME].firstpose &&
+			Mod_GetHrotSickleEdge (model, geometry, skin, edge))
+			return true;
 		found = pose == 0 && (Mod_GetStockAxeEdge (model, skin, edge) ||
 			Mod_GetCopperAxeEdge (model, skin, edge) ||
 			Mod_GetAlkalineAxeEdge (model, skin, edge));
+	}
 	else
 		found = Mod_GetMD5StockAxeEdge (model, geometry, pose, pose, edge);
 	return found && edge->valid;
@@ -2338,6 +2297,21 @@ static void VR_InputAdvanceMeleeStroke (vr_input_generic_melee_t *state,
 	}
 }
 
+static void VR_InputRecordMeleeDirection (vr_input_generic_melee_t *state)
+{
+	vr_melee_arc_sample_t *sample = &state->aim[state->aim_next];
+	vec3_t angles, grip, right, up;
+	if (!V_TrackedMovementAngles (VR_MOVEMENT_MODE_FOLLOW_HAND, state->hand, angles) ||
+		!V_TrackedHandBodyOffset (state->hand, grip) ||
+		!VR_InputWireVec (angles) || !VR_InputWireVec (grip))
+		return;
+	VectorCopy (grip, sample->grip);
+	AngleVectors (angles, sample->forward, right, up);
+	state->aim_next = (state->aim_next + 1) % VR_MELEE_ARC_SAMPLES;
+	if (state->aim_count < VR_MELEE_ARC_SAMPLES)
+		++state->aim_count;
+}
+
 static void VR_InputPrepareGenericMelee (const vrxr_frame_t *frame, int hand)
 {
 	vr_input_generic_melee_t identity;
@@ -2385,6 +2359,9 @@ static void VR_InputPrepareGenericMelee (const vrxr_frame_t *frame, int hand)
 		VectorClear (state->direction);
 		state->consumed = false;
 		state->pending = false;
+		state->aim_count = 0;
+		state->strike_aim_until = 0;
+		VR_InputRecordMeleeDirection (state);
 		goto baseline;
 	}
 	for (int point = 0; point < 2; ++point)
@@ -2397,6 +2374,15 @@ static void VR_InputPrepareGenericMelee (const vrxr_frame_t *frame, int hand)
 	}
 	VR_InputAdvanceMeleeStroke (state, motion, speed, identity.units,
 		frame->sample_time_seconds);
+	if (!state->pending)
+	{
+		/* Keep one lead-in sample at rest and discard the previous stroke. */
+		if (!state->arc && !state->consumed)
+			state->aim_count = 0;
+		VR_InputRecordMeleeDirection (state);
+	}
+	else if (state->intent_time == frame->sample_time_seconds)
+		VR_InputRecordMeleeDirection (state);
 baseline:
 	memcpy (state->previous, points, sizeof (points));
 	state->sample_id = frame->sample_id;
@@ -2404,48 +2390,6 @@ baseline:
 	return;
 reset:
 	memset (state, 0, sizeof (*state));
-}
-
-/* World-space blade trail of the held gesture-melee weapon: grip and tip of
- * the visible model for the last fraction of a second. */
-#define VR_MELEE_TRAIL_SAMPLES 24
-#define VR_MELEE_TRAIL_SECONDS 0.4
-typedef struct
-{
-	vec3_t base, tip;
-	double time;
-} vr_melee_trail_sample_t;
-static vr_melee_trail_sample_t vr_melee_trail[VR_MELEE_TRAIL_SAMPLES];
-static int vr_melee_trail_count, vr_melee_trail_next;
-
-static void VR_InputRecordMeleeTrail (void)
-{
-	vec3_t angles, muzzle, offset;
-	vr_melee_trail_sample_t *sample;
-	const int dominant = VR_InputDominantPhysicalHand ();
-	if (!VR_InputGestureMeleeActive () || dominant < 0 ||
-		!V_TrackedPresentationHandAngles (dominant, angles) ||
-		!VR_WeaponCalibrationCurrentMuzzle (muzzle) ||
-		!VR_LocomotionMuzzleOffsetToWorld (muzzle, angles, vr_gunmodelscale.value,
-			vr_gunmodelpitch.value, dominant == 0, offset) ||
-		!VR_InputWireVec (cl.viewent.origin))
-	{
-		vr_melee_trail_count = 0;
-		return;
-	}
-	if (vr_melee_trail_count)
-	{
-		const int last = (vr_melee_trail_next + VR_MELEE_TRAIL_SAMPLES - 1) % VR_MELEE_TRAIL_SAMPLES;
-		if (vr_melee_trail[last].time == cl.time)
-			return;
-	}
-	sample = &vr_melee_trail[vr_melee_trail_next];
-	VectorCopy (cl.viewent.origin, sample->base);
-	VectorAdd (cl.viewent.origin, offset, sample->tip);
-	sample->time = cl.time;
-	vr_melee_trail_next = (vr_melee_trail_next + 1) % VR_MELEE_TRAIL_SAMPLES;
-	if (vr_melee_trail_count < VR_MELEE_TRAIL_SAMPLES)
-		++vr_melee_trail_count;
 }
 
 /* Fraction along p0->p1 where it enters [mins,maxs], or -1. */
@@ -2478,105 +2422,239 @@ static float VR_InputSegmentBoxFraction (const vec3_t p0, const vec3_t p1,
 	return enter;
 }
 
-/* A gesture strike lets the mod's own melee code run (damage, reach,
- * cooldown), but that code traces straight along the hand aim. Point the
- * strike command at the first monster the blade passed through during the
- * swing, if the mod's trace from the hand source can reach it. One target per
- * swing; native QuakeC still decides the hit. */
-static float VR_InputNativeMeleeReach (void)
+/* The reach here is used only to choose an aim. QuakeC still runs one
+ * complete attack using its own collision, trace ranges, hit count and effects. */
+static float VR_InputNativeMeleeReach (const qmodel_t *model,
+	const float (**fan)[2])
 {
-	const qmodel_t *model = VR_InputMeleeViewmodel ();
-	if (model && cl.vr_weapon_contact_profile == VR_WEAPON_CONTACT_PROFILE_DWELL &&
-		!strcmp (model->name, "progs/v_axeb.mdl"))
-		return 96.0f;
+	/* Native QuakeC's (forward, right) endpoints, in trace order. */
+	static const float sickle[5][2] = {{50,-40},{60,-20},{70,0},{60,20},{50,40}};
+	static const float wrench[5][2] = {{60,-40},{72,-20},{86,0},{72,20},{60,40}};
+	static const float fists[5][2] = {{70,-30},{85,-15},{100,0},{85,15},{70,30}};
+	static const float katana[5][2] = {{72,-40},{88,-16},{96,0},{96,24},{80,40}};
+	const mod_held_melee_recipe_t *held = Mod_GetHeldMeleeRecipe (model->name);
+	const mod_akimbo_pair_recipe_t *pair = Mod_GetAkimboPairRecipe (model->name);
+
+	*fan = NULL;
+	if (Mod_HrotSickleSourceCRC (model))
+		*fan = sickle;
+	else if (VR_InputAkimboRecipeIsBerserk (pair, model))
+	{
+		if (!strcmp (model->name, "progs/v_axeb.mdl"))
+			return 96.0f;
+		*fan = fists;
+	}
+	else if (held && held->contact_profile == VR_WEAPON_CONTACT_PROFILE_QBJ3)
+		*fan = wrench;
+	else if (held && held->contact_profile == VR_WEAPON_CONTACT_PROFILE_ENYO)
+		*fan = katana;
+	if (*fan)
+		return *fan == katana ? 99.0f : (*fan)[2][0];
 	return VR_InputUsesNativeSwordCharge () ? 80.0f : 64.0f;
+}
+
+typedef struct
+{
+	vec3_t direction, mins, maxs;
+	float order;
+} vr_melee_arc_target_t;
+
+static int VR_InputMeleeFanCoverage (const float fan[5][2], const vec3_t source,
+	const vec3_t aim, const vr_melee_arc_target_t *first,
+	const vr_melee_arc_target_t *second)
+{
+	vec3_t angles, forward, right, up;
+	int covered = 0;
+	VectorAngles (aim, NULL, angles);
+	AngleVectors (angles, forward, right, up);
+	for (int i = 0; i < 5; ++i)
+	{
+		vec3_t end;
+		float a, b;
+		VectorMA (source, fan[i][0], forward, end);
+		VectorMA (end, fan[i][1], right, end);
+		a = VR_InputSegmentBoxFraction (source, end, first->mins, first->maxs);
+		b = VR_InputSegmentBoxFraction (source, end, second->mins, second->maxs);
+		const int victim = a >= 0 && (b < 0 || a <= b) ? 1 : b >= 0 ? 2 : 0;
+		/* These fans seed the first slot only on the first trace. A miss
+		 * there leaves a single slot for all the remaining traces. */
+		if (!i && !victim)
+			return 0;
+		covered |= victim;
+	}
+	return covered;
+}
+
+static void VR_InputApplyMeleeAim (usercmd_t *cmd, int hand, const vec3_t aim)
+{
+	vec3_t angles;
+	VectorCopy (aim, angles);
+	angles[ROLL] = cmd->vr_handrot[ROLL];
+	if (cmd->vr_akimbo_active && cmd->vr_akimbo_berserk)
+	{
+		/* QuakeC owns which hand strikes at each frame of a paired combo. */
+		VectorCopy (angles, cmd->vr_akimbo_angles[hand]);
+		VectorCopy (angles, cmd->vr_akimbo_angles[1 - hand]);
+	}
+	VectorCopy (angles, cmd->vr_handrot);
+}
+
+/* In between sampled poses, fan out direction rays at native attack reach.
+ * Model endpoints detect the stroke but do not define the damaging volume. */
+static qboolean VR_InputMeleeArcCandidate (const vr_input_generic_melee_t *state,
+	const vec3_t source, float reach, const vec3_t mins, const vec3_t maxs,
+	vr_melee_arc_target_t *target)
+{
+	const int start = (state->aim_next + VR_MELEE_ARC_SAMPLES - state->aim_count) %
+		VR_MELEE_ARC_SAMPLES;
+	const vr_melee_arc_sample_t *last = &state->aim[(state->aim_next +
+		VR_MELEE_ARC_SAMPLES - 1) % VR_MELEE_ARC_SAMPLES];
+	for (int sample = 1; sample < state->aim_count; ++sample)
+	{
+		const vr_melee_arc_sample_t *a = &state->aim[(start + sample - 1) % VR_MELEE_ARC_SAMPLES];
+		const vr_melee_arc_sample_t *b = &state->aim[(start + sample) % VR_MELEE_ARC_SAMPLES];
+		for (int step = 0; step <= 4; ++step)
+		{
+			const float amount = step * 0.25f;
+			vec3_t direction, origin, end, hit;
+			float fraction;
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				direction[axis] = a->forward[axis] + amount *
+					(b->forward[axis] - a->forward[axis]);
+				origin[axis] = source[axis] + a->grip[axis] - last->grip[axis] +
+					amount * (b->grip[axis] - a->grip[axis]);
+			}
+			if (VectorNormalize (direction) <= 0.0f)
+				continue;
+			VectorMA (origin, reach, direction, end);
+			fraction = VR_InputSegmentBoxFraction (origin, end, mins, maxs);
+			if (fraction < 0.0f)
+				continue;
+			/* Aim slightly into the overlap rather than at its entry plane. */
+			VectorMA (origin, fminf (reach, fraction * reach + 0.125f), direction, hit);
+			VectorSubtract (hit, source, target->direction);
+			const float distance = VectorNormalize (target->direction);
+			if (distance <= 0.0f || distance > reach)
+				continue;
+			target->order = ((sample - 1) * 4 + step) + fraction * 0.5f;
+			return true;
+		}
+	}
+	return false;
 }
 
 void VR_InputSteerMeleeStrike (usercmd_t *cmd)
 {
-	const entity_t *self;
-	vec3_t source, best_mins, best_maxs;
-	float native_reach;
-	double newest;
-	float best_order = -1.0f;
-	int best_entity = 0;
+	vr_input_generic_melee_t *state;
+	const int hand = vr_input_melee_strike_hand;
+	const vrxr_frame_t *frame = GL_OpenXRFrame ();
+	vec3_t source;
+	vr_melee_arc_target_t best = {.order = FLT_MAX}, second = {.order = FLT_MAX};
+	const float (*fan)[2];
+	float reach;
 
-	if (!cmd || !(cmd->buttons & BUTTON_ATTACK) || !cmd->vr_active ||
-		(cmd->vr_contact.flags & VR_WEAPON_CONTACT_IMMERSIVE_MELEE) ||
-		!cmd->vr_handpos_relative || vr_melee_trail_count < 2 ||
-		!VR_InputGestureMeleeActive () || cl.viewentity < 1 ||
-		cl.viewentity >= cl.num_entities)
+	if (!cmd || !frame || !cmd->vr_active || !cmd->vr_handpos_relative ||
+		!cl.worldmodel || cl.viewentity < 1 || cl.viewentity >= cl.num_entities)
 		return;
-	self = &cl.entities[cl.viewentity];
-	native_reach = VR_InputNativeMeleeReach ();
-	VectorAdd (self->origin, cmd->vr_handpos, source);
-	newest = vr_melee_trail[(vr_melee_trail_next + VR_MELEE_TRAIL_SAMPLES - 1) % VR_MELEE_TRAIL_SAMPLES].time;
+	if (hand < 0)
+	{
+		/* Some native melee animations run their trace on a later Think. */
+		for (int h = 0; h < 2; ++h)
+		{
+			state = &vr_input_generic_melee[h];
+			if (state->valid && state->model == VR_InputMeleeViewmodel () &&
+				frame->sample_time_seconds <= state->strike_aim_until)
+				VR_InputApplyMeleeAim (cmd, h, state->strike_aim);
+		}
+		return;
+	}
+	if (!(cmd->buttons & BUTTON_ATTACK))
+		return;
+	state = &vr_input_generic_melee[hand];
+	for (int h = 0; h < 2; ++h)
+		vr_input_generic_melee[h].strike_aim_until = 0;
+	if (state->aim_count < 2)
+		return;
+	reach = VR_InputNativeMeleeReach (state->model, &fan);
+	VectorAdd (cl.entities[cl.viewentity].origin,
+		cmd->vr_akimbo_active ? cmd->vr_akimbo_muzzle[hand] : cmd->vr_handpos, source);
+	if (fan && !cmd->vr_akimbo_active)
+	{
+		const float drop = Mod_HrotSickleSourceCRC (state->model) ||
+			!strcmp (state->model->name, "progs/ee_v_sword.mdl") ? 6.0f : 0.0f;
+		const float height = cl.viewheight;
+		vec3_t angles, forward, right, up, offset;
+		VectorCopy (cmd->vr_handrot, angles);
+		angles[ROLL] = 0;
+		VR_WeaponCalibrationProjectileSourceOffset (state->model->name,
+			state->weapon, angles, height, offset);
+		AngleVectors (angles, forward, right, up);
+		VectorSubtract (source, offset, source);
+		source[2] += height;
+		VectorMA (source, -drop, up, source);
+	}
 
 	for (int e = cl.maxclients + 1; e < cl.num_entities; ++e)
 	{
 		const entity_t *ent = &cl.entities[e];
-		vec3_t mins, maxs, closest;
-		float reach = 0.0f;
-		if (!ent->model || ent->model->type != mod_alias || ent->model->flags ||
+		vr_melee_arc_target_t target;
+		vec3_t mins, maxs, end, impact, normal;
+		int brush_hit;
+		float distance2 = 0.0f;
+		const qboolean brush = ent->model && ent->model->type == mod_brush;
+		if (!ent->model || (!brush && (ent->model->type != mod_alias || ent->model->flags)) ||
 			ent->msgtime != cl.mtime[0] || e == cl.viewentity)
-			continue; /* rotating items, gibs and projectiles carry model flags */
-		for (int axis = 0; axis < 3; ++axis)
-		{
-			mins[axis] = ent->origin[axis] + ent->model->mins[axis] - 2.0f;
-			maxs[axis] = ent->origin[axis] + ent->model->maxs[axis] + 2.0f;
-			closest[axis] = CLAMP (mins[axis], source[axis], maxs[axis]);
-			reach += (closest[axis] - source[axis]) * (closest[axis] - source[axis]);
-		}
-		if (reach > native_reach * native_reach)
 			continue;
-		/* Oldest pair first: the earliest crossing is the first thing hit. */
-		for (int k = vr_melee_trail_count - 1, order = 0; k >= 1; --k, ++order)
-		{
-			const vr_melee_trail_sample_t *a = &vr_melee_trail[(vr_melee_trail_next + VR_MELEE_TRAIL_SAMPLES - 1 - k) % VR_MELEE_TRAIL_SAMPLES];
-			const vr_melee_trail_sample_t *b = &vr_melee_trail[(vr_melee_trail_next + VR_MELEE_TRAIL_SAMPLES - k) % VR_MELEE_TRAIL_SAMPLES];
-			float hit = -1.0f;
-			if (newest - a->time > VR_MELEE_TRAIL_SECONDS)
-				continue;
-			for (int step = 0; step <= 4 && hit < 0.0f; ++step)
-			{
-				vec3_t p0, p1;
-				const float along = step / 4.0f;
-				for (int axis = 0; axis < 3; ++axis)
-				{
-					p0[axis] = a->base[axis] + along * (a->tip[axis] - a->base[axis]);
-					p1[axis] = b->base[axis] + along * (b->tip[axis] - b->base[axis]);
-				}
-				hit = VR_InputSegmentBoxFraction (p0, p1, mins, maxs);
-			}
-			if (hit < 0.0f)
-				hit = VR_InputSegmentBoxFraction (b->base, b->tip, mins, maxs);
-			if (hit >= 0.0f)
-			{
-				const float key = order + hit;
-				if (best_order < 0.0f || key < best_order)
-				{
-					best_order = key;
-					best_entity = e;
-					VectorCopy (mins, best_mins);
-					VectorCopy (maxs, best_maxs);
-				}
-				break;
-			}
-		}
-	}
-	if (best_entity)
-	{
-		vec3_t center, dir, angles;
 		for (int axis = 0; axis < 3; ++axis)
-			center[axis] = 0.5f * (best_mins[axis] + best_maxs[axis]);
-		VectorSubtract (center, source, dir);
-		if (VectorNormalize (dir) > 0.0f)
 		{
-			VectorAngles (dir, NULL, angles);
-			angles[ROLL] = cmd->vr_handrot[ROLL];
-			if (isfinite (angles[0]) && isfinite (angles[1]) && isfinite (angles[2]))
-				VectorCopy (angles, cmd->vr_handrot);
+			mins[axis] = ent->origin[axis] + ent->model->mins[axis];
+			maxs[axis] = ent->origin[axis] + ent->model->maxs[axis];
+			const float delta = CLAMP (mins[axis], source[axis], maxs[axis]) - source[axis];
+			distance2 += delta * delta;
 		}
+		if (distance2 > reach * reach ||
+			!VR_InputMeleeArcCandidate (state, source, reach, mins, maxs, &target) ||
+			target.order >= (fan ? second.order : best.order))
+			continue;
+		VectorMA (source, reach, target.direction, end);
+		const float obstruction = CL_TraceLine (source, end, impact, normal, &brush_hit);
+		if (brush ? brush_hit != e : obstruction <
+			VR_InputSegmentBoxFraction (source, end, mins, maxs))
+			continue;
+		VectorCopy (mins, target.mins);
+		VectorCopy (maxs, target.maxs);
+		if (target.order < best.order)
+		{
+			second = best;
+			best = target;
+		}
+		else
+			second = target;
+	}
+	if (best.order < FLT_MAX)
+	{
+		/* Try headings within the sampled arc and keep the first target if
+		 * no heading puts both targets inside this weapon's native fan. */
+		if (fan && second.order < FLT_MAX)
+			for (int step = 0; step <= 8; ++step)
+			{
+				vec3_t aim;
+				const float amount = step * 0.125f;
+				if (DotProduct (best.direction, second.direction) < 0.0f)
+					break;
+				for (int axis = 0; axis < 3; ++axis)
+					aim[axis] = best.direction[axis] * (1.0f - amount) +
+						second.direction[axis] * amount;
+				if (VR_InputMeleeFanCoverage (fan, source, aim, &best, &second) == 3)
+				{
+					VectorCopy (aim, best.direction);
+					break;
+				}
+			}
+		VectorAngles (best.direction, NULL, state->strike_aim);
+		state->strike_aim_until = frame->sample_time_seconds + 0.20;
+		VR_InputApplyMeleeAim (cmd, hand, state->strike_aim);
 	}
 }
 
@@ -2589,6 +2667,7 @@ unsigned int VR_InputMergeMeleeAttack (unsigned int buttons, qboolean isfinal)
 	const qboolean native_edge = native && ((buttons & BUTTON_ATTACK) ||
 		vr_input_native_melee_held == native);
 	qboolean pulse = false;
+	vr_input_melee_strike_hand = -1;
 	if (isfinal)
 		vr_input_native_melee_held = (buttons & BUTTON_ATTACK) ? native : NULL;
 	if (VR_InputBonkOffered ())
@@ -2607,14 +2686,17 @@ unsigned int VR_InputMergeMeleeAttack (unsigned int buttons, qboolean isfinal)
 		vr_input_generic_melee_t identity;
 		vr_input_generic_melee_t *state = &vr_input_generic_melee[hand];
 		double age;
-		if (!state->pending)
-			continue;
 		if (native_edge)
 		{
 			if (isfinal)
+			{
 				state->pending = false;
+				state->strike_aim_until = 0;
+			}
 			continue;
 		}
+		if (!state->pending)
+			continue;
 		if (!VR_InputGenericMeleeIdentity (frame, hand, &identity, NULL) ||
 			!VR_InputGenericMeleeSameIdentity (&identity, state))
 		{
@@ -2628,6 +2710,9 @@ unsigned int VR_InputMergeMeleeAttack (unsigned int buttons, qboolean isfinal)
 			continue;
 		}
 		pulse = true;
+		if (vr_input_melee_strike_hand < 0 ||
+			state->intent_time < vr_input_generic_melee[vr_input_melee_strike_hand].intent_time)
+			vr_input_melee_strike_hand = hand;
 		if (isfinal)
 			state->pending = false;
 	}
@@ -2718,44 +2803,24 @@ static qboolean VR_InputPrepareCollisionContact (usercmd_t *pending,
 	return true;
 }
 
-static qboolean VR_InputPhysicalEdgeWithinBounds (const vec3_t grip,
-	const vec3_t base, const vec3_t tip)
-{
-	vec3_t blade;
-	VectorSubtract (tip, base, blade);
-	if (VectorLength (blade) > 32.0f || VectorLength (grip) > 96.0f ||
-		VectorLength (base) > 96.0f || VectorLength (tip) > 96.0f)
-		return false;
-	for (int axis = 0; axis < 3; ++axis)
-		if (fabsf (grip[axis] + base[axis]) > 96.0f ||
-			fabsf (grip[axis] + tip[axis]) > 96.0f)
-			return false;
-	return true;
-}
-
-static qboolean VR_InputPrepareMeleeContact (usercmd_t *pending,
+static qboolean VR_InputPrepareBonkContact (usercmd_t *pending,
 	const vrxr_frame_t *frame, int hand, const vec3_t grip, int modelindex,
 	qmodel_t *model, int skin, aliashdr_t *geometry,
-	const stockaxe_edge_t *edge, qboolean held_mesh,
 	const vec3_t body_base, const vec3_t body_tip, float mapping_yaw)
 {
-	const qboolean hrot = !held_mesh && VR_InputHrotOffered ();
 	vr_weapon_contact_t contact;
 	vrxr_device_t controller;
 	const vrxr_device_t *device;
 	const vr_input_hand_state_t *hand_state;
-	float units_per_metre, point_speed;
+	float units_per_metre, base_speed, tip_speed;
 	int weapon;
 
-	if ((!hrot && (!held_mesh ||
-		(!VR_InputPhysicalMeleeAllowed () && !VR_InputBonkPhysicalAllowed ()))) ||
+	if (!VR_InputBonkPhysicalAllowed () ||
 		!pending || !frame || hand < 0 || hand > 1 || !model || !geometry ||
-		(!held_mesh && (!edge || !edge->valid)) || !body_base || !body_tip ||
+		!body_base || !body_tip ||
 		!VR_InputWireVec (body_base) || !VR_InputWireVec (body_tip) ||
 		!frame->sample_id || frame->reference_changed ||
 		VR_WeaponMenu_IsOpenVR () || VR_WeaponCalibrationAdjustActive () ||
-		!(held_mesh ? VR_InputHeldMeleeAuthorized () :
-			VR_InputMeleeAuthorized ()) ||
 		!VR_InputMotionContextAccepted (frame) || CL_AngleLocked () ||
 		!V_TrackedSessionActive () || !VR_InputControllerAim () ||
 		!pending->vr_active || !pending->vr_handpos_relative ||
@@ -2786,45 +2851,34 @@ static qboolean VR_InputPrepareMeleeContact (usercmd_t *pending,
 	if (!isfinite (units_per_metre) || units_per_metre <= 0.0f)
 		return false;
 
+	/* Both contact endpoints and effort use the raw tracked edge. */
 	if (!VR_InputContactPointSpeed (device, body_tip, mapping_yaw,
-			units_per_metre, &point_speed))
-		return false;
-	if (held_mesh)
-	{
-		float base_speed;
-		/* Both contact endpoints and effort use the raw tracked edge. */
-		if (!VR_InputContactPointSpeed (device, body_base, mapping_yaw,
+			units_per_metre, &tip_speed) ||
+		!VR_InputContactPointSpeed (device, body_base, mapping_yaw,
 			units_per_metre, &base_speed))
-			return false;
-		point_speed = fmaxf (point_speed, base_speed);
-	}
+		return false;
 
 	memset (&contact, 0, sizeof (contact));
 	contact.flags = (hand == 0 ? VR_WEAPON_CONTACT_LEFT_VALID :
-		VR_WEAPON_CONTACT_RIGHT_VALID) | VR_WEAPON_CONTACT_IMMERSIVE_MELEE;
+		VR_WEAPON_CONTACT_RIGHT_VALID) | VR_WEAPON_CONTACT_IMMERSIVE_MELEE |
+		VR_WEAPON_CONTACT_HEAD_PRESENT;
 	contact.modelindex = modelindex;
 	contact.weapon = (float)weapon;
 	VectorCopy (grip, contact.grip[hand]);
 	VectorAdd (grip, body_base, contact.base[hand]);
 	VectorAdd (grip, body_tip, contact.tip[hand]);
-	contact.speed[hand] = point_speed;
-	if (!VR_InputBonkOffered () && !VR_InputPhysicalEdgeWithinBounds (grip, body_base, body_tip))
+	contact.speed[hand] = fmaxf (tip_speed, base_speed);
+	if (!V_TrackedMovementAngles (VR_MOVEMENT_MODE_FOLLOW_HEAD, hand,
+		contact.head_angles))
 		return false;
-	if (VR_InputBonkOffered ())
+	for (int axis = 0; axis < 3; ++axis)
 	{
-		if (!V_TrackedMovementAngles (VR_MOVEMENT_MODE_FOLLOW_HEAD, hand,
-			contact.head_angles))
+		if (!isfinite (contact.head_angles[axis]))
 			return false;
-		for (int axis = 0; axis < 3; ++axis)
-		{
-			if (!isfinite (contact.head_angles[axis]))
-				return false;
-			float angle = fmodf (contact.head_angles[axis], 360.0f);
-			if (angle >= 180.0f) angle -= 360.0f;
-			if (angle < -180.0f) angle += 360.0f;
-			contact.head_angles[axis] = angle;
-		}
-		contact.flags |= VR_WEAPON_CONTACT_HEAD_PRESENT;
+		float angle = fmodf (contact.head_angles[axis], 360.0f);
+		if (angle >= 180.0f) angle -= 360.0f;
+		if (angle < -180.0f) angle += 360.0f;
+		contact.head_angles[axis] = angle;
 	}
 	if (!VR_InputContactIsValid (&contact))
 		return false;
@@ -2852,7 +2906,7 @@ static qboolean VR_InputPrepareMeleeContact (usercmd_t *pending,
 }
 
 static qboolean VR_InputPendingContactAccepted (const usercmd_t *pending,
-	const vrxr_frame_t *frame, qboolean akimbo_accepted)
+	const vrxr_frame_t *frame)
 {
 	const int hand = vr_input_pending_contact_identity.hand;
 	const int modelindex = cl.stats[STAT_WEAPON];
@@ -2860,22 +2914,13 @@ static qboolean VR_InputPendingContactAccepted (const usercmd_t *pending,
 		VR_WEAPON_CONTACT_LEFT_VALID : VR_WEAPON_CONTACT_RIGHT_VALID;
 	const unsigned int contact_flags = pending ? pending->vr_contact.flags &
 		~VR_WEAPON_CONTACT_HEAD_PRESENT : 0;
-	const qboolean bilateral_immersive = contact_flags ==
-		(VR_WEAPON_CONTACT_LEFT_VALID | VR_WEAPON_CONTACT_RIGHT_VALID |
-		 VR_WEAPON_CONTACT_IMMERSIVE_MELEE);
 	const qboolean immersive =
 		(contact_flags & VR_WEAPON_CONTACT_IMMERSIVE_MELEE) != 0;
-	const qboolean hrot = immersive && !bilateral_immersive && VR_InputHrotOffered ();
 	vrxr_device_t controller;
 	const vrxr_device_t *device;
 	qmodel_t *model;
-	qmodel_t *selected_axe;
-	aliashdr_t *selected_geometry;
-	stockaxe_edge_t selected_edge;
-	int selected_axe_index, selected_skin;
 
-	if ((immersive && !hrot && !VR_InputPhysicalMeleeAllowed () &&
-		!VR_InputBonkPhysicalAllowed ()) ||
+	if ((immersive && !VR_InputBonkPhysicalAllowed ()) ||
 		!pending || !frame || !frame->sample_id ||
 		(immersive && frame->reference_changed) ||
 		VR_WeaponMenu_IsOpenVR () || VR_WeaponCalibrationAdjustActive () ||
@@ -2904,9 +2949,8 @@ static qboolean VR_InputPendingContactAccepted (const usercmd_t *pending,
 		!frame->devices[hand + 1].tracked ||
 		frame->devices[hand + 1].kind != VRXR_DEVICE_HAND ||
 		frame->devices[hand + 1].hand != hand ||
-		(contact_flags != hand_flag && contact_flags !=
-		(hand_flag | VR_WEAPON_CONTACT_IMMERSIVE_MELEE) &&
-		!bilateral_immersive))
+		contact_flags != (hand_flag | (immersive ?
+			VR_WEAPON_CONTACT_IMMERSIVE_MELEE : 0)))
 		return false;
 
 	model = cl.model_precache[modelindex];
@@ -2921,61 +2965,18 @@ static qboolean VR_InputPendingContactAccepted (const usercmd_t *pending,
 			sizeof (device->serial)) != 0)
 		return false;
 
-	if (bilateral_immersive)
-	{
-		const mod_akimbo_pair_recipe_t *recipe =
-			Mod_GetAkimboPairRecipe (model->name);
-		return akimbo_accepted && pending->vr_akimbo_active &&
-			pending->vr_akimbo_berserk &&
-			VR_InputAkimboMeleeAuthorized (recipe, model) &&
-			VR_InputControllerAim () && cl.stats[STAT_HEALTH] > 0 &&
-			vr_input_pending_akimbo_identity.valid &&
-			vr_input_pending_akimbo_identity.sample_id == frame->sample_id &&
-			vr_input_pending_akimbo_identity.reset_generation ==
-				vr_input_reset_generation &&
-			vr_input_pending_akimbo_identity.model == model &&
-			vr_input_pending_akimbo_identity.recipe == recipe &&
-			vr_input_pending_akimbo_identity.modelindex == modelindex &&
-			vr_input_pending_akimbo_identity.weapon ==
-				cl.stats[STAT_ACTIVEWEAPON] &&
-			V_AkimboPairReady () && VR_InputAkimboHandDevicesAccepted (frame) &&
-			frame->devices[0].kind == VRXR_DEVICE_HEAD &&
-			frame->devices[0].hand == -1 &&
-			model->extradata[PV_QUAKE1] ==
-				(byte *)vr_input_pending_contact_identity.geometry &&
-			vr_input_pending_contact_identity.skin == cl.viewent.skinnum;
-	}
-
 	if (immersive)
 	{
-		if (cl.vr_weapon_contact_profile == VR_WEAPON_CONTACT_PROFILE_QBJ3 ||
-			cl.vr_weapon_contact_profile == VR_WEAPON_CONTACT_PROFILE_ENYO ||
-			VR_InputBonkOffered ())
-		{
-			vec3_t base, tip, delta;
-			return (!VR_InputBonkOffered () ||
-				(pending->vr_contact.flags & VR_WEAPON_CONTACT_HEAD_PRESENT)) &&
-				VR_InputHeldMeleeAuthorized () &&
-				VR_InputControllerAim () && cl.stats[STAT_HEALTH] > 0 &&
-				hand == VR_InputDominantPhysicalHand () &&
-				frame->devices[0].kind == VRXR_DEVICE_HEAD &&
-				frame->devices[0].hand == -1 &&
-				VR_InputSelectedHeldMelee (&selected_axe_index,
-					&selected_axe, &selected_skin, &selected_geometry) &&
-				selected_axe_index == modelindex && selected_axe == model &&
-				selected_skin == vr_input_pending_contact_identity.skin &&
-				selected_geometry ==
-					vr_input_pending_contact_identity.geometry &&
-				V_HeldMeleeEdgeOffsets (base, tip, delta);
-		}
-		return VR_InputMeleeAuthorized () && VR_InputControllerAim () &&
-			cl.stats[STAT_HEALTH] > 0 &&
+		int selected_index, selected_skin;
+		qmodel_t *selected_model;
+		aliashdr_t *selected_geometry;
+		return (pending->vr_contact.flags & VR_WEAPON_CONTACT_HEAD_PRESENT) &&
 			hand == VR_InputDominantPhysicalHand () &&
 			frame->devices[0].kind == VRXR_DEVICE_HEAD &&
 			frame->devices[0].hand == -1 &&
-			VR_InputSelectedStockAxe (&selected_axe_index, &selected_axe,
-				&selected_skin, &selected_geometry, &selected_edge) &&
-			selected_axe_index == modelindex && selected_axe == model &&
+			VR_InputSelectedHeldMelee (&selected_index, &selected_model,
+				&selected_skin, &selected_geometry) &&
+			selected_index == modelindex && selected_model == model &&
 			selected_skin == vr_input_pending_contact_identity.skin &&
 			selected_geometry == vr_input_pending_contact_identity.geometry;
 	}
@@ -5156,15 +5157,6 @@ static qboolean VR_InputAkimboRecipeIsBerserk (
 		VR_InputAkimboRecipeIsQBJ3Fist (recipe, model);
 }
 
-static qboolean VR_InputAkimboMeleeAuthorized (
-	const mod_akimbo_pair_recipe_t *recipe, const qmodel_t *model)
-{
-	return (VR_InputAkimboRecipeIsDwell (recipe, model) &&
-		VR_InputDwellMeleeAuthorized ()) ||
-		(VR_InputAkimboRecipeIsQBJ3Fist (recipe, model) &&
-		VR_InputQBJ3MeleeAuthorized ());
-}
-
 static qboolean VR_InputAkimboGameplayAccepted (const vrxr_frame_t *frame)
 {
 	return frame && frame->sample_id && frame->focused && frame->should_render &&
@@ -5368,153 +5360,7 @@ static qboolean VR_InputPendingAkimboAccepted (const usercmd_t *pending,
 qboolean VR_InputSuppressBonkAttack (const usercmd_t *cmd)
 {
 	return cmd && VR_InputBonkPhysicalAllowed () &&
-		VR_InputPendingContactAccepted (&cl.pendingcmd, GL_OpenXRFrame (), false);
-}
-
-qboolean VR_InputSuppressHrotAttack (const usercmd_t *cmd)
-{
-	return cmd && !cmd->impulse && VR_InputHrotOffered () &&
-		(cmd->vr_contact.flags & VR_WEAPON_CONTACT_IMMERSIVE_MELEE) &&
-		VR_InputPendingContactAccepted (&cl.pendingcmd, GL_OpenXRFrame (), false);
-}
-
-qboolean VR_InputSuppressProfileMeleeAttack (usercmd_t *cmd)
-{
-	const vrxr_frame_t *frame = GL_OpenXRFrame ();
-	const int profile = cl.vr_weapon_contact_profile;
-	qboolean pair;
-	if (!cmd || !(cmd->vr_contact.flags & VR_WEAPON_CONTACT_IMMERSIVE_MELEE) ||
-		(profile != VR_WEAPON_CONTACT_PROFILE_QBJ3 &&
-		 profile != VR_WEAPON_CONTACT_PROFILE_ENYO &&
-		 profile != VR_WEAPON_CONTACT_PROFILE_DWELL))
-		return false;
-	pair = cmd->vr_akimbo_active && cmd->vr_akimbo_berserk &&
-		VR_InputPendingAkimboAccepted (&cl.pendingcmd, frame);
-	if (cmd->impulse || !VR_InputPhysicalMeleeAllowed () ||
-		memcmp (&cmd->vr_contact, &cl.pendingcmd.vr_contact, sizeof (cmd->vr_contact)) ||
-		!VR_InputPendingContactAccepted (&cl.pendingcmd, frame, pair))
-	{
-		memset (&cmd->vr_contact, 0, sizeof (cmd->vr_contact));
-		return false;
-	}
-	if (pair)
-		cmd->buttons &= ~(1u << 4);
-	return true;
-}
-
-static qboolean VR_InputPrepareBerserkAkimboContact (usercmd_t *pending,
-	const vrxr_frame_t *frame, int dominant)
-{
-	vr_weapon_contact_t contact;
-	qmodel_t *model;
-	const mod_akimbo_pair_recipe_t *recipe;
-	const int modelindex = cl.stats[STAT_WEAPON];
-	const int weapon = cl.stats[STAT_ACTIVEWEAPON];
-	const aliashdr_t *geometry;
-	qboolean dwell_pair;
-	float presentation_yaw, mapping_yaw, units_per_metre;
-
-	if (!VR_InputPhysicalMeleeAllowed () ||
-		!pending || !frame || !frame->sample_id || frame->reference_changed ||
-		dominant < 0 || dominant > 1 ||
-		vr_input_contact_discontinuity ||
-		VR_WeaponMenu_IsOpenVR () || VR_WeaponCalibrationAdjustActive () ||
-		!VR_InputControllerAim () || cl.stats[STAT_HEALTH] <= 0 ||
-		!VR_InputSelectedAkimboModel (&model, NULL, &recipe) ||
-		!VR_InputAkimboMeleeAuthorized (recipe, model) ||
-		!VR_InputPendingAkimboAccepted (pending, frame) ||
-		!VR_InputAkimboHandDevicesAccepted (frame) ||
-		!frame->devices[0].valid || !frame->devices[0].tracked ||
-		frame->devices[0].kind != VRXR_DEVICE_HEAD ||
-		frame->devices[0].hand != -1 || modelindex < 1 ||
-		modelindex >= MAX_MODELS || weapon < 0 ||
-		weapon > (int)VR_INPUT_WIRE_MAX ||
-		!V_TrackedPresentationYaw (&presentation_yaw) ||
-		!V_TrackedMappingYaw (&mapping_yaw))
-		return false;
-	dwell_pair = VR_InputAkimboRecipeIsDwell (recipe, model);
-
-	geometry = (const aliashdr_t *)model->extradata[PV_QUAKE1];
-	if (!geometry || model != cl.viewent.model ||
-		modelindex != cl.stats[STAT_WEAPON] ||
-		vr_input_pending_akimbo_identity.sample_id != frame->sample_id ||
-		vr_input_pending_akimbo_identity.model != model ||
-		vr_input_pending_akimbo_identity.recipe != recipe ||
-		!V_AkimboPairReady ())
-		return false;
-
-	units_per_metre = V_VRUnitsPerMetre ();
-	if (!isfinite (units_per_metre) || units_per_metre <= 0.0f)
-		return false;
-
-	memset (&contact, 0, sizeof (contact));
-	contact.flags = VR_WEAPON_CONTACT_LEFT_VALID |
-		VR_WEAPON_CONTACT_RIGHT_VALID | VR_WEAPON_CONTACT_IMMERSIVE_MELEE;
-	contact.modelindex = modelindex;
-	contact.weapon = (float)weapon;
-	for (int hand = 0; hand < 2; ++hand)
-	{
-		vrxr_device_t controller;
-		const vrxr_device_t *device = &controller;
-		vec3_t grip, hand_angles, model_angles;
-		vec3_t render_base = {0.0f, 0.0f, 0.0f}, render_tip;
-		vec3_t body_base, body_tip;
-		float base_speed, tip_speed;
-		if (!VR_LocomotionControllerDevice (frame, hand, &controller) ||
-			!VR_InputHandAccepted (frame, hand) || !device->valid ||
-			!device->tracked || device->kind != VRXR_DEVICE_HAND ||
-			device->hand != hand ||
-			!V_TrackedHandBodyOffset (hand, grip) ||
-			!V_TrackedPresentationHandAngles (hand, hand_angles) ||
-			!V_AkimboModelAngles (model->name, hand, hand_angles, model_angles) ||
-			!(dwell_pair ? V_AkimboDwellEdgeOffsets (hand, model_angles,
-				render_base, render_tip) :
-				V_AkimboTransformAnchor (hand, model_angles, render_tip)) ||
-			!VR_InputRenderOffsetToBody (render_base, presentation_yaw,
-				mapping_yaw, body_base) ||
-			!VR_InputRenderOffsetToBody (render_tip, presentation_yaw,
-				mapping_yaw, body_tip))
-			return false;
-
-		/* Physical sweep endpoints and effort both use the raw tracked edge;
-		 * the paired presentation offset belongs only to the visible model. */
-		if (!VR_InputContactPointSpeed (device, body_base, mapping_yaw,
-			units_per_metre, &base_speed) ||
-			!VR_InputContactPointSpeed (device, body_tip, mapping_yaw,
-			units_per_metre, &tip_speed) ||
-			!VR_InputPhysicalEdgeWithinBounds (grip, body_base, body_tip))
-			return false;
-
-		VectorCopy (grip, contact.grip[hand]);
-		VectorAdd (grip, body_base, contact.base[hand]);
-		VectorAdd (grip, body_tip, contact.tip[hand]);
-		contact.speed[hand] = base_speed > tip_speed ? base_speed : tip_speed;
-	}
-	if (!VR_InputContactIsValid (&contact))
-		return false;
-
-	pending->vr_contact = contact;
-	vr_input_pending_contact_identity.sample_id = frame->sample_id;
-	vr_input_pending_contact_identity.model = model;
-	vr_input_pending_contact_identity.modelindex = modelindex;
-	vr_input_pending_contact_identity.weapon = weapon;
-	vr_input_pending_contact_identity.hand = dominant;
-	vr_input_pending_contact_identity.role = vr_input_hands[dominant].role;
-	vr_input_pending_contact_identity.profile = vr_input_hands[dominant].profile;
-	vr_input_pending_contact_identity.device_hand =
-		frame->devices[dominant + 1].hand;
-	vr_input_pending_contact_identity.skin = cl.viewent.skinnum;
-	vr_input_pending_contact_identity.geometry = geometry;
-	vr_input_pending_contact_identity.reset_generation =
-		vr_input_reset_generation;
-	strncpy (vr_input_pending_contact_identity.model_name, model->name,
-		sizeof (vr_input_pending_contact_identity.model_name) - 1);
-	vr_input_pending_contact_identity.model_name[
-		sizeof (vr_input_pending_contact_identity.model_name) - 1] = '\0';
-	memcpy (vr_input_pending_contact_identity.serial,
-		frame->devices[dominant + 1].serial,
-		sizeof (vr_input_pending_contact_identity.serial));
-	return true;
+		VR_InputPendingContactAccepted (&cl.pendingcmd, GL_OpenXRFrame ());
 }
 
 static void VR_InputPreparePrivatePose (usercmd_t *pending, int dominant,
@@ -5546,23 +5392,6 @@ static void VR_InputPreparePrivatePose (usercmd_t *pending, int dominant,
 		VectorCopy (pending->vr_akimbo_angles[dominant], pending->vr_handrot);
 		pending->vr_handpos_relative = true;
 		pending->vr_active = true;
-		if (frame && vr_input_pending_akimbo_identity.valid &&
-			vr_input_pending_akimbo_identity.sample_id == frame->sample_id &&
-			VR_InputAkimboRecipeIsBerserk (
-				vr_input_pending_akimbo_identity.recipe,
-				vr_input_pending_akimbo_identity.model) &&
-			V_AkimboPairReady ())
-		{
-			if (vr_input_contact_discontinuity)
-			{
-				/* This inactive command resets contact history before the pair
-				 * path returns, so the next sample cannot bridge a yaw rebase. */
-				VR_InputClearPendingContactRecord (pending);
-			}
-			else
-				(void)VR_InputPrepareBerserkAkimboContact (pending, frame,
-					dominant);
-		}
 		return;
 	}
 
@@ -5575,11 +5404,9 @@ static void VR_InputPreparePrivatePose (usercmd_t *pending, int dominant,
 		return;
 	VectorCopy (world_muzzle, raw_world_muzzle);
 
-	/* Exact blade admission is separate from the shared calibrated command pose. */
-	axe_candidate = VR_InputMeleeAuthorized () &&
-		VR_InputSelectedStockAxe (&axe_modelindex, &axe_model, &axe_skin,
-			&axe_geometry, &axe_edge);
-	held_candidate = !axe_candidate && VR_InputHeldMeleeAuthorized () &&
+	axe_candidate = VR_InputSelectedStockAxe (&axe_modelindex, &axe_model, &axe_skin,
+		&axe_geometry, &axe_edge);
+	held_candidate = !axe_candidate && VR_InputGestureMeleeActive () &&
 		VR_InputSelectedHeldMelee (&axe_modelindex, &axe_model,
 			&axe_skin, &axe_geometry);
 	if (axe_candidate || held_candidate)
@@ -5674,17 +5501,16 @@ static void VR_InputPreparePrivatePose (usercmd_t *pending, int dominant,
 		VR_InputClearPendingContactRecord (pending);
 		return;
 	}
-	if ((contact_model || axe_candidate || held_candidate) &&
+	if ((contact_model || (held_candidate && VR_InputBonkOffered ())) &&
 		vr_input_contact_discontinuity)
 	{
 		/* An inactive contact in this accepted command resets the server's
 		 * previous pose; the next physical sample starts a new sweep. */
 		return;
 	}
-	if ((axe_candidate || held_candidate) && melee_edge_valid)
-		VR_InputPrepareMeleeContact (pending, frame, dominant, grip,
+	if (held_candidate && melee_edge_valid && VR_InputBonkOffered ())
+		VR_InputPrepareBonkContact (pending, frame, dominant, grip,
 			axe_modelindex, axe_model, axe_skin, axe_geometry,
-			held_candidate ? NULL : &axe_edge, held_candidate,
 			melee_body_base, melee_body_tip, melee_mapping_yaw);
 	else if (contact_model)
 		VR_InputPrepareCollisionContact (pending, GL_OpenXRFrame (), dominant,
@@ -6102,7 +5928,6 @@ void VR_InputMove (usercmd_t *pending)
 	VR_InputPrepareThrow (frame, dominant);
 	for (int hand = 0; hand < 2; ++hand)
 		VR_InputPrepareGenericMelee (frame, hand);
-	VR_InputRecordMeleeTrail ();
 }
 
 void VR_InputApplyPending (usercmd_t *cmd)
@@ -6172,8 +5997,7 @@ void VR_InputApplyPending (usercmd_t *cmd)
 	else
 		VR_InputClearPendingAkimboRecord (&cl.pendingcmd);
 	if (private_pose_accepted &&
-		VR_InputPendingContactAccepted (&cl.pendingcmd, frame,
-			akimbo_pose_accepted))
+		VR_InputPendingContactAccepted (&cl.pendingcmd, frame))
 		cmd->vr_contact = cl.pendingcmd.vr_contact;
 	else
 		VR_InputClearPendingContactRecord (&cl.pendingcmd);

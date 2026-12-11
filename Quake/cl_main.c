@@ -4088,9 +4088,8 @@ void CL_SendCmd (void)
 			cmd.buttons &= ~1u;
 	}
 
-	/* Final attack ownership follows the admitted physical contact after CSQC. */
-	if (VR_InputSuppressBonkAttack (&cmd) || VR_InputSuppressHrotAttack (&cmd) ||
-		VR_InputSuppressProfileMeleeAttack (&cmd))
+	/* Bonk's movement gesture owns the attack after CSQC validation. */
+	if (VR_InputSuppressBonkAttack (&cmd))
 		cmd.buttons &= ~BUTTON_ATTACK;
 
 	if (cls.signon == SIGNONS)

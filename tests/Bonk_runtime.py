@@ -153,7 +153,7 @@ class FanBoundary(gdb.Breakpoint):
 
 
 outcomes = OutcomeBoundary('SV_VRDirectMeleeOutcome', internal=True)
-fans = FanBoundary('SV_BonkHammerWhiffTrace', internal=True)
+fans = FanBoundary('SV_BonkHammerSwingTrace', internal=True)
 
 
 class RememberCounter(gdb.Breakpoint):
@@ -215,7 +215,7 @@ run('set $c->cmd.vr_contact.head_angles[1] = 90')
 assert integer('SV_VRMeleeSuppressNativeTrigger($c,$p,&$c->cmd)')
 print('BONK_ACTUAL_DECODE_HEAD_EQUALITY_PASSED')
 
-# Actual target contact/damage at all three original tiers.
+# Native fan damage at all three motion tiers, outside the visible model sweep.
 run('set $target = ED_Alloc()')
 run('set $target->v.takedamage = 1')
 run('set $target->v.solid = 2')
@@ -227,19 +227,20 @@ for field in ('th_pain', 'th_die'):
 vec('$target->v.mins', (-2, -2, -2))
 vec('$target->v.maxs', (2, 2, 2))
 vec('$target->v.size', (4, 4, 4))
-vec('$target->v.origin', (body[0] + 29, body[1], body[2] + 22))
+vec('$target->v.origin', (body[0] + 104, body[1], body[2] + 16))
 run('call (void)SV_LinkEdict($target,0)')
 for speed, tier, damage in ((.6, .2, 30), (1, 2, 80), (2.1, 4, 200)):
     reset()
     run('set $target->v.health = 1000')
     process(1, 24, speed)
     process(2, 30, speed)
+    assert number('$target->v.health') == 1000, 'damage ran before the gesture settled'
+    process(3, 30, 0)
     assert abs(number('$target->v.health') - (1000 - damage)) < .01, ('tier damage', tier, number('$target->v.health'))
-    assert abs(number('$c->private_vr_direct_melee_tier[0]') - tier) < .001
     assert abs(number('$cool->_float - (float)qcvm->time') - .4) < .001
     assert vector('$p->v.v_angle') == [11, 17, 3], 'temporary player angles leaked'
     health = number('$target->v.health')
-    process(3, 30, speed)
+    process(4, 30, speed)
     assert number('$target->v.health') == health, 'same victim hit twice'
 print('BONK_NATIVE_THREE_TIERS_DAMAGE_COOLDOWN_PASSED')
 
@@ -265,11 +266,11 @@ for grounded in (True, False):
         assert not integer('SV_BonkHammerAttackReady($p)')
 print('BONK_NATIVE_GROUND_AIR_WHIFFS_HEAD_FACING_PASSED')
 
-# Low first outcome locks the tier even when a later distinct victim sees high effort.
+# One native fan can hit two distinct foes at the same earned tier.
 reset()
 run('set $target->v.solid = 2')
 run('set $target->v.health = 1000')
-vec('$target->v.origin', (body[0] + 29, body[1] - 10, body[2] + 22))
+vec('$target->v.origin', (body[0] + 24, body[1] - 6, body[2] + 16))
 run('call (void)SV_LinkEdict($target,0)')
 run('set $target2 = ED_Alloc()')
 run('set $target2->v.takedamage = 1')
@@ -283,15 +284,15 @@ for field in ('th_pain', 'th_die'):
 vec('$target2->v.mins', (-2, -2, -2))
 vec('$target2->v.maxs', (2, 2, 2))
 vec('$target2->v.size', (4, 4, 4))
-vec('$target2->v.origin', (body[0] + 35, body[1] + 10, body[2] + 22))
+vec('$target2->v.origin', (body[0] + 24, body[1] + 6, body[2] + 16))
 run('call (void)SV_LinkEdict($target2,0)')
 process(1, 24, .6)
 process(2, 30, .6)
+before = len(outcome_calls)
+process(3, 30, 0)
 assert number('$target->v.health') == 970
-process(3, 36, 3)
-assert number('$target2->v.health') == 970, 'second victim upgraded first-outcome tier'
-assert abs(number('$c->private_vr_direct_melee_tier[0]') - .2) < .001
-assert integer('$c->private_vr_direct_melee_hit_count[0]') == 2
+assert number('$target2->v.health') == 970
+assert len(outcome_calls) == before + 1, 'native fan ran more than once'
 for name in ('$target', '$target2'):
     run('set %s->v.solid = 0' % name)
     run('call (void)SV_LinkEdict(%s,0)' % name)
@@ -454,29 +455,32 @@ run('set sv_vr_axe_trace_scope.mode = 3')
 run('set sv_vr_axe_trace_scope.client = $c')
 run('set sv_vr_axe_trace_scope.player = $p')
 run('set sv_vr_axe_trace_scope.function = qcvm->xfunction')
+vec('sv_vr_axe_trace_scope.bonk_aim', vector('$p->v.v_angle'))
+run('set $native_trace = SV_Move(*$start,vec3_origin,vec3_origin,*$end,0,$p)')
 for site in (13531, 13547, 13578, 13616, 13649):
     run('set qcvm->xstatement = %d' % site)
-    assert integer('SV_BonkHammerWhiffTrace($p,0,*$start,*$end,$trace)')
-    assert number('$trace->fraction') == 1 and integer('$trace->ent == qcvm->edicts')
+    assert integer('SV_BonkHammerSwingTrace($p,0,*$start,*$end,$trace)')
+    assert abs(number('$trace->fraction - $native_trace.fraction')) < .0001
+    assert integer('$trace->ent == $native_trace.ent')
 for site in (13530, 13532, 13648, 13650):
     run('set qcvm->xstatement = %d' % site)
     run('set $trace->fraction = .375')
-    assert not integer('SV_BonkHammerWhiffTrace($p,0,*$start,*$end,$trace)')
+    assert not integer('SV_BonkHammerSwingTrace($p,0,*$start,*$end,$trace)')
     assert number('$trace->fraction') == .375
 run('set qcvm->xstatement = 13531')
-assert not integer('SV_BonkHammerWhiffTrace(qcvm->edicts,0,*$start,*$end,$trace)')
-assert not integer('SV_BonkHammerWhiffTrace($p,1,*$start,*$end,$trace)')
+assert not integer('SV_BonkHammerSwingTrace(qcvm->edicts,0,*$start,*$end,$trace)')
+assert not integer('SV_BonkHammerSwingTrace($p,1,*$start,*$end,$trace)')
 run('set qcvm->xfunction = &qcvm->functions[471]')
-assert not integer('SV_BonkHammerWhiffTrace($p,0,*$start,*$end,$trace)'), 'nested floor leaf got forced miss'
+assert not integer('SV_BonkHammerSwingTrace($p,0,*$start,*$end,$trace)'), 'nested floor leaf got forced miss'
 run('call (void)SV_VRStockAxeClearTraceScope()')
 run('set qcvm->xfunction = &qcvm->functions[470]')
-assert not integer('SV_BonkHammerWhiffTrace($p,0,*$start,*$end,$trace)'), 'desktop root got forced miss'
+assert not integer('SV_BonkHammerSwingTrace($p,0,*$start,*$end,$trace)'), 'desktop root got forced miss'
 run('set qcvm->xfunction = $saved_function')
 run('set qcvm->xstatement = $saved_statement')
 run('set pr_global_struct->self = $saved_self')
 print('BONK_NATIVE_TRACE_BOUNDARY_AND_TEMPORARY_STATE_PASSED')
 assert not restore_errors, restore_errors
-assert sum(outcome_calls) >= 17, ('native outcomes were not exercised', outcome_calls)
+assert sum(outcome_calls) >= 16, ('native outcomes were not exercised', outcome_calls)
 print('BONK_QUEUE_BASELINE_FIRST_HIT_AND_SETTLED_WHIFF_EXACTLY_ONCE_PASSED')
 
 
@@ -506,7 +510,7 @@ class InvalidateAfterNative(gdb.FinishBreakpoint):
 
 class InvalidationBoundary(gdb.Breakpoint):
     def stop(self):
-        if integer('fnum') == 471:
+        if integer('fnum') == 470:
             InvalidateAfterNative(gdb.newest_frame(), internal=True)
         return False
 
@@ -514,26 +518,27 @@ class InvalidationBoundary(gdb.Breakpoint):
 reset()
 run('set $target->v.solid = 2')
 run('set $target->v.health = 1000')
-vec('$target->v.origin', (body[0] + 29, body[1], body[2] + 22))
+vec('$target->v.origin', (body[0] + 104, body[1], body[2] + 16))
 run('call (void)SV_LinkEdict($target,0)')
 process(1, 24, .6)
-# Produce the second command through the codec, but retain it for an invalidated callback.
-run('set $source->vr_contact.speed[0] = .6')
+process(2, 30, .6)
+# Produce the settled command through the codec, but retain it for an invalidated callback.
+run('set $source->vr_contact.speed[0] = 0')
 vec('$source->vr_contact.base[0]', (30, -16, 22))
 vec('$source->vr_contact.tip[0]', (30, 16, 22))
 run('set $buf->cursize = 0')
 run('call (void)CL_WritePrivateUsercmd($buf,$source,4,0)')
 run('set net_message = *$buf')
 run('call (void)MSG_BeginReading()')
-assert integer('SV_ReadPrivateUsercmd($decoded,2,4,0)')
+assert integer('SV_ReadPrivateUsercmd($decoded,3,4,0)')
 assert integer('SV_QueuePrivateCommand($c,$decoded,realtime)')
 boundary = InvalidationBoundary('PR_ExecuteProgram', internal=True)
 before = remember.count
-assert not integer('SV_VRContactDrainQueued($p,$c,2)'), 'genuine callback owner loss admitted command tail'
+assert not integer('SV_VRContactDrainQueued($p,$c,3)'), 'genuine callback owner loss admitted command tail'
 boundary.delete()
 assert number('$target->v.health') == 970, 'native damage rolled back after owner loss'
-assert remember.count == before and integer('$c->private_vr_contact_last_sequence') == 2
-assert number('$c->private_vr_contact_previous.base[0][0]') == 24, 'invalid callback advanced baseline'
+assert remember.count == before and integer('$c->private_vr_contact_last_sequence') == 3
+assert number('$c->private_vr_contact_previous.base[0][0]') == 30, 'invalid callback advanced baseline'
 assert not restore_errors, restore_errors
 assert not integer('sv_vr_axe_trace_scope.active')
 print('BONK_REAL_NATIVE_CALLBACK_OWNER_INVALIDATION_REJECTED_PASSED')

@@ -79,7 +79,7 @@ int main (int argc, char **argv)
 	frame.should_render = true;
 	VR_InputClear (); reset_events ();
 	VR_InputCommands (&frame); VR_InputCommands (&frame);
-	assert (!VR_InputPhysicalMeleeAllowed () && VR_InputBonkPhysicalAllowed ());
+	assert (VR_InputBonkPhysicalAllowed ());
 	for (int mode = 0; mode < 3; ++mode)
 	{
 		set_cvar ("vr_movement_mode", mode);
@@ -89,10 +89,10 @@ int main (int argc, char **argv)
 		cl.pendingcmd = (usercmd_t){0};
 		cl.pendingcmd.vr_active = cl.pendingcmd.vr_handpos_relative = true;
 		vec3_t grip = {8, 0, 22}, base = {0, -16, 0}, tip = {0, 16, 0};
-		assert (VR_InputPrepareMeleeContact (&cl.pendingcmd, &frame, 1, grip, 1, &model, 0, &geometry, NULL, true, base, tip, fixture_turn_yaw));
+		assert (VR_InputPrepareBonkContact (&cl.pendingcmd, &frame, 1, grip, 1, &model, 0, &geometry, base, tip, fixture_turn_yaw));
 		assert (cl.pendingcmd.vr_contact.flags == (2 | 4 | 8));
 		near_motion (cl.pendingcmd.vr_contact.head_angles[YAW], 75);
-		assert (VR_InputPendingContactAccepted (&cl.pendingcmd, &frame, false));
+		assert (VR_InputPendingContactAccepted (&cl.pendingcmd, &frame));
 		usercmd_t cmd = {0};
 		cmd.viewangles[YAW] = 75 + mode * 60;
 		cmd.forwardmove = -177; cmd.sidemove = 33; cmd.upmove = -19;
@@ -117,11 +117,6 @@ int main (int argc, char **argv)
 	cl.protocol_qsvr = 0;
 	assert (!VR_InputBonkPhysicalAllowed ());
 	assert (VR_InputMergeMeleeAttack (BUTTON_ATTACK, true) == BUTTON_ATTACK);
-	for (unsigned profile = 1; profile <= 7; ++profile)
-	{
-		cl.vr_weapon_contact_profile = profile;
-		assert (!VR_InputPhysicalMeleeAllowed ());
-	}
 	cl.protocol_qsvr = QSVR_PROTOCOL_PINNED;
 	cl.vr_weapon_contact_profile = VR_WEAPON_CONTACT_PROFILE_ENYO;
 	cl.vr_weapon_contact_mode = VR_WEAPON_CONTACT_CAP_MELEE;
@@ -130,17 +125,10 @@ int main (int argc, char **argv)
 	geometry.numtris = enyo_recipe.source_triangles;
 	geometry.numframes = enyo_recipe.frames;
 	frame.sample_id++;
-	cl.pendingcmd = (usercmd_t){.vr_active=true, .vr_handpos_relative=true};
-	vec3_t grip = {8, 0, 22}, base = {0, -12, 0}, tip = {0, 12, 0};
-	assert (VR_InputPhysicalMeleeAllowed ());
-	assert (VR_InputPrepareMeleeContact (&cl.pendingcmd, &frame, 1, grip, 1, &model, 0,
-		&geometry, NULL, true, base, tip, fixture_turn_yaw));
-	assert (cl.pendingcmd.vr_contact.flags ==
-		(VR_WEAPON_CONTACT_IMMERSIVE_MELEE | VR_WEAPON_CONTACT_RIGHT_VALID));
-	usercmd_t enyo_cmd = cl.pendingcmd;
-	assert (VR_InputSuppressProfileMeleeAttack (&enyo_cmd));
+	assert (!VR_InputBonkPhysicalAllowed ());
+	assert (VR_InputGestureMeleeActive ());
+	assert (VR_InputMergeMeleeAttack (BUTTON_ATTACK, true) == 0);
 	cl.vr_weapon_contact_mode = 0;
-	assert (!VR_InputSuppressProfileMeleeAttack (&enyo_cmd));
 	assert (VR_InputGestureMeleeActive ());
 	puts ("BONK_INPUT_HEAD_POSTTURN_THREE_MODES_GATES_TRIGGER_PRESERVATION_PASSED");
 	return 0;
