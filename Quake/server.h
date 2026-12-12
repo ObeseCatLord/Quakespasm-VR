@@ -557,8 +557,8 @@ extern cvar_t sv_coop_weapon_targetfix;
 extern cvar_t sv_coop_pickup_targetlog;
 extern cvar_t sv_coop_pickup_targetfix;
 extern cvar_t sv_coop_pickup_targetfix_classes;
-extern cvar_t sv_coop_ammo_respawn;
-extern cvar_t sv_coop_ammo_respawn_time;
+extern cvar_t sv_coop_supply_respawn;
+extern cvar_t sv_coop_supply_respawn_time;
 extern cvar_t sv_coop_progression_item_respawn;
 extern cvar_t sv_coop_progression_item_respawn_time;
 extern cvar_t sv_coop_progression_item_respawn_classes;
@@ -576,6 +576,7 @@ qboolean SV_CoopFeatureEnabled (const cvar_t *feature, qboolean modern_default);
 qboolean SV_ShouldSuppressCoopTelefrag (edict_t *trigger, edict_t *other);
 void SV_DispatchCSQCPMoveImpacts (edict_t *mover, int mover_number,
 	edict_t *const *contacts, const int *contact_numbers, int contact_count);
+qboolean SV_IsPlainCoopSupplyMapEntity (edict_t *pickup);
 qboolean SV_CoopPickupTouch (edict_t *pickup, edict_t *player);
 qboolean SV_CoopPickupUseTargets (edict_t *pickup, edict_t *player, qboolean *called);
 qboolean SV_CoopSelectSpawnPoint (edict_t *player, int *spawnprog);

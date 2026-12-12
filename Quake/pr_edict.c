@@ -83,6 +83,7 @@ edict_t *ED_Alloc (void)
 	{
 		assert (e->free && !e->retain_count);
 		memset (&e->v, 0, qcvm->progs->entityfields * 4);
+		e->coop_plain_supply = false;
 		e->free = false;
 
 		// pop HEAD
@@ -163,6 +164,7 @@ FIXME: walk all entities and NULL out references to this entity
 */
 void ED_Free (edict_t *ed)
 {
+	ed->coop_plain_supply = false;
 	if (qcvm == &sv.qcvm)
 		SV_CoopRespawnCancelBorrowedPolicy (NULL, ed);
 	if (ed->free)
@@ -966,6 +968,8 @@ ED_Write
 For savegames
 =============
 */
+static const char ed_coop_plain_supply_key[] = "_coop_plain_supply";
+
 static qboolean ED_SavegameSinkWrite (savegame_sink_t *sink, const char *data,
 	size_t length)
 {
@@ -1085,6 +1089,8 @@ static qboolean ED_WriteToSinkInternal (savegame_sink_t *sink, edict_t *ed)
 			continue;
 
 		name = PR_GetString (d->s_name);
+		if (!strcmp (name, ed_coop_plain_supply_key))
+			continue; // reserved for the native provenance marker
 		j = strlen (name);
 		if (j > 1 && name[j - 2] == '_')
 			continue; // skip _x, _y, _z vars
@@ -1110,6 +1116,10 @@ static qboolean ED_WriteToSinkInternal (savegame_sink_t *sink, edict_t *ed)
 		if (!ED_SavegameSinkPrintf (sink, "\"alpha\" \"%f\"\n", ENTALPHA_TOSAVE (ed->alpha)))
 			return false;
 	// johnfitz
+
+	if (qcvm == &sv.qcvm && ed->coop_plain_supply &&
+		!ED_SavegameSinkPrintf (sink, "\"%s\" \"1\"\n", ed_coop_plain_supply_key))
+		return false;
 
 	return ED_SavegameSinkPrintf (sink, "}\n");
 }
@@ -1676,6 +1686,7 @@ static const char *ED_ParseEdictInternal (const char *data, edict_t *ent, bool s
 	init = false;
 
 	// clear it
+	ent->coop_plain_supply = false; // older saves omit the marker
 	if (ent != qcvm->edicts) // hack, this way never clear edict 0 = world
 		memset (&ent->v, 0, qcvm->progs->entityfields * 4);
 
@@ -1730,6 +1741,9 @@ static const char *ED_ParseEdictInternal (const char *data, edict_t *ent, bool s
 		// and are immediately discarded by quake, except for some specific keywords...
 		if (keyname[0] == '_')
 		{
+			if (saved_references && qcvm == &sv.qcvm &&
+				!strcmp (keyname, ed_coop_plain_supply_key) && NUM_FOR_EDICT (ent) >= qcvm->reserved_edicts)
+				ent->coop_plain_supply = !strcmp (com_token, "1");
 			if (qcvm == &sv.qcvm && ent == qcvm->edicts &&
 				!strcmp (keyname, "_skyroom"))
 				SV_SetupSkyRoom (com_token);
@@ -1929,6 +1943,9 @@ void ED_LoadFromFile (const char *data)
 			inhibit++;
 			continue;
 		}
+
+		if (qcvm == &sv.qcvm && ent != qcvm->edicts && !ent->free)
+			ent->coop_plain_supply = SV_IsPlainCoopSupplyMapEntity (ent);
 
 		// look for the spawn function
 		//

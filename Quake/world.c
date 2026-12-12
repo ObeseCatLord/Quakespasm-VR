@@ -840,12 +840,247 @@ static qboolean SV_IsAmmoClassname (const char *classname)
 		!q_strcasecmp (classname, "item_plasma");
 }
 
-static qboolean SV_IsCoopAmmoRespawnCandidate (edict_t *pickup, edict_t *player)
+typedef enum
 {
-	return coop.value && SV_CoopFeatureEnabled (&sv_coop_ammo_respawn, true) &&
-		SV_IsCoopInventoryClient (player) && pickup && !pickup->free &&
-		pickup->v.solid == SOLID_TRIGGER && pickup->v.classname &&
-		SV_IsAmmoClassname (PR_GetString (pickup->v.classname));
+	COOP_SUPPLY_UNKNOWN,
+	COOP_SUPPLY_REGEN,
+	COOP_SUPPLY_REMOVE,
+	COOP_SUPPLY_ITEM_STATE
+} sv_coop_supply_program_t;
+
+typedef struct
+{
+	sv_coop_supply_program_t program;
+	string_t classname, model;
+	func_t touch, use, think;
+	float nextthink;
+	vec3_t origin;
+} sv_coop_supply_touch_t;
+
+static qboolean SV_IsArmorSupply (const char *classname)
+{
+	return !q_strcasecmp (classname, "item_armor1") ||
+		!q_strcasecmp (classname, "item_armor2") ||
+		!q_strcasecmp (classname, "item_armorInv") ||
+		!q_strcasecmp (classname, "item_armor_shard") ||
+		!q_strcasecmp (classname, "item_armor_light") ||
+		!q_strcasecmp (classname, "item_armor_heavy");
+}
+
+static qboolean SV_IsSupplyClass (const char *classname)
+{
+	return SV_IsAmmoClassname (classname) || SV_IsArmorSupply (classname) ||
+		!q_strcasecmp (classname, "item_health");
+}
+
+static const eval_t *SV_CoopSupplyField (edict_t *pickup, const char *name, int type)
+{
+	const ddef_t *def = ED_FindField (name);
+	if (!def || (def->type & ~DEF_SAVEGLOBAL) != type)
+		return NULL;
+	return GetEdictFieldValue (pickup, def->ofs);
+}
+
+static qboolean SV_CoopSupplyHasProperties (edict_t *pickup, qboolean map_spawn)
+{
+	static const char *const links[] = {
+		"targetname", "targetname2", "target", "target2", "target3", "target4",
+		"killtarget", "movewith", "parent"
+	};
+	static const char *const policy[] = {
+		"wait", "count", "ritem", "respawndelay", "respawncount",
+		"respawn_count", "respawn_trig", "cost", "item_expired", "touchedvoid"
+	};
+	const eval_t *field;
+
+	for (size_t i = 0; i < countof (links); ++i)
+		if (SV_CoopTargetStringField (pickup, links[i], NULL))
+			return true;
+	for (size_t i = 0; i < countof (policy); ++i)
+	{
+		field = SV_CoopSupplyField (pickup, policy[i], ev_float);
+		if (field && field->_float != 0)
+			return true;
+	}
+	field = SV_CoopSupplyField (pickup, "progspawnlist", ev_string);
+	if (field && *PR_GetString (field->string))
+		return true;
+	field = SV_CoopSupplyField (pickup, "progspawnlist", ev_entity);
+	if (field && field->edict)
+		return true;
+	/* AD can fill in a default respawn_time when it initializes the pickup.
+	 * Only its mapper-supplied value is evidence of a custom item policy. */
+	field = SV_CoopSupplyField (pickup, "respawn_time", ev_float);
+	return map_spawn && ((field && field->_float != 0) || *PR_GetString (pickup->v.message) ||
+		*PR_GetString (pickup->v.model) || pickup->v.touch || pickup->v.use || pickup->v.think ||
+		SV_CoopTargetStringField (pickup, "mdl", NULL));
+}
+
+static sv_coop_supply_program_t SV_CoopSupplyProgram (void);
+
+static qboolean SV_CoopSupplyFlagsOrdinary (edict_t *pickup, const char *classname)
+{
+	int allowed = SPAWNFLAG_NOT_EASY | SPAWNFLAG_NOT_MEDIUM |
+		SPAWNFLAG_NOT_HARD | SPAWNFLAG_NOT_DEATHMATCH;
+	const float flags = pickup->v.spawnflags;
+
+	/* Small health and large ammo boxes are standard. Megahealth uses its
+	 * own native overheal/rotation rules. Other bits can control scripting. */
+	if (!q_strcasecmp (classname, "item_health") || SV_IsAmmoClassname (classname))
+		allowed |= 1;
+	if (!isfinite (flags) || flags < 0 || flags > (allowed | 2) || flags != (int)flags)
+		return false;
+	/* A_LID is cosmetic on AD shell and nail boxes. item_respawn restores
+	 * the attachment through the original native item state callback. */
+	if (((int)flags & 2) && (!q_strcasecmp (classname, "item_shells") ||
+		!q_strcasecmp (classname, "item_spikes")) &&
+		SV_CoopSupplyProgram () == COOP_SUPPLY_ITEM_STATE)
+		allowed |= 2;
+	return !((int)flags & ~allowed);
+}
+
+qboolean SV_IsPlainCoopSupplyMapEntity (edict_t *pickup)
+{
+	const char *classname = PR_GetString (pickup->v.classname);
+	return SV_IsSupplyClass (classname) &&
+		SV_CoopSupplyFlagsOrdinary (pickup, classname) &&
+		!SV_CoopSupplyHasProperties (pickup, true);
+}
+
+static sv_coop_supply_program_t SV_CoopSupplyProgram (void)
+{
+	static const struct
+	{
+		sv_coop_supply_program_t program;
+		byte sha256[32];
+	} programs[] = {
+		/* Quake id1 1.06. */
+		{COOP_SUPPLY_REGEN, {
+			0xf9, 0xa2, 0xd6, 0x4e, 0x84, 0xa6, 0x53, 0x02,
+			0x81, 0xc0, 0x16, 0xf1, 0xa5, 0x55, 0x79, 0x24,
+			0x37, 0x0f, 0xdd, 0x9a, 0x1a, 0x10, 0xeb, 0x6e,
+			0x78, 0x5d, 0x49, 0x13, 0x52, 0xff, 0xac, 0xf0}},
+		/* Alkaline 1.2. */
+		{COOP_SUPPLY_REGEN, {
+			0x8c, 0x74, 0x25, 0xde, 0x5a, 0xc4, 0x4b, 0x26,
+			0xf8, 0x3c, 0x3d, 0xbe, 0x30, 0x92, 0x9f, 0x08,
+			0x47, 0xc0, 0x7d, 0x28, 0x4e, 0x92, 0xf7, 0xae,
+			0x72, 0x65, 0x00, 0x90, 0x4c, 0xbd, 0x25, 0x37}},
+		/* Quoth 2.x distributions. */
+		{COOP_SUPPLY_REGEN, {
+			0x02, 0x8e, 0xe9, 0x57, 0xdf, 0x11, 0xe1, 0x2c,
+			0x26, 0xc6, 0xbb, 0x8b, 0xcf, 0x2f, 0x58, 0xe4,
+			0xb0, 0x99, 0xa5, 0x97, 0x97, 0xb7, 0x8b, 0xee,
+			0xbb, 0xce, 0x65, 0xa4, 0xf4, 0x1d, 0x4c, 0xc6}},
+		{COOP_SUPPLY_REGEN, {
+			0x98, 0x8a, 0xea, 0x92, 0x95, 0x97, 0x2e, 0x13,
+			0xbc, 0x2b, 0x7c, 0xea, 0xbf, 0x2c, 0x72, 0xe4,
+			0xed, 0xa5, 0xe3, 0xff, 0x09, 0x50, 0x90, 0x70,
+			0x1b, 0xeb, 0x65, 0xf6, 0x97, 0x64, 0x7a, 0x96}},
+		/* AD 1.80 and Peril 3.0. */
+		{COOP_SUPPLY_ITEM_STATE, {
+			0xf3, 0xc4, 0x21, 0x82, 0x16, 0xea, 0x0d, 0x3b,
+			0x00, 0xdb, 0x35, 0xee, 0xf9, 0xe7, 0x29, 0x45,
+			0xee, 0x66, 0x87, 0x00, 0x6b, 0x3e, 0x82, 0xc3,
+			0x7e, 0xa2, 0xae, 0x33, 0xa0, 0xee, 0xa9, 0x22}},
+		{COOP_SUPPLY_ITEM_STATE, {
+			0x5e, 0x69, 0xfe, 0xce, 0x92, 0xfb, 0x43, 0x23,
+			0x60, 0x9c, 0x8e, 0x12, 0x09, 0xa3, 0x9e, 0xec,
+			0xf4, 0xf7, 0x0c, 0x31, 0x61, 0xae, 0x17, 0xbe,
+			0xb5, 0x30, 0x63, 0xfe, 0x3e, 0x06, 0xc3, 0x40}},
+		/* Mjolnir Keep program. */
+		{COOP_SUPPLY_ITEM_STATE, {
+			0x37, 0x78, 0x3b, 0x40, 0x19, 0x02, 0x7d, 0x2f,
+			0xe2, 0x4f, 0x68, 0x69, 0x5a, 0x4a, 0x02, 0xeb,
+			0xf0, 0xd7, 0xef, 0x24, 0x8a, 0x71, 0x82, 0xcc,
+			0x0e, 0x9c, 0x31, 0x0a, 0xfc, 0x26, 0x11, 0x14}},
+	};
+
+	if (SV_QBJ3TwinNailgunProgramLoaded () || SV_HrotSickleProgramLoaded () ||
+		SV_DwellBerserkAkimboProgramLoaded ())
+		return COOP_SUPPLY_REMOVE;
+	for (size_t i = 0; i < countof (programs); ++i)
+		if (!memcmp (qcvm->progssha256, programs[i].sha256, sizeof (programs[i].sha256)))
+			return programs[i].program;
+	return COOP_SUPPLY_UNKNOWN;
+}
+
+static func_t SV_CoopSupplyFunction (const char *name)
+{
+	const dfunction_t *func = ED_FindFunction (name);
+	if (!func || func->first_statement <= 0 ||
+		func->first_statement >= qcvm->progs->numstatements || func->numparms)
+		return 0;
+	return (func_t)(func - qcvm->functions);
+}
+
+static qboolean SV_CoopSupplyEnabled (void)
+{
+	return coop.value && !deathmatch.value && !sv_coop_classic.value &&
+		SV_CoopFeatureEnabled (&sv_coop_supply_respawn, true);
+}
+
+static qboolean SV_CoopSupplyModelMatches (edict_t *pickup,
+	sv_coop_supply_program_t program, string_t model)
+{
+	const char *modelname = PR_GetString (model);
+	const string_t stored = SV_CoopTargetStringField (pickup,
+		program == COOP_SUPPLY_REMOVE ? "wad" : "mdl", NULL);
+	return stored && *modelname && !strcmp (PR_GetString (stored), modelname);
+}
+
+static void SV_CaptureCoopSupply (edict_t *pickup, edict_t *player,
+	sv_coop_supply_touch_t *before)
+{
+	const char *classname, *callback;
+	sv_coop_supply_program_t program;
+	func_t touch;
+	int modelindex;
+
+	memset (before, 0, sizeof (*before));
+	if (!pickup->coop_plain_supply || !SV_CoopSupplyEnabled () ||
+		!SV_IsCoopInventoryClient (player) || pickup->v.owner ||
+		!pickup->v.model || !isfinite (pickup->v.modelindex) ||
+		pickup->v.modelindex < 1 || pickup->v.modelindex >= MAX_MODELS)
+		return;
+	classname = PR_GetString (pickup->v.classname);
+	if (!SV_IsSupplyClass (classname) || !SV_CoopSupplyFlagsOrdinary (pickup, classname) ||
+		SV_CoopSupplyHasProperties (pickup, false))
+		return;
+	modelindex = (int)pickup->v.modelindex;
+	if (modelindex != pickup->v.modelindex || !sv.model_precache[modelindex] ||
+		strcmp (sv.model_precache[modelindex], PR_GetString (pickup->v.model)))
+		return;
+	program = SV_CoopSupplyProgram ();
+	if (program == COOP_SUPPLY_UNKNOWN && !SV_IsAmmoClassname (classname))
+		return;
+	callback = SV_IsAmmoClassname (classname) ? "ammo_touch" :
+		SV_IsArmorSupply (classname) ? "armor_touch" : "health_touch";
+	if (program == COOP_SUPPLY_ITEM_STATE)
+	{
+		const eval_t *touch2 = SV_CoopSupplyField (pickup, "touch2", ev_function);
+		const func_t expected_touch = SV_CoopSupplyFunction (callback);
+		if (!expected_touch || !touch2 || touch2->function != expected_touch)
+			return;
+		callback = "item_touch";
+	}
+	touch = SV_CoopSupplyFunction (callback);
+	if (!q_strcasecmp (classname, "item_armor_shard") &&
+		program == COOP_SUPPLY_REGEN && pickup->v.touch == SV_CoopSupplyFunction ("shard_touch"))
+		touch = (func_t)pickup->v.touch;
+	if (!touch || pickup->v.touch != touch ||
+		!SV_CoopSupplyModelMatches (pickup, program, pickup->v.model) ||
+		(program == COOP_SUPPLY_REMOVE &&
+		 pickup->v.use != SV_CoopSupplyFunction ("ItemUse")))
+		return;
+	before->program = program;
+	before->classname = pickup->v.classname;
+	before->model = pickup->v.model;
+	before->touch = touch;
+	before->use = pickup->v.use;
+	before->think = pickup->v.think;
+	before->nextthink = pickup->v.nextthink;
+	VectorCopy (pickup->v.origin, before->origin);
 }
 
 static qboolean SV_IsCoopProgressionRespawnCandidate (edict_t *pickup,
@@ -859,6 +1094,8 @@ static qboolean SV_IsCoopProgressionRespawnCandidate (edict_t *pickup,
 		pickup->v.solid != SOLID_TRIGGER || !pickup->v.classname)
 		return false;
 	classname = PR_GetString (pickup->v.classname);
+	if (SV_IsSupplyClass (classname))
+		return false;
 	return SV_ClassnameMatchesList (classname,
 		sv_coop_progression_item_respawn_classes.string) ||
 		q_strcasestr (classname, "suit") || q_strcasestr (classname, "scuba") ||
@@ -884,34 +1121,99 @@ static qboolean SV_CoopPickupHasPendingThink (edict_t *pickup)
 		!SV_CoopPickupFuncIsNull (pickup->v.think);
 }
 
-static void SV_ScheduleCoopPickupRespawn (edict_t *pickup, float respawn_time,
-	const char *reason, func_t restore_touch, func_t restore_use)
+static qboolean SV_CoopPickupRespawnDeadline (float respawn_time, float *nextthink)
 {
-	dfunction_t *regen;
-	double delay, deadline;
-	float nextthink;
+	double deadline;
 
-	if (!pickup || pickup->free || pickup->v.solid == SOLID_TRIGGER ||
-		!isfinite (respawn_time) || !isfinite (qcvm->time) || !qcvm->progs ||
-		!(regen = ED_FindFunction ("SUB_regen")) || regen->numparms != 0 ||
-		regen->first_statement <= 0 ||
-		regen->first_statement >= qcvm->progs->numstatements)
-		return;
-	delay = respawn_time < 1.0f ? 1.0 : (double)respawn_time;
-	deadline = (double)qcvm->time + delay;
-	if (!isfinite (deadline) || deadline < -(double)FLT_MAX ||
-		deadline > (double)FLT_MAX || !isfinite (nextthink = (float)deadline) ||
-		SV_CoopPickupHasPendingThink (pickup))
-		return;
+	if (!isfinite (respawn_time) || !isfinite (qcvm->time))
+		return false;
+	deadline = qcvm->time + fmax (1.0, respawn_time);
+	if (!isfinite (deadline) || deadline > FLT_MAX || deadline < -FLT_MAX)
+		return false;
+	*nextthink = (float)deadline;
+	return isfinite (*nextthink) && *nextthink > qcvm->time;
+}
+
+static void SV_ApplyCoopPickupRespawn (edict_t *pickup, func_t regen,
+	float deadline, func_t restore_touch, func_t restore_use)
+{
 	if (restore_touch && SV_CoopPickupFuncIsNull (pickup->v.touch))
 		pickup->v.touch = restore_touch;
 	if (restore_use && SV_CoopPickupFuncIsNull (pickup->v.use))
 		pickup->v.use = restore_use;
 	pickup->v.model = 0;
-	pickup->v.think = (func_t)(regen - qcvm->functions);
-	pickup->v.nextthink = nextthink;
+	pickup->v.think = regen;
+	pickup->v.nextthink = deadline;
+}
+
+static void SV_ScheduleCoopPickupRespawn (edict_t *pickup, float respawn_time,
+	const char *reason, func_t restore_touch, func_t restore_use)
+{
+	float deadline;
+	func_t regen;
+
+	if (!pickup || pickup->free || pickup->v.solid == SOLID_TRIGGER ||
+		!qcvm->progs || !(regen = SV_CoopSupplyFunction ("SUB_regen")) ||
+		!SV_CoopPickupRespawnDeadline (respawn_time, &deadline) ||
+		SV_CoopPickupHasPendingThink (pickup))
+		return;
+	SV_ApplyCoopPickupRespawn (pickup, regen, deadline, restore_touch, restore_use);
 	Con_DPrintf ("%s: scheduled %s in %.1f seconds\n", reason,
-		pickup->v.classname ? PR_GetString (pickup->v.classname) : "pickup", delay);
+		pickup->v.classname ? PR_GetString (pickup->v.classname) : "pickup",
+		deadline - qcvm->time);
+}
+
+static void SV_FinishCoopSupply (edict_t *pickup, const sv_coop_supply_touch_t *before)
+{
+	func_t regen;
+	float deadline;
+	const qboolean item_state = before->program == COOP_SUPPLY_ITEM_STATE;
+
+	if (!before->touch || pickup->free || !pickup->coop_plain_supply ||
+		!SV_CoopSupplyEnabled () || pickup->v.classname != before->classname ||
+		pickup->v.solid != SOLID_NOT || *PR_GetString (pickup->v.model) || pickup->v.owner ||
+		(!item_state && !VectorCompare (pickup->v.origin, before->origin)) ||
+		SV_CoopSupplyHasProperties (pickup, false) ||
+		!SV_CoopSupplyModelMatches (pickup, before->program, before->model) ||
+		!SV_CoopPickupRespawnDeadline (sv_coop_supply_respawn_time.value, &deadline))
+		return;
+
+	if (before->program == COOP_SUPPLY_REMOVE)
+	{
+		const func_t remove = SV_CoopSupplyFunction ("SUB_Remove");
+		/* These pinned programs retire both ordinary items and exhausted
+		 * counted items this way. Capture excluded counts before the touch. */
+		if (!remove || pickup->v.think != remove ||
+			pickup->v.nextthink != (float)qcvm->time ||
+			!SV_CoopPickupFuncIsNull (pickup->v.touch) ||
+			!SV_CoopPickupFuncIsNull (pickup->v.use))
+			return;
+	}
+	else if (item_state)
+	{
+		const eval_t *estate = SV_CoopSupplyField (pickup, "estate", ev_float);
+		const eval_t *reset = SV_CoopSupplyField (pickup, "estate_reset", ev_function);
+		const func_t expected_reset = SV_CoopSupplyFunction ("item_reset");
+		/* item_off leaves the old periodic item-think parked. If QC started
+		 * its own prespawn or changed the deadline, it still owns the item. */
+		if (!estate || estate->_float != 2.0f || !expected_reset ||
+			!reset || reset->function != expected_reset ||
+			pickup->v.touch != before->touch || pickup->v.use != before->use ||
+			(SV_CoopPickupHasPendingThink (pickup) &&
+			 (pickup->v.think != SV_CoopSupplyFunction ("item_thinkloop") ||
+			  pickup->v.think != before->think || pickup->v.nextthink != before->nextthink)))
+			return;
+	}
+	else if (SV_CoopPickupHasPendingThink (pickup) ||
+		pickup->v.touch != before->touch || pickup->v.use != before->use)
+		return;
+
+	regen = SV_CoopSupplyFunction (item_state ? "item_respawn" : "SUB_regen");
+	if (!regen)
+		return;
+	SV_ApplyCoopPickupRespawn (pickup, regen, deadline, before->touch, before->use);
+	Con_DPrintf ("sv_coop_supply_respawn: scheduled %s in %.1f seconds\n",
+		PR_GetString (before->classname), deadline - qcvm->time);
 }
 
 #define SV_COOP_SHARED_ALL_BITS (-1)
@@ -3071,11 +3373,12 @@ static void SV_TouchLinks (edict_t *ent)
 		edict_t *touch = EDICT_NUM (list[i]);
 		qboolean coop_inventory_client, shared_pickup, shared_touch_sync;
 		qboolean direct_weapon_touch, weapon_targetfix, pickup_targetfix;
-		qboolean targetlog, ammo_respawn, progression_respawn;
+		qboolean targetlog, progression_respawn;
 		qboolean capture_inventory, target_accepted, target_called;
 		int declared_weapon_bits;
 		sv_coop_shared_inventory_t shared_before, shared_after, shared_declared;
 		sv_coop_target_state_t targets_before;
+		sv_coop_supply_touch_t supply_before;
 		func_t pickup_touch, pickup_use;
 
 		// Touch only live triggers that still overlap the entity.
@@ -3104,7 +3407,7 @@ static void SV_TouchLinks (edict_t *ent)
 		weapon_targetfix = weapon_targetfix && targets_before.has_any;
 		pickup_targetfix = pickup_targetfix && targets_before.has_any;
 		targetlog = targetlog && targets_before.has_any;
-		ammo_respawn = SV_IsCoopAmmoRespawnCandidate (touch, ent);
+		SV_CaptureCoopSupply (touch, ent, &supply_before);
 		progression_respawn = SV_IsCoopProgressionRespawnCandidate (touch, ent);
 		pickup_touch = touch->v.touch;
 		pickup_use = touch->v.use;
@@ -3172,9 +3475,7 @@ static void SV_TouchLinks (edict_t *ent)
 		if (targetlog && !touch->free && touch->v.solid == SOLID_TRIGGER &&
 			SV_CoopTargetStateUnchanged (touch, &targets_before))
 			SV_LogCoopPickupTargets (touch, ent, "still has unchanged targets");
-		if (ammo_respawn)
-			SV_ScheduleCoopPickupRespawn (touch, sv_coop_ammo_respawn_time.value,
-				"sv_coop_ammo_respawn", pickup_touch, pickup_use);
+		SV_FinishCoopSupply (touch, &supply_before);
 		if (progression_respawn)
 			SV_ScheduleCoopPickupRespawn (touch,
 				sv_coop_progression_item_respawn_time.value,

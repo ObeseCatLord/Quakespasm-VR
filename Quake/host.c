@@ -99,8 +99,8 @@ cvar_t sv_coop_weapon_targetfix = {"sv_coop_weapon_targetfix", "-1", CVAR_ARCHIV
 cvar_t sv_coop_pickup_targetlog = {"sv_coop_pickup_targetlog", "0", CVAR_NONE};
 cvar_t sv_coop_pickup_targetfix = {"sv_coop_pickup_targetfix", "0", CVAR_NONE};
 cvar_t sv_coop_pickup_targetfix_classes = {"sv_coop_pickup_targetfix_classes", "", CVAR_NONE};
-cvar_t sv_coop_ammo_respawn = {"sv_coop_ammo_respawn", "-1", CVAR_ARCHIVE | CVAR_NOTIFY | CVAR_SERVERINFO};
-cvar_t sv_coop_ammo_respawn_time = {"sv_coop_ammo_respawn_time", "30", CVAR_NOTIFY | CVAR_SERVERINFO};
+cvar_t sv_coop_supply_respawn = {"sv_coop_supply_respawn", "1", CVAR_ARCHIVE | CVAR_NOTIFY | CVAR_SERVERINFO};
+cvar_t sv_coop_supply_respawn_time = {"sv_coop_supply_respawn_time", "30", CVAR_ARCHIVE | CVAR_NOTIFY | CVAR_SERVERINFO};
 cvar_t sv_coop_progression_item_respawn = {"sv_coop_progression_item_respawn", "-1", CVAR_ARCHIVE | CVAR_NOTIFY | CVAR_SERVERINFO};
 cvar_t sv_coop_progression_item_respawn_time = {"sv_coop_progression_item_respawn_time", "5", CVAR_NOTIFY | CVAR_SERVERINFO};
 cvar_t sv_coop_progression_item_respawn_classes = {"sv_coop_progression_item_respawn_classes", "item_jboots item_jboots_timed item_artifact_envirosuit item_artifact_wetsuit item_artifact_airtank item_artifact_divingsuit", CVAR_NOTIFY | CVAR_SERVERINFO};
@@ -458,10 +458,10 @@ void Host_InitLocal (void)
 	Cvar_RegisterVariable (&sv_coop_pickup_targetlog);
 	Cvar_RegisterVariable (&sv_coop_pickup_targetfix);
 	Cvar_RegisterVariable (&sv_coop_pickup_targetfix_classes);
-	Cvar_RegisterVariable (&sv_coop_ammo_respawn);
-	Cvar_SetCallback (&sv_coop_ammo_respawn, Host_Callback_Notify);
-	Cvar_RegisterVariable (&sv_coop_ammo_respawn_time);
-	Cvar_SetCallback (&sv_coop_ammo_respawn_time, Host_Callback_Notify);
+	Cvar_RegisterVariable (&sv_coop_supply_respawn);
+	Cvar_SetCallback (&sv_coop_supply_respawn, Host_Callback_Notify);
+	Cvar_RegisterVariable (&sv_coop_supply_respawn_time);
+	Cvar_SetCallback (&sv_coop_supply_respawn_time, Host_Callback_Notify);
 	Cvar_RegisterVariable (&sv_coop_progression_item_respawn);
 	Cvar_SetCallback (&sv_coop_progression_item_respawn, Host_Callback_Notify);
 	Cvar_RegisterVariable (&sv_coop_progression_item_respawn_time);

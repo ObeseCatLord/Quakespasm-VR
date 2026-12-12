@@ -84,6 +84,7 @@ typedef struct edict_s
 
 	float		 freetime; /* sv.time when the object was freed */
 	qboolean	 free;
+	qboolean	 coop_plain_supply; /* classified from the map before QuakeC spawn */
 	unsigned int retain_count; /* prevents slot reuse while C code retains this edict */
 
 	entvars_t v; /* C exported fields from progs */

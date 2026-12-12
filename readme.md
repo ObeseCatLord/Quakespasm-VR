@@ -43,9 +43,18 @@ runtime in their settings.
 
 ## Co-op Features
 
-Streamlined co-op is enabled by default, which include respawning ammo,
-no friendly fire, shared keys, and the ability to teleport on other players.
-Set `sv_coop_classic 1` on the server
+Streamlined co-op is enabled by default, with respawning supplies, friendly fire
+disabled, shared keys, and teleporting to other players.
+
+- `sv_coop_supply_respawn` defaults to `1` for ordinary ammo, health, and armor
+  pickups. Set it to `0` to turn off supplemental supply respawn.
+- `sv_coop_supply_respawn_time` sets the delay in seconds. The default is `30`.
+- `sv_coop_classic 1` overrides the supply setting and blocks new supplemental
+  respawns. Timers already scheduled can finish.
+
+Mapper-controlled pickups, megahealth, and the mod's own timers follow native
+rules. Saves made before this feature gain the new supply behavior on the next
+map load.
 
 
 ### VR controllers
