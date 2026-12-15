@@ -94,12 +94,23 @@ static inline mod_browser_layout_t ModBrowser_Layout (void)
 enum
 {
 	MOD_BROWSER_CONTROL_NONE = -1,
-	MOD_BROWSER_CONTROL_TAB = 0,	 /* Installed <-> Downloads */
-	MOD_BROWSER_CONTROL_REFRESH = 1, /* Scan installed / refresh catalogue */
-	MOD_BROWSER_CONTROL_SEARCH = 2,	 /* Filter box, opens the on-screen keyboard */
+	/* List view, controls row then filter box. */
+	MOD_BROWSER_CONTROL_INSTALLED = 0, /* Installed tab */
+	MOD_BROWSER_CONTROL_DOWNLOADS = 1, /* Downloads (catalogue) tab */
+	MOD_BROWSER_CONTROL_REFRESH = 2,   /* Scan installed / refresh catalogue */
+	MOD_BROWSER_CONTROL_CLOSE = 3,	   /* Back: leave Downloads, or close the menu */
+	MOD_BROWSER_CONTROL_SEARCH = 4,	   /* Filter box, opens the on-screen keyboard */
+	MOD_BROWSER_CONTROL_FIRST = MOD_BROWSER_CONTROL_INSTALLED,
+	MOD_BROWSER_CONTROL_LAST = MOD_BROWSER_CONTROL_SEARCH,
+	/* Details view (its own namespace). */
 	MOD_BROWSER_CONTROL_CONFIRM = 2, /* Details: confirm install */
 	MOD_BROWSER_CONTROL_BACK = 3,	 /* Details: back, or cancel while installing */
 };
+
+/* Controls row: Installed | Downloads | Refresh | Back. */
+#define MOD_BROWSER_TAB_INSTALLED_RIGHT 87
+#define MOD_BROWSER_TAB_DOWNLOADS_RIGHT 171
+#define MOD_BROWSER_REFRESH_RIGHT		243
 
 #define MOD_BROWSER_DETAIL_BUTTON_Y		 182
 #define MOD_BROWSER_DETAIL_BUTTON_HEIGHT 10
@@ -121,13 +132,21 @@ static inline mod_browser_control_rect_t ModBrowser_ControlRect (int control)
 	const mod_browser_layout_t layout = ModBrowser_Layout ();
 	mod_browser_control_rect_t r = {0, -1, 0, -1};
 
+	if (control >= MOD_BROWSER_CONTROL_INSTALLED && control <= MOD_BROWSER_CONTROL_CLOSE)
+		r.top = layout.controls_y, r.bottom = layout.controls_y + layout.row_height - 1;
 	switch (control)
 	{
-	case MOD_BROWSER_CONTROL_TAB:
-		r.left = 12, r.right = 175, r.top = layout.controls_y, r.bottom = layout.controls_y + layout.row_height - 1;
+	case MOD_BROWSER_CONTROL_INSTALLED:
+		r.left = 12, r.right = MOD_BROWSER_TAB_INSTALLED_RIGHT;
+		break;
+	case MOD_BROWSER_CONTROL_DOWNLOADS:
+		r.left = MOD_BROWSER_TAB_INSTALLED_RIGHT + 1, r.right = MOD_BROWSER_TAB_DOWNLOADS_RIGHT;
 		break;
 	case MOD_BROWSER_CONTROL_REFRESH:
-		r.left = 176, r.right = layout.list_right, r.top = layout.controls_y, r.bottom = layout.controls_y + layout.row_height - 1;
+		r.left = MOD_BROWSER_TAB_DOWNLOADS_RIGHT + 1, r.right = MOD_BROWSER_REFRESH_RIGHT;
+		break;
+	case MOD_BROWSER_CONTROL_CLOSE:
+		r.left = MOD_BROWSER_REFRESH_RIGHT + 1, r.right = layout.list_right;
 		break;
 	case MOD_BROWSER_CONTROL_SEARCH:
 		r.left = 12, r.right = layout.list_right, r.top = layout.search_box_y, r.bottom = layout.search_box_y + 23;
@@ -136,10 +155,10 @@ static inline mod_browser_control_rect_t ModBrowser_ControlRect (int control)
 	return r;
 }
 
-/* Controls below the list: tab, refresh and the filter box. */
+/* Controls below the list: tabs, refresh, back and the filter box. */
 static inline int ModBrowser_ControlAt (int x, int y)
 {
-	for (int control = MOD_BROWSER_CONTROL_TAB; control <= MOD_BROWSER_CONTROL_SEARCH; ++control)
+	for (int control = MOD_BROWSER_CONTROL_FIRST; control <= MOD_BROWSER_CONTROL_LAST; ++control)
 		if (ModBrowser_InControlRect (ModBrowser_ControlRect (control), x, y))
 			return control;
 	return MOD_BROWSER_CONTROL_NONE;

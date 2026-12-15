@@ -554,6 +554,20 @@ int VR_InputDominantPhysicalHand (void)
 	return VR_InputPhysicalHandForRole (VR_INPUT_ROLE_RIGHT);
 }
 
+/* Interaction profile (VRXR_PROFILE_*) of the controller in the dominant hand,
+ * else the other hand, for button prompts; -1 when no controller is known. */
+int VR_InputControllerProfile (void)
+{
+	static const int roles[2] = {VR_INPUT_ROLE_RIGHT, VR_INPUT_ROLE_LEFT};
+	for (int i = 0; i < 2; ++i)
+	{
+		const int hand = VR_InputPhysicalHandForRole (roles[i]);
+		if (hand >= 0 && hand < 2 && vr_input_hands[hand].identity_valid)
+			return vr_input_hands[hand].profile;
+	}
+	return -1;
+}
+
 void VR_InputTriggerHaptic (int logical_role, float duration_seconds, float amplitude)
 {
 	if (!vr_haptic.value ||

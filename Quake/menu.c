@@ -134,6 +134,49 @@ static int			  m_vr_pointer_x = -1;
 static int			  m_vr_pointer_y = -1;
 static enum m_state_e m_vr_pointer_state = m_none;
 
+/* Button prompts follow the input in use: the VR controller's own button
+ * names (by interaction profile), a connected gamepad, or keyboard and mouse.
+ * In VR every on-screen control is also a laser target. */
+typedef enum
+{
+	M_PROMPT_SELECT,
+	M_PROMPT_BACK,
+} m_prompt_action_t;
+
+static const char *M_PromptKey (m_prompt_action_t action)
+{
+	if (V_TrackedSessionActive ())
+	{
+		if (action == M_PROMPT_SELECT)
+			return "Trigger";
+		switch (VR_InputControllerProfile ())
+		{
+		case VRXR_PROFILE_TOUCH:
+		case VRXR_PROFILE_INDEX:
+		case VRXR_PROFILE_FRAME:
+			return "B";
+		default:
+			return "Menu";
+		}
+	}
+	if (joy_active_controller)
+		return action == M_PROMPT_SELECT ? "Enter/A" : "Esc/B";
+	return action == M_PROMPT_SELECT ? "Enter/click" : "Esc";
+}
+
+/* "<select key>: <select>  <back key>: <back>", either half optional. */
+static const char *M_PromptLine (const char *select, const char *back)
+{
+	static char line[64];
+	if (select && back)
+		q_snprintf (line, sizeof (line), "%s: %s  %s: %s", M_PromptKey (M_PROMPT_SELECT), select, M_PromptKey (M_PROMPT_BACK), back);
+	else if (select)
+		q_snprintf (line, sizeof (line), "%s: %s", M_PromptKey (M_PROMPT_SELECT), select);
+	else
+		q_snprintf (line, sizeof (line), "%s: %s", M_PromptKey (M_PROMPT_BACK), back ? back : "back");
+	return line;
+}
+
 static int scrollbar_x;
 static int scrollbar_y;
 static int scrollbar_size;
@@ -6306,21 +6349,29 @@ static void M_Mods_RefreshCatalogue (void)
 	AddonCatalog_Refresh ();
 }
 
+static void M_Mods_Back (void);
+
 /* All shortcuts and pointer controls reuse the same native actions. */
 static void M_Mods_ActivateControl (int control)
 {
 	const addon_catalog_state_t state = AddonCatalog_State ();
-	if (control == 0)
+	switch (control)
 	{
+	case MOD_BROWSER_CONTROL_INSTALLED:
+	case MOD_BROWSER_CONTROL_DOWNLOADS:
+	{
+		const qboolean catalogue = control == MOD_BROWSER_CONTROL_DOWNLOADS;
+		if (catalogue == mods_catalogue_view)
+			return;
 		if (mods_catalogue_view && (state == ADDON_CATALOG_REFRESHING || state == ADDON_CATALOG_INSTALLING))
 			AddonCatalog_Cancel ();
-		M_Mods_SetCatalogue (!mods_catalogue_view);
+		M_Mods_SetCatalogue (catalogue);
 		if (mods_catalogue_view && state == ADDON_CATALOG_IDLE)
 			M_Mods_RefreshCatalogue ();
 		S_LocalSound ("misc/menu1.wav");
+		break;
 	}
-	else if (control == 1)
-	{
+	case MOD_BROWSER_CONTROL_REFRESH:
 		if (state == ADDON_CATALOG_REFRESHING || state == ADDON_CATALOG_INSTALLING)
 			return;
 		if (mods_catalogue_view)
@@ -6328,6 +6379,10 @@ static void M_Mods_ActivateControl (int control)
 		else
 			M_Mods_RefreshInstalled ();
 		S_LocalSound ("misc/menu2.wav");
+		break;
+	case MOD_BROWSER_CONTROL_CLOSE:
+		M_Mods_Back ();
+		break;
 	}
 }
 
@@ -6554,9 +6609,7 @@ static void M_Mods_Draw (cb_context_t *cbx)
 		M_PrintWhite (cbx, 16, 144, line);
 		M_PrintWhite (cbx, 16, 152, mods_catalogue_approved.verified ?
 			"Package verified by catalogue." : "UNVERIFIED: unsigned; no digest.");
-		M_PrintWhite (cbx, 16, 160, installing ?
-			(vr ? "Menu/secondary: cancel and return" : "Esc/B: cancel and return") :
-			(vr ? "Trigger: install  Menu/secondary: back" : "Enter/A: install  Esc/B: back"));
+		M_PrintWhite (cbx, 16, 160, installing ? M_PromptLine (NULL, "cancel and return") : M_PromptLine ("install", "back"));
 		if (installing)
 		{
 			const float raw = AddonCatalog_Progress ();
@@ -6595,12 +6648,26 @@ static void M_Mods_Draw (cb_context_t *cbx)
 
 	{
 		const int hover = M_Mods_PointerControl ();
-		const char *tab = mods_catalogue_view ? (vr ? "Offhand <: installed" : "Installed: Tab/L3") :
-			(vr ? "Offhand >: downloads" : "Downloads: Tab/L3");
-		const char *refresh = mods_catalogue_view ? (vr ? "Trigger: refresh" : "Refresh: X/F1") :
-			(vr ? "Trigger: scan" : "Scan: X/F1");
-		M_Mods_DrawButton (cbx, 12, layout.controls_y, 164, CHARACTER_SIZE, 4, hover == MOD_BROWSER_CONTROL_TAB, tab);
-		M_Mods_DrawButton (cbx, 176, layout.controls_y, 136, CHARACTER_SIZE, 8, hover == MOD_BROWSER_CONTROL_REFRESH, refresh);
+		static const char *const labels[] = {"Installed", "Downloads", NULL, NULL};
+		for (int control = MOD_BROWSER_CONTROL_INSTALLED; control <= MOD_BROWSER_CONTROL_CLOSE; ++control)
+		{
+			const mod_browser_control_rect_t r = ModBrowser_ControlRect (control);
+			const int w = r.right - r.left + 1;
+			const char *label = labels[control];
+			qboolean active = false;
+			if (control == MOD_BROWSER_CONTROL_REFRESH)
+				label = mods_catalogue_view ? "Refresh" : "Scan";
+			else if (control == MOD_BROWSER_CONTROL_CLOSE)
+				label = mods_catalogue_view ? "Back" : "Close";
+			else
+				active = (control == MOD_BROWSER_CONTROL_DOWNLOADS) == mods_catalogue_view;
+			M_Mods_DrawButton (cbx, r.left, r.top, w - 1, CHARACTER_SIZE, (w - 1 - (int)strlen (label) * CHARACTER_SIZE) / 2,
+				hover == control || active, label);
+			/* The open tab keeps an underline so it reads as selected even
+			 * while the pointer is elsewhere. */
+			if (active)
+				Draw_Fill (cbx, r.left, r.bottom, w - 1, 1, 192, 1.0f);
+		}
 	}
 
 	for (int i = 0; i < mods_height; ++i)
@@ -6640,7 +6707,7 @@ static void M_Mods_Draw (cb_context_t *cbx)
 				M_PrintScroll (cbx, MENU_LABEL_X, layout.list_top, 32 * CHARACTER_SIZE,
 					AddonCatalog_Message (), 0.0, true);
 			else
-				M_PrintWhite (cbx, MENU_LABEL_X, layout.list_top, vr ? "Aim at Refresh + trigger." : "F1/X or click Refresh to download.");
+				M_PrintWhite (cbx, MENU_LABEL_X, layout.list_top, vr ? "Aim at Refresh + trigger." : "F1/X or click Refresh.");
 		}
 		else
 			M_PrintWhite (cbx, MENU_LABEL_X, layout.list_top, mods_search[0] ? "No installed mods match." : "No installed mods found.");
@@ -6661,15 +6728,31 @@ static void M_Mods_Draw (cb_context_t *cbx)
 	M_Mouse_UpdateListCursor (&mods_cursor, 12, layout.list_right, layout.list_top, layout.row_height, mods_height, first_mod);
 	/* Register the labelled controls with the common hover gate so the VR
 	 * pointer can activate them as well as an ordinary mouse click. */
-	for (int control = MOD_BROWSER_CONTROL_TAB; control <= MOD_BROWSER_CONTROL_SEARCH; ++control)
+	for (int control = MOD_BROWSER_CONTROL_FIRST; control <= MOD_BROWSER_CONTROL_LAST; ++control)
 		M_Mods_RegisterControl (ModBrowser_ControlRect (control), control);
-	M_PrintWhite (cbx, 16, layout.search_box_y + 24, vr ? "Trigger: select  Menu/secondary: back" : "Enter/A: select  Esc/B: back");
+	M_PrintWhite (cbx, 16, layout.search_box_y + 24, M_PromptLine (mods_catalogue_view ? "details" : "play", "back"));
 	if (num_mods > 0)
 		Draw_Character (cbx, MENU_CURSOR_X, layout.list_top + (mods_cursor - first_mod) * layout.row_height, 12 + ((int)(realtime * 4) & 1));
 	if (num_mods > MAX_MODS_ON_SCREEN)
 		M_DrawScrollbar (cbx, ModBrowser_ScrollbarX (MENU_SCROLLBAR_X, CHARACTER_SIZE, M_MenuCanvasVisibleRight ()),
 			layout.list_top + CHARACTER_SIZE,
 			(float)(first_mod) / (float)(num_mods - MAX_MODS_ON_SCREEN), MAX_MODS_ON_SCREEN - 2);
+}
+
+/* Back: leave the Downloads tab (cancelling its work), else close the menu. */
+static void M_Mods_Back (void)
+{
+	if (AddonCatalog_State () == ADDON_CATALOG_INSTALLING)
+		AddonCatalog_Cancel ();
+	if (mods_catalogue_view)
+	{
+		if (AddonCatalog_State () == ADDON_CATALOG_REFRESHING)
+			AddonCatalog_Cancel ();
+		M_Mods_SetCatalogue (false);
+		S_LocalSound ("misc/menu1.wav");
+	}
+	else
+		M_Menu_Main_f ();
 }
 
 static void M_Mods_Key (int key)
@@ -6723,28 +6806,27 @@ static void M_Mods_Key (int key)
 	if (key == K_MOUSE1 && !scrollbar_grab && m_mouse_y >= layout.controls_y && m_mouse_y < layout.controls_y + CHARACTER_SIZE)
 	{
 		const int control = ModBrowser_ControlAt (m_mouse_x, m_mouse_y);
-		if (control == MOD_BROWSER_CONTROL_TAB || control == MOD_BROWSER_CONTROL_REFRESH)
+		if (control >= MOD_BROWSER_CONTROL_INSTALLED && control <= MOD_BROWSER_CONTROL_CLOSE)
 			M_Mods_ActivateControl (control);
 		return;
 	}
 
 	if (key == K_TAB || key == K_LTHUMB || key == K_RTHUMB)
 	{
-		M_Mods_ActivateControl (0);
+		M_Mods_ActivateControl (mods_catalogue_view ? MOD_BROWSER_CONTROL_INSTALLED : MOD_BROWSER_CONTROL_DOWNLOADS);
 		return;
 	}
 
 	if (key == K_F1 || key == K_XBUTTON)
 	{
-		M_Mods_ActivateControl (1);
+		M_Mods_ActivateControl (MOD_BROWSER_CONTROL_REFRESH);
 		return;
 	}
 	/* Shared VR input maps the offhand stick/pad axes to arrows. Give tabs
 	 * direct access without requiring a profile-specific click or keyboard. */
 	if (V_TrackedSessionActive () && (key == K_LEFTARROW || key == K_RIGHTARROW))
 	{
-		if (mods_catalogue_view != (key == K_RIGHTARROW))
-			M_Mods_ActivateControl (0);
+		M_Mods_ActivateControl (key == K_RIGHTARROW ? MOD_BROWSER_CONTROL_DOWNLOADS : MOD_BROWSER_CONTROL_INSTALLED);
 		return;
 	}
 
@@ -6778,16 +6860,7 @@ static void M_Mods_Key (int key)
 	case K_MOUSE2:
 	case K_ESCAPE:
 	case K_BBUTTON:
-		if (AddonCatalog_State () == ADDON_CATALOG_INSTALLING)
-			AddonCatalog_Cancel ();
-		if (mods_catalogue_view)
-		{
-			if (AddonCatalog_State () == ADDON_CATALOG_REFRESHING)
-				AddonCatalog_Cancel ();
-			M_Mods_SetCatalogue (false);
-		}
-		else
-			M_Menu_Main_f ();
+		M_Mods_Back ();
 		break;
 
 	case K_MOUSE1:
@@ -9007,6 +9080,7 @@ void M_Init (void)
 	Cmd_AddCommand ("menu_keys", M_Menu_Keys_f);
 	Cmd_AddCommand ("menu_voice", M_Menu_VoiceOptions_f);
 	Cmd_AddCommand ("menu_video", M_Menu_Video_f);
+	Cmd_AddCommand ("menu_mods", M_Menu_Mods_f);
 	Cmd_AddCommand ("help", M_Menu_Help_f);
 	Cmd_AddCommand ("menu_quit", M_Menu_Quit_f);
 	Cmd_AddCommand ("menu_credits", M_Menu_Credits_f); // needed by the 2021 re-release

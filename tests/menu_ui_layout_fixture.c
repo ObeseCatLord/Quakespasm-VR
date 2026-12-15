@@ -26,13 +26,24 @@ static void test_mod_browser_pointer_targets (void)
 	assert (ModBrowser_RowAt (100, bottom_row_y + layout.row_height, layout.rows) == -1);
 	assert (ModBrowser_ControlAt (100, bottom_row_y + layout.row_height - 1) == MOD_BROWSER_CONTROL_NONE);
 
-	/* Controls: tab | refresh split at x=176, filter box below. */
-	assert (ModBrowser_ControlAt (12, layout.controls_y) == MOD_BROWSER_CONTROL_TAB);
-	assert (ModBrowser_ControlAt (175, layout.controls_y + 7) == MOD_BROWSER_CONTROL_TAB);
-	assert (ModBrowser_ControlAt (176, layout.controls_y) == MOD_BROWSER_CONTROL_REFRESH);
-	assert (ModBrowser_ControlAt (312, layout.controls_y + 7) == MOD_BROWSER_CONTROL_REFRESH);
+	/* Controls: Installed | Downloads | Refresh | Back, filter box below. */
+	assert (ModBrowser_ControlAt (12, layout.controls_y) == MOD_BROWSER_CONTROL_INSTALLED);
+	assert (ModBrowser_ControlAt (MOD_BROWSER_TAB_INSTALLED_RIGHT, layout.controls_y + 7) == MOD_BROWSER_CONTROL_INSTALLED);
+	assert (ModBrowser_ControlAt (MOD_BROWSER_TAB_INSTALLED_RIGHT + 1, layout.controls_y) == MOD_BROWSER_CONTROL_DOWNLOADS);
+	assert (ModBrowser_ControlAt (MOD_BROWSER_TAB_DOWNLOADS_RIGHT, layout.controls_y + 7) == MOD_BROWSER_CONTROL_DOWNLOADS);
+	assert (ModBrowser_ControlAt (MOD_BROWSER_TAB_DOWNLOADS_RIGHT + 1, layout.controls_y) == MOD_BROWSER_CONTROL_REFRESH);
+	assert (ModBrowser_ControlAt (MOD_BROWSER_REFRESH_RIGHT, layout.controls_y + 7) == MOD_BROWSER_CONTROL_REFRESH);
+	assert (ModBrowser_ControlAt (MOD_BROWSER_REFRESH_RIGHT + 1, layout.controls_y) == MOD_BROWSER_CONTROL_CLOSE);
+	assert (ModBrowser_ControlAt (312, layout.controls_y + 7) == MOD_BROWSER_CONTROL_CLOSE);
 	assert (ModBrowser_ControlAt (313, layout.controls_y) == MOD_BROWSER_CONTROL_NONE);
 	assert (ModBrowser_ControlAt (11, layout.controls_y) == MOD_BROWSER_CONTROL_NONE);
+	/* Every controls-row button is wide enough for its longest label. */
+	for (int control = MOD_BROWSER_CONTROL_INSTALLED; control <= MOD_BROWSER_CONTROL_CLOSE; ++control)
+	{
+		static const int longest[] = {9, 9, 7, 5}; /* Installed, Downloads, Refresh, Close */
+		const mod_browser_control_rect_t r = ModBrowser_ControlRect (control);
+		assert (r.right - r.left >= longest[control] * 8);
+	}
 	assert (ModBrowser_ControlAt (100, layout.search_box_y) == MOD_BROWSER_CONTROL_SEARCH);
 	assert (ModBrowser_ControlAt (100, layout.search_box_y + 23) == MOD_BROWSER_CONTROL_SEARCH);
 	assert (ModBrowser_ControlAt (100, layout.search_box_y + 24) == MOD_BROWSER_CONTROL_NONE);
@@ -70,7 +81,7 @@ static void test_mod_browser_pointer_targets (void)
 
 	/* Every target lies inside the 320-wide, MOD_BROWSER_CANVAS_HEIGHT-high
 	 * panel backing, so a laser can always reach it. */
-	for (int control = MOD_BROWSER_CONTROL_TAB; control <= MOD_BROWSER_CONTROL_SEARCH; ++control)
+	for (int control = MOD_BROWSER_CONTROL_FIRST; control <= MOD_BROWSER_CONTROL_LAST; ++control)
 	{
 		const mod_browser_control_rect_t r = ModBrowser_ControlRect (control);
 		assert (r.left >= 0 && r.right < 320 && r.top >= 0 && r.bottom < MOD_BROWSER_CANVAS_HEIGHT && r.left <= r.right);
