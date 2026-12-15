@@ -8655,6 +8655,9 @@ static void M_LanConfig_Char (int key)
 	case 0:
 		if (key < '0' || key > '9')
 			return;
+		/* An emptied port reads back as "0"; typing replaces it. */
+		if (!strcmp (lan_config_portname, "0"))
+			lan_config_portname[0] = 0;
 		l = strlen (lan_config_portname);
 		// append one character, assure null-termination
 		if (l < countof (lan_config_portname) - 1)
