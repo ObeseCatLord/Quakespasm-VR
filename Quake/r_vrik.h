@@ -88,6 +88,24 @@ qboolean R_VRIKCalibrationReferenceAvailable (qmodel_t *model);
  * angles. Side bits are 1<<0 left and 1<<1 right; committed bits mean a valid
  * bounded solve (or finite zero-confidence no-op), not exact unbounded reach.
  * Each side rolls back independently and retains its incoming foot basis. */
+/* Most a tracked body's untracked feet may stand apart: foot separation
+ * across the body over the hip joints' separation. */
+#define R_VRIK_MAX_STANCE 1.6f
+/* Most a standing (both feet planted) body's untracked feet may stand
+ * forward or back of the hip joints' midpoint, in half hip widths. */
+#define R_VRIK_MAX_STAGGER 0.5f
+
+/* Brings untracked feet that stand wider across the body than
+ * R_VRIK_MAX_STANCE in toward it, and, when both feet are planted (standing,
+ * not a stride), forward or back beyond R_VRIK_MAX_STAGGER, keeping their
+ * height; then solves every untracked leg again,
+ * rigidly, with its knee bending forward. joints[side] are upper leg, lower
+ * leg and foot; side bits of skip_mask (tracked feet) are left alone. forward
+ * and up are the body basis. Returns the mask of legs solved. */
+unsigned char R_VRIKLimitStance (const md5_skeleton_view_t *skeleton,
+	const int joints[2][3], unsigned char skip_mask, const vec3_t forward,
+	const vec3_t up, float (*palette)[12]);
+
 unsigned char R_VRIKRefineModelFeet (const md5_skeleton_view_t *skeleton,
 	int hip, const int joints[2][3], unsigned char usable_mask,
 	const vec3_t goals[2], const float confidence[2], qboolean mirrored_poles,
@@ -98,6 +116,18 @@ unsigned char R_VRIKRefineModelFeet (const md5_skeleton_view_t *skeleton,
  * roles are mapped through the same animated body basis and solved in this
  * same frame palette.  Retargeting, CPU vertex skinning, model state, and
  * renderer state remain outside this adapter. */
+/* Elbow hint for a tracked arm: the direction, perpendicular to the
+ * shoulder-to-hand direction toward, the elbow bends to. Down (a little out)
+ * when the hand is held forward, down-back when it is out wide, back when the
+ * arm hangs and forward when it is raised overhead. It varies continuously
+ * with toward everywhere except near one direction nobody holds a hand in
+ * (reaching up behind the head toward the other side), so the elbow does not
+ * flip between neighbouring hand positions. outward is the body's side axis
+ * on the arm's side; forward and up complete the body basis. False only for
+ * non-finite input. */
+qboolean R_VRIKElbowPole (const vec3_t toward, const vec3_t outward,
+	const vec3_t forward, const vec3_t up, vec3_t pole);
+
 r_vrik_palette_result_t R_VRIKBuildRangerPalette (
 	const md5_skeleton_view_t *skeleton, const lerpdata_t *lerpdata,
 	const vrik_pose_t *pose, const r_vrik_lowerbody_targets_t *lower_targets,

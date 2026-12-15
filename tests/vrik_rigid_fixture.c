@@ -100,6 +100,253 @@ static void check (const char *label, const body_t *b, const float (*palette)[12
 	printf ("%-44s posed/bind %.3f..%.3f%s\n", label, low, high, bad ? "  STRETCHED" : "");
 }
 
+/* Solves the left arm toward a hand at azimuth az (0 forward, 90 straight
+ * out to the left, 180 behind) and elevation el, at 80% of arm reach from the
+ * shoulder, on both the canonical skeleton and the retargeted body; returns
+ * the elbow's unit offset from the shoulder-hand line on each, in model
+ * space (x forward, y left, z up). */
+static int solve_left_arm (body_t *ranger, body_t *generated, r_avatar_rig_t *sr,
+	r_avatar_rig_t *tr, float az, float el, float elbow[2][3])
+{
+	lerpdata_t lerp;
+	vrik_pose_t pose;
+	r_vrik_palette_output_t out;
+	float source[JOINTS][12], target[JOINTS][12];
+	const float a = az * (float)M_PI / 180.0f, e = el * (float)M_PI / 180.0f;
+	memset (&lerp, 0, sizeof (lerp));
+	memset (&pose, 0, sizeof (pose));
+	pose.flags = VRIK_FLAG_ACTIVE | VRIK_FLAG_HEAD_TRACKED | VRIK_FLAG_LEFT_HAND_TRACKED;
+	pose.position[VRIK_TRACKER_HEAD][2] = 19;
+	pose.position[VRIK_TRACKER_LEFT_HAND][0] = 12.8f * cosf (e) * cosf (a);
+	pose.position[VRIK_TRACKER_LEFT_HAND][1] = 6 + 12.8f * cosf (e) * sinf (a);
+	pose.position[VRIK_TRACKER_LEFT_HAND][2] = 15 + 12.8f * sinf (e);
+	out.matrices = source;
+	out.capacity = JOINTS;
+	out.joint_count = 0;
+	if (R_VRIKBuildRangerPalette (&ranger->view, &lerp, &pose, NULL, false, &out) !=
+		R_VRIK_PALETTE_OK || !R_AvatarRetargetPalette (sr, tr, (const float *)source, (float *)target))
+		return 0;
+	R_AvatarRefineBuiltinPaletteForFrame (sr, tr, true, (const float (*)[12])source,
+		0.0f, 0, target, JOINTS, NULL, NULL);
+	for (int body = 0; body < 2; ++body)
+	{
+		const float (*p)[12] = body ? (const float (*)[12])target : (const float (*)[12])source;
+		float line[3], offset[3], along = 0, length = 0, len2 = 0;
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			line[axis] = p[8][axis * 4 + 3] - p[6][axis * 4 + 3];
+			offset[axis] = p[7][axis * 4 + 3] - p[6][axis * 4 + 3];
+			length += line[axis] * line[axis];
+		}
+		length = sqrtf (length);
+		for (int axis = 0; axis < 3; ++axis)
+			along += offset[axis] * line[axis] / length;
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			elbow[body][axis] = offset[axis] - along * line[axis] / length;
+			len2 += elbow[body][axis] * elbow[body][axis];
+		}
+		len2 = sqrtf (len2);
+		if (!(len2 > 1e-4f))
+			return 0;
+		for (int axis = 0; axis < 3; ++axis)
+			elbow[body][axis] /= len2;
+	}
+	(void)generated;
+	return 1;
+}
+
+/* Elbow sweep: neighbouring hand positions 10 degrees apart never flip the
+ * elbow (more than 45 degrees apart), and named poses bend it naturally. */
+static void elbow_sweep (body_t *ranger, body_t *generated, r_avatar_rig_t *sr,
+	r_avatar_rig_t *tr)
+{
+	/* az -30..150: the pole field's one singular direction is a hand reaching
+	 * up behind the head toward the other side (about az 190, el 25); the
+	 * strip behind the shoulder next to it is reported, not asserted. */
+	enum { AZ = 19, EL = 17 }; /* az -30..170: clear of the pole's singular direction */
+	static float grid[AZ][EL][2][3];
+	static int ok[AZ][EL];
+	/* Limits on the elbow's outward component (1 = straight sideways), its
+	 * forward component, and its least outward component (negative = into
+	 * the body). Holding forward must not flare the elbow sideways. */
+	static const struct { const char *name; float az, el, max_out, max_forward, min_out; } named[] = {
+		{"rest at side", 0, -88, 0.5f, 0.2f, -0.3f}, {"forward at chest", 0, -10, 0.5f, 0.2f, -0.3f},
+		{"forward, raised", 0, 30, 0.5f, 1.0f, -0.3f}, {"overhead", 0, 85, 1.01f, 1.01f, -0.3f},
+		{"out wide", 90, 0, 0.3f, 0.2f, -0.3f}, {"behind", 160, -20, 1.01f, 1.01f, -1.01f}};
+	int flips = 0;
+	float worst = 1.0f;
+	for (int i = 0; i < AZ; ++i)
+		for (int j = 0; j < EL; ++j)
+			ok[i][j] = solve_left_arm (ranger, generated, sr, tr, -30.0f + 10.0f * i,
+				-80.0f + 10.0f * j, grid[i][j]);
+	for (int i = 0; i < AZ; ++i)
+		for (int j = 0; j < EL; ++j)
+			for (int n = 0; n < 2; ++n)
+			{
+				const int ni = i + (n == 0), nj = j + (n == 1);
+				if (ni >= AZ || nj >= EL || !ok[i][j] || !ok[ni][nj])
+					continue;
+				for (int body = 0; body < 2; ++body)
+				{
+					const float d = grid[i][j][body][0] * grid[ni][nj][body][0] +
+						grid[i][j][body][1] * grid[ni][nj][body][1] +
+						grid[i][j][body][2] * grid[ni][nj][body][2];
+					worst = fminf (worst, d);
+					if (d < 0.7071f)
+					{
+						if (flips < 5)
+							printf ("  elbow flips between az %.0f el %.0f and az %.0f el %.0f (%s)\n",
+								-30.0f + 10.0f * i, -80.0f + 10.0f * j, -30.0f + 10.0f * ni,
+								-80.0f + 10.0f * nj, body ? "retargeted" : "solve");
+						++flips;
+					}
+				}
+			}
+	printf ("elbow sweep: %d of %d neighbouring hand positions flip; worst neighbour turn %.0f degrees\n",
+		flips, 2 * AZ * EL, acosf (fmaxf (-1.0f, fminf (1.0f, worst))) * 180.0f / (float)M_PI);
+	failures += flips != 0;
+	for (size_t k = 0; k < sizeof (named) / sizeof (named[0]); ++k)
+	{
+		float elbow[2][3];
+		if (!solve_left_arm (ranger, generated, sr, tr, named[k].az, named[k].el, elbow))
+		{
+			printf ("  %s: solve failed\n", named[k].name);
+			++failures;
+			continue;
+		}
+		for (int body = 0; body < 2; ++body)
+		{
+			/* Left arm: outward is +y, forward +x. */
+			const int bad = elbow[body][1] > named[k].max_out ||
+				elbow[body][0] > named[k].max_forward || elbow[body][1] < named[k].min_out;
+			printf ("%-20s %-10s elbow out %+.2f forward %+.2f up %+.2f%s\n", named[k].name,
+				body ? "retarget" : "solve", elbow[body][1], elbow[body][0], elbow[body][2],
+				bad ? "  UNNATURAL" : "");
+			failures += bad;
+		}
+	}
+}
+
+/* The donor animation stands wide (feet three hip-widths apart, knees
+ * splayed): the tracked body must stand within R_VRIK_MAX_STANCE with knees
+ * forward and feet still on the floor, on both the canonical skeleton and the
+ * retargeted body. */
+static void wide_stance (body_t *ranger, body_t *generated, r_avatar_rig_t *sr,
+	r_avatar_rig_t *tr)
+{
+	/* Thighs 30 degrees out, shins 5: feet three hip widths apart with the
+	 * knees splayed outward, like the rerelease Ranger's stand frames. */
+	static const float angles[3] = {30.0f, 5.0f, 5.0f};
+	float source[JOINTS][12], target[JOINTS][12];
+	r_avatar_pose_shape_t before, shape[2];
+	lerpdata_t lerp;
+	vrik_pose_t pose;
+	r_vrik_palette_output_t out;
+	for (int side = 0; side < 2; ++side)
+	{
+		const int upper = side ? 16 : 13;
+		for (int k = 0; k < 3; ++k)
+		{
+			float *m = ranger->poses[upper + k];
+			const float a = (side ? -1.0f : 1.0f) * angles[k] * (float)M_PI / 180.0f;
+			const float c = cosf (a), sn = sinf (a);
+			m[5] = c; m[6] = -sn; m[9] = sn; m[10] = c;
+			if (k)
+			{
+				/* The parent bone's direction places this joint. */
+				const float *parent = ranger->poses[upper + k - 1];
+				m[7] = parent[7] - 10.0f * parent[6];
+				m[11] = parent[11] - 10.0f * parent[10];
+			}
+		}
+	}
+	/* Left leg swung 15 degrees forward about the hip: a stagger, rigid. */
+	{
+		const float a = 15.0f * (float)M_PI / 180.0f, c = cosf (a), sn = sinf (a);
+		const float *pivot = ranger->poses[13];
+		for (int k = 13; k <= 15; ++k)
+		{
+			float *m = ranger->poses[k], r[12];
+			/* Rotation about y taking -z toward +x. */
+			const float turn[9] = {c, 0, -sn, 0, 1, 0, sn, 0, c};
+			for (int row = 0; row < 3; ++row)
+				for (int col = 0; col < 3; ++col)
+					r[row * 4 + col] = turn[row * 3] * m[col] + turn[row * 3 + 1] * m[4 + col] +
+						turn[row * 3 + 2] * m[8 + col];
+			for (int row = 0; row < 3; ++row)
+			{
+				const float d[3] = {m[3] - pivot[3], m[7] - pivot[7], m[11] - pivot[11]};
+				r[row * 4 + 3] = pivot[row * 4 + 3] + turn[row * 3] * d[0] +
+					turn[row * 3 + 1] * d[1] + turn[row * 3 + 2] * d[2];
+			}
+			memcpy (m, r, sizeof (r));
+		}
+	}
+	/* And the pelvis turned 25 degrees from the chest, like a shooting stance. */
+	{
+		const float a = 25.0f * (float)M_PI / 180.0f, c = cosf (a), sn = sinf (a);
+		const float turn[12] = {c, -sn, 0, 0, sn, c, 0, 0, 0, 0, 1, 0};
+		const int joints[] = {0, 13, 14, 15, 16, 17, 18};
+		for (size_t k = 0; k < sizeof (joints) / sizeof (joints[0]); ++k)
+		{
+			float *m = ranger->poses[joints[k]], r[12];
+			for (int row = 0; row < 3; ++row)
+			{
+				for (int col = 0; col < 3; ++col)
+					r[row * 4 + col] = turn[row * 4] * m[col] + turn[row * 4 + 1] * m[4 + col] +
+						turn[row * 4 + 2] * m[8 + col];
+				r[row * 4 + 3] = turn[row * 4] * m[3] + turn[row * 4 + 1] * m[7] + turn[row * 4 + 2] * m[11];
+			}
+			memcpy (m, r, sizeof (r));
+		}
+	}
+	R_AvatarPoseShape (sr, (const float *)ranger->poses, &before);
+	memset (&lerp, 0, sizeof (lerp));
+	memset (&pose, 0, sizeof (pose));
+	pose.flags = VRIK_FLAG_ACTIVE | VRIK_FLAG_HEAD_TRACKED;
+	pose.position[VRIK_TRACKER_HEAD][2] = 19;
+	out.matrices = source;
+	out.capacity = JOINTS;
+	out.joint_count = 0;
+	if (R_VRIKBuildRangerPalette (&ranger->view, &lerp, &pose, NULL, false, &out) != R_VRIK_PALETTE_OK ||
+		!R_AvatarRetargetPalette (sr, tr, (const float *)source, (float *)target))
+	{
+		printf ("wide stance: solve failed\n");
+		++failures;
+		return;
+	}
+	R_AvatarRefineBuiltinPaletteForFrame (sr, tr, true, (const float (*)[12])source,
+		0.0f, 0, target, JOINTS, NULL, NULL);
+	R_AvatarPoseShape (sr, (const float *)source, &shape[0]);
+	R_AvatarPoseShape (tr, (const float *)target, &shape[1]);
+	printf ("wide stance: animation %.2f, stagger %.2f (knees out %.2f, pelvis turned 25 degrees)\n",
+		before.stance, before.stagger,
+		fmaxf (before.knee_out[0], before.knee_out[1]));
+	for (int body = 0; body < 2; ++body)
+	{
+		/* The feet keep the animation's height above the floor. */
+		const float (*p)[12] = body ? (const float (*)[12])target : (const float (*)[12])source;
+		const float drift = fabsf (p[15][11] - (body ? generated->joints[15].bind[11] +
+			ranger->poses[15][11] - ranger->joints[15].bind[11] : ranger->poses[15][11]));
+		const float knees = fmaxf (shape[body].knee_out[0], shape[body].knee_out[1]);
+		/* Squared: knees bend forward on both sides, not one out, one in. */
+		const float knees_in = fminf (shape[body].knee_out[0], shape[body].knee_out[1]);
+		const int bad = shape[body].stance > R_VRIK_MAX_STANCE + 0.02f || knees > 0.3f || knees_in < -0.3f ||
+			shape[body].stagger > R_VRIK_MAX_STAGGER + 0.05f ||
+			drift > 0.05f;
+		printf ("  %-10s stance %.2f, stagger %.2f, knees %+.2f/%+.2f outward, foot height drift %.2f%s\n",
+			body ? "retarget" : "solve", shape[body].stance, shape[body].stagger, shape[body].knee_out[0],
+			shape[body].knee_out[1], drift, bad ? "  WIDE" : "");
+		failures += bad;
+	}
+	check ("  wide stance solve", ranger, (const float (*)[12])source);
+	check ("  wide stance retarget", generated, (const float (*)[12])target);
+	/* Restore the bind pose for any later case. */
+	for (int i = 0; i < JOINTS; ++i)
+		memcpy (ranger->poses[i], ranger->joints[i].bind, sizeof (ranger->poses[i]));
+}
+
 int main (void)
 {
 	static const float heads[][2] = {{0, 0}, {0, -10}, {0, 10}, {8, -6}, {0, -24}};
@@ -201,6 +448,8 @@ int main (void)
 				}
 			}
 		}
+	elbow_sweep (&ranger, &generated, &sr, &tr);
+	wide_stance (&ranger, &generated, &sr, &tr);
 	if (failures)
 	{
 		printf ("vrik rigid fixture: %d cases stretched\n", failures);

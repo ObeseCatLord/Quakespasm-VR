@@ -66,6 +66,8 @@ static const struct { unsigned char parent, child, kind; } r_vrik_segments[] = {
 typedef struct
 {
 	float min[R_VRIK_SEG_COUNT], max[R_VRIK_SEG_COUNT];
+	/* R_AvatarPoseShape ranges: stance, and the most outward knee/elbow. */
+	float stance_min, stance_max, stagger_max, knee_out_max, elbow_out_max;
 } r_vrik_segment_ranges_t;
 
 static void R_VRIKRenderSegmentsReset (r_vrik_segment_ranges_t *ranges)
@@ -75,6 +77,9 @@ static void R_VRIKRenderSegmentsReset (r_vrik_segment_ranges_t *ranges)
 		ranges->min[kind] = FLT_MAX;
 		ranges->max[kind] = -FLT_MAX;
 	}
+	ranges->stance_min = FLT_MAX;
+	ranges->stance_max = -FLT_MAX;
+	ranges->knee_out_max = ranges->elbow_out_max = ranges->stagger_max = -FLT_MAX;
 }
 
 static void R_VRIKRenderSegmentsMerge (r_vrik_segment_ranges_t *into,
@@ -85,6 +90,11 @@ static void R_VRIKRenderSegmentsMerge (r_vrik_segment_ranges_t *into,
 		into->min[kind] = q_min (into->min[kind], from->min[kind]);
 		into->max[kind] = q_max (into->max[kind], from->max[kind]);
 	}
+	into->stance_min = q_min (into->stance_min, from->stance_min);
+	into->stance_max = q_max (into->stance_max, from->stance_max);
+	into->knee_out_max = q_max (into->knee_out_max, from->knee_out_max);
+	into->stagger_max = q_max (into->stagger_max, from->stagger_max);
+	into->elbow_out_max = q_max (into->elbow_out_max, from->elbow_out_max);
 }
 
 /* Measures a palette of absolute joint matrices against its skeleton's bind
@@ -119,6 +129,19 @@ static void R_VRIKRenderMeasureSegments (const r_avatar_rig_t *rig,
 		ratio = sqrtf (posed / bind);
 		ranges->min[kind] = q_min (ranges->min[kind], ratio);
 		ranges->max[kind] = q_max (ranges->max[kind], ratio);
+	}
+	{
+		r_avatar_pose_shape_t shape;
+		if (R_AvatarPoseShape (rig, (const float *)palette, &shape))
+		{
+			ranges->stance_min = q_min (ranges->stance_min, shape.stance);
+			ranges->stance_max = q_max (ranges->stance_max, shape.stance);
+			ranges->stagger_max = q_max (ranges->stagger_max, shape.stagger);
+			ranges->knee_out_max = q_max (ranges->knee_out_max,
+				q_max (shape.knee_out[0], shape.knee_out[1]));
+			ranges->elbow_out_max = q_max (ranges->elbow_out_max,
+				q_max (shape.elbow_out[0], shape.elbow_out[1]));
+		}
 	}
 }
 
@@ -1006,6 +1029,7 @@ typedef struct
 	/* Posed/bind segment ratios of the drawn body and of the canonical solve. */
 	unsigned measured, canonical_measured;
 	r_vrik_segment_ranges_t segments, canonical_segments;
+	int frame, donor_pose; /* last drawn model frame and donor animation pose */
 } r_vrik_slot_stats_t;
 static r_vrik_slot_stats_t vrik_slot_stats[MAX_SCOREBOARD];
 
@@ -2110,11 +2134,16 @@ static void R_VRIKRenderRecordSegments (const r_vrik_frame_entry_t *entry,
 	r_avatar_rig_t ranger_rig;
 	const r_avatar_rig_t *rig = NULL;
 
+	/* Only tracked VRIK poses; an untracked avatar plays its animation. */
+	if (candidate->alternate_avatar && !candidate->canonical_measured)
+		return;
 	if (candidate->alternate_avatar)
 		rig = &entry->selection.target_rig;
 	else if (R_AvatarResolveRig (R_AvatarProfileForId (PLAYER_AVATAR_RANGER),
 		&candidate->skeleton, &ranger_rig))
 		rig = &ranger_rig;
+	stats->frame = entry->entity->frame;
+	stats->donor_pose = candidate->lerpdata.pose1;
 	if (!stats->measured)
 		R_VRIKRenderSegmentsReset (&stats->segments);
 	if (!stats->canonical_measured)
@@ -2153,6 +2182,12 @@ static void R_VRIKRenderPrintSegments (const char *label,
 		Con_Printf (" min %.3f max %.3f\n", low, high);
 	else
 		Con_Printf (" none measured\n");
+	/* Pose shape: foot separation over hip width, and how far knees and
+	 * elbows point outward (cosine with the body's side axis; 1 = sideways). */
+	if (ranges->stance_min <= ranges->stance_max)
+		Con_Printf ("vrik_status: shape: stance %.2f..%.2f; stagger up to %.2f; knees out up to %.2f; elbows out up to %.2f\n",
+			ranges->stance_min, ranges->stance_max, ranges->stagger_max,
+			ranges->knee_out_max, ranges->elbow_out_max);
 }
 
 void R_VRIKRenderPrepareFrame (uint32_t frame_slot)
@@ -2360,6 +2395,33 @@ void R_VRIKStatus_f (void)
 		Con_Printf ("vrik_status: donor %s\n", !builtin_attempted[PLAYER_AVATAR_RANGER] ? "not loaded yet" :
 			!donor || !Mod_GetMD5Skeleton (donor, &skeleton) ? "unavailable" :
 			skeleton.from_rerelease ? "rerelease Ranger" : skeleton.classic_donor ? "classic player model" : "other");
+		/* The donor animation's own stance, before any VRIK: per stock frame
+		 * group, foot separation over hip-joint separation. */
+		r_avatar_rig_t rig;
+		if (donor && Mod_GetMD5Skeleton (donor, &skeleton) &&
+			R_AvatarResolveRig (R_AvatarProfileForId (PLAYER_AVATAR_RANGER), &skeleton, &rig))
+		{
+			static const struct { const char *name; int first, count; } groups[] = {
+				{"run", 6, 6}, {"stand", 12, 5}, {"axe stand", 17, 12}, {"shoot", 113, 6}};
+			Con_Printf ("vrik_status: donor stance (%u poses):", (unsigned)skeleton.pose_count);
+			for (size_t g = 0; g < countof (groups); ++g)
+			{
+				float low = FLT_MAX, high = -FLT_MAX;
+				for (int f = groups[g].first; f < groups[g].first + groups[g].count; ++f)
+				{
+					r_avatar_pose_shape_t shape;
+					if ((size_t)f < skeleton.pose_count && R_AvatarPoseShape (&rig,
+						(const float *)(skeleton.absolute_poses + (size_t)f * skeleton.joint_count), &shape))
+					{
+						low = q_min (low, shape.stance);
+						high = q_max (high, shape.stance);
+					}
+				}
+				if (low <= high)
+					Con_Printf (" %s %.2f..%.2f;", groups[g].name, low, high);
+			}
+			Con_Printf ("\n");
+		}
 	}
 	for (int slot = 0; slot < maxclients; ++slot)
 	{
@@ -2384,8 +2446,8 @@ void R_VRIKStatus_f (void)
 		Con_Printf ("\n");
 		/* Bone stretch check: posed / bind joint distances, 1.000 = rigid. */
 		if (stats->measured)
-			R_VRIKRenderPrintSegments (va ("vrik_status: segments %d \"%s\" (posed/bind over %u frames):",
-				slot + 1, cl.scores[slot].name, stats->measured), &stats->segments);
+			R_VRIKRenderPrintSegments (va ("vrik_status: segments %d \"%s\" (posed/bind over %u frames; last model frame %d, donor pose %d):",
+				slot + 1, cl.scores[slot].name, stats->measured, stats->frame, stats->donor_pose), &stats->segments);
 		if (stats->canonical_measured)
 			R_VRIKRenderPrintSegments (va ("vrik_status: canonical solve %d \"%s\":",
 				slot + 1, cl.scores[slot].name), &stats->canonical_segments);

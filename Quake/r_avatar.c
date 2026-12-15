@@ -1601,12 +1601,20 @@ static qboolean R_AvatarSolveAnalyticArm (const r_avatar_rig_t *rig,
 	stretch = 1.0f;
 	solveupper = upperlength * stretch;
 	solvelower = lowerlength * stretch;
-	/* The inherited analytic profile uses outward/back plus tracked-only up. */
-	for (int axis = 0; axis < 3; ++axis)
-		pole[axis] = (rightside ? 1.0f : -1.0f) *
-			rig->profile->arm_pole_outward * lateral[axis] -
-			rig->profile->arm_pole_back * forward[axis] +
-			(tracked ? rig->profile->arm_pole_up : 0.0f) * up[axis];
+	/* A tracked elbow follows the arm direction (down when the hand is held
+	 * forward, back when the arm hangs, out when raised); the profile's fixed
+	 * outward/back pole pointed it straight sideways. The untracked desktop
+	 * support pose keeps the inherited profile pole. */
+	{
+		vec3_t outward;
+		VectorScale (lateral, rightside ? 1.0f : -1.0f, outward);
+		if (!tracked || !R_VRIKElbowPole (toward, outward, forward, up, pole))
+			for (int axis = 0; axis < 3; ++axis)
+				pole[axis] = (rightside ? 1.0f : -1.0f) *
+					rig->profile->arm_pole_outward * lateral[axis] -
+					rig->profile->arm_pole_back * forward[axis] +
+					(tracked ? rig->profile->arm_pole_up : 0.0f) * up[axis];
+	}
 	CrossProduct (toward, pole, normal);
 	if (!VectorNormalize (normal))
 		VectorCopy (up, normal);
@@ -2016,6 +2024,25 @@ static qboolean R_AvatarRefineTrackedEndpoints (const r_avatar_rig_t *source,
 			target->live->joint_count) != usable)
 			complete = false;
 	}
+	/* The donor's stance was already narrowed; a body with other leg and
+	 * pelvis proportions gets the same limit on its own hip width. */
+	{
+		int legs[2][3];
+		vec3_t lateral, forward, up;
+		for (int side = 0; side < 2; ++side)
+			for (int part = 0; part < 3; ++part)
+				legs[side][part] = target->joint[(side ? MD5_VRIK_UPPERLEG_R : MD5_VRIK_UPPERLEG_L) + part];
+		float bind[12];
+		/* The floor normal is the bind pose's vertical, not the posed torso's
+		 * (which leans); knees bend toward the posed facing. */
+		if (R_AvatarBuildPaletteBodyBasis (target, palette, lateral, forward, up) &&
+			R_AvatarBuildBindBodyBasis (target, bind) &&
+			(up[0] = bind[0], up[1] = bind[4], up[2] = bind[8],
+			 R_AvatarNormalize3 (up)))
+			R_VRIKLimitStance (target->live, (const int (*)[3])legs,
+				lower_mask & (R_AVATAR_TRACKED_FOOT_L | R_AVATAR_TRACKED_FOOT_R),
+				forward, up, (float (*)[12])palette);
+	}
 	if (target->profile->mirror_outer_leg_poles &&
 		!R_AvatarRepairInwardOuterLegs (target, palette))
 		complete = false;
@@ -2185,4 +2212,92 @@ float R_AvatarQuantizedDisplayScale (const r_avatar_profile_t *profile)
 	if (!profile || !isfinite(profile->display_scale) || profile->display_scale <= 0.0f) return 1.0f;
 	value = floorf(profile->display_scale * 4096.0f + 0.5f) / 4096.0f;
 	return value > 0.0f && isfinite(value) ? value : 1.0f;
+}
+
+/* Offset of a middle joint from its root-to-end line, as the cosine with the
+ * outward axis; 0 for a limb straighter than about 6 degrees. */
+static float R_AvatarBendOutward (const float *palette, int root, int middle,
+	int end, const float outward[3])
+{
+	float line[3], offset[3], along, bend;
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		line[axis] = palette[end * 12 + axis * 4 + 3] - palette[root * 12 + axis * 4 + 3];
+		offset[axis] = palette[middle * 12 + axis * 4 + 3] - palette[root * 12 + axis * 4 + 3];
+	}
+	if (!R_AvatarNormalize3 (line))
+		return 0.0f;
+	along = DotProduct (offset, line);
+	for (int axis = 0; axis < 3; ++axis)
+		offset[axis] -= along * line[axis];
+	bend = R_AvatarLength3 (offset);
+	if (!(bend > 0.05f * fabsf (along)) || !R_AvatarNormalize3 (offset))
+		return 0.0f;
+	return DotProduct (offset, outward);
+}
+
+qboolean R_AvatarPoseShape (const r_avatar_rig_t *rig, const float *palette,
+	r_avatar_pose_shape_t *out)
+{
+	static const int needed[] = {MD5_VRIK_HIP, MD5_VRIK_HEAD,
+		MD5_VRIK_UPPERARM_L, MD5_VRIK_LOWERARM_L, MD5_VRIK_HAND_L,
+		MD5_VRIK_UPPERARM_R, MD5_VRIK_LOWERARM_R, MD5_VRIK_HAND_R,
+		MD5_VRIK_UPPERLEG_L, MD5_VRIK_LOWERLEG_L, MD5_VRIK_FOOT_L,
+		MD5_VRIK_UPPERLEG_R, MD5_VRIK_LOWERLEG_R, MD5_VRIK_FOOT_R};
+	float up[3], lateral[3], hips[3], feet[3], width;
+	const int *j;
+	if (!rig || !rig->valid || !rig->live || !palette || !out)
+		return false;
+	j = rig->joint;
+	for (size_t i = 0; i < countof (needed); ++i)
+		if (j[needed[i]] < 0 || j[needed[i]] >= R_AvatarJointCount (rig->live))
+			return false;
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		up[axis] = palette[j[MD5_VRIK_HEAD] * 12 + axis * 4 + 3] - palette[j[MD5_VRIK_HIP] * 12 + axis * 4 + 3];
+		/* Points from the left hip joint to the right one. */
+		lateral[axis] = palette[j[MD5_VRIK_UPPERLEG_R] * 12 + axis * 4 + 3] - palette[j[MD5_VRIK_UPPERLEG_L] * 12 + axis * 4 + 3];
+	}
+	if (!R_AvatarNormalize3 (up))
+		return false;
+	{
+		const float along = DotProduct (lateral, up);
+		for (int axis = 0; axis < 3; ++axis)
+			lateral[axis] -= along * up[axis];
+	}
+	if (!R_AvatarNormalize3 (lateral))
+		return false;
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		hips[axis] = palette[j[MD5_VRIK_UPPERLEG_R] * 12 + axis * 4 + 3] - palette[j[MD5_VRIK_UPPERLEG_L] * 12 + axis * 4 + 3];
+		feet[axis] = palette[j[MD5_VRIK_FOOT_R] * 12 + axis * 4 + 3] - palette[j[MD5_VRIK_FOOT_L] * 12 + axis * 4 + 3];
+	}
+	{
+		const float hu = DotProduct (hips, up), fu = DotProduct (feet, up);
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			hips[axis] -= hu * up[axis];
+			feet[axis] -= fu * up[axis];
+		}
+	}
+	width = R_AvatarLength3 (hips);
+	if (!(width > 0.01f))
+		return false;
+	{
+		const float forward[3] = {up[1] * lateral[2] - up[2] * lateral[1],
+			up[2] * lateral[0] - up[0] * lateral[2], up[0] * lateral[1] - up[1] * lateral[0]};
+		out->stance = fabsf (DotProduct (feet, lateral)) / width;
+		out->stagger = fabsf (DotProduct (feet, forward)) / width;
+	}
+	for (int side = 0; side < 2; ++side)
+	{
+		float outward[3];
+		const int leg = side ? MD5_VRIK_UPPERLEG_R : MD5_VRIK_UPPERLEG_L;
+		const int arm = side ? MD5_VRIK_UPPERARM_R : MD5_VRIK_UPPERARM_L;
+		for (int axis = 0; axis < 3; ++axis)
+			outward[axis] = side ? lateral[axis] : -lateral[axis];
+		out->knee_out[side] = R_AvatarBendOutward (palette, j[leg], j[leg + 1], j[leg + 2], outward);
+		out->elbow_out[side] = R_AvatarBendOutward (palette, j[arm], j[arm + 1], j[arm + 2], outward);
+	}
+	return isfinite (out->stance);
 }

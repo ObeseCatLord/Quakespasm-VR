@@ -1269,7 +1269,16 @@ reach, then retargets each pose onto a body with other proportions and applies
 the tracked endpoint refinement. It prints the posed/bind bone-length ratio
 range of every case (the same check as the `segments` lines of `vrik_status`)
 and fails when a bone stretches or shrinks by more than 1%, or when a lower or
-leaning head or an in-reach hand misses its target:
+leaning head or an in-reach hand misses its target. It also sweeps the left
+hand around the shoulder (azimuth -30..150 degrees, elevation -80..80, 10
+degree steps) and fails if the elbow flips between neighbouring positions or
+flares sideways when the hand is held forward, and poses a donor animation
+standing three hip-widths wide to check the tracked body stands within
+`R_VRIK_MAX_STANCE` with knees forward and feet at their height. The `shape`
+line of `vrik_status` reports the same stance, knee and elbow numbers for
+drawn bodies; `developer 1` plus `vrik_test_pose N` makes a client send fixed
+representative poses (see `Quake/vr_input.c`) so they can be reproduced with a
+simulated headset:
 
 ```sh
 cc -std=gnu11 -DUSE_SDL3 -D_GNU_SOURCE -Wall -Wextra -Werror \

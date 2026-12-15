@@ -87,6 +87,13 @@ cvar_t vr_gorilla = {"vr_gorilla", "0", CVAR_ARCHIVE};
  * hands at the body's sides, 2 a scripted knuckle-walk, so monke networking
  * can be exercised on desktop. Never archived. */
 static cvar_t vr_gorilla_test_hands = {"vr_gorilla_test_hands", "0", CVAR_NONE};
+/* Developer test aid (needs "developer 1"): replaces the head and hand poses
+ * this client sends for its VR body with a fixed representative pose, so the
+ * body other players see can be reproduced and measured with a simulated
+ * headset. 1 hands forward holding a gun, 2 hands low at the sides, 3 left
+ * hand out wide, 4 hands overhead, 5 hands reaching back, 6 crouched with a
+ * gun; 9 cycles 1-6 every 3 seconds. Never archived. */
+static cvar_t vrik_test_pose = {"vrik_test_pose", "0", CVAR_NONE};
 static cvar_t vr_movement_speed = {"vr_movement_speed", "1", CVAR_ARCHIVE};
 static cvar_t vr_snap_turn = {"vr_snap_turn", "0", CVAR_ARCHIVE};
 static cvar_t vr_180_snap_turn = {"vr_180_snap_turn", "1", CVAR_ARCHIVE};
@@ -4022,6 +4029,42 @@ const char *VR_InputVRIKSenderStatus (void)
 	return text;
 }
 
+/* vrik_test_pose: root-local Quake units (x forward, y left, z up above the
+ * player origin) for a 1.75 m player at the default world scale, whose eyes
+ * are about 26 units up and shoulders about 21. */
+static void VR_InputVRIKTestPose (vrik_codec_pose_t *pose)
+{
+	static const struct { float head[3], left[3], right[3], pitch; } poses[] = {
+		{{1, 0, 26}, {16, 3, 15}, {13, -5, 14}, 0},     /* gun held forward */
+		{{0, 0, 26}, {1, 9, 2}, {1, -9, 2}, 60},        /* hands low */
+		{{0, 0, 26}, {0, 21, 19}, {13, -5, 14}, 0},     /* left hand out wide */
+		{{0, 0, 26}, {3, 6, 39}, {3, -6, 39}, -70},     /* hands overhead */
+		{{0, 0, 26}, {-10, 9, 8}, {-10, -9, 8}, 40},    /* hands reaching back */
+		{{4, 0, 15}, {14, 3, 8}, {12, -5, 7}, 0},       /* crouched with a gun */
+	};
+	int index = (int)vrik_test_pose.value;
+	if (!developer.value || index <= 0)
+		return;
+	if (index == 9)
+		index = 1 + (int)fmod (realtime / 3.0, (double)countof (poses));
+	if (index > (int)countof (poses))
+		return;
+	--index;
+	for (int target = VRIK_TARGET_HEAD; target <= VRIK_TARGET_RIGHT_HAND; ++target)
+	{
+		const float *position = target == VRIK_TARGET_HEAD ? poses[index].head :
+			target == VRIK_TARGET_LEFT_HAND ? poses[index].left : poses[index].right;
+		VectorCopy (position, pose->targets[target].position);
+		VectorClear (pose->targets[target].orientation);
+		if (target != VRIK_TARGET_HEAD)
+			pose->targets[target].orientation[PITCH] = poses[index].pitch;
+		pose->present_mask |= VRIK_TARGET_BIT (target);
+		pose->tracked_mask |= VRIK_TARGET_BIT (target);
+	}
+	VectorClear (pose->aim_orientation);
+	pose->aim_orientation[PITCH] = poses[index].pitch;
+}
+
 qboolean VR_InputBuildVRIKPose (vrik_codec_pose_t *pose)
 {
 	const vrxr_frame_t *frame = GL_OpenXRFrame ();
@@ -4121,6 +4164,7 @@ qboolean VR_InputBuildVRIKPose (vrik_codec_pose_t *pose)
 
 	if (!isfinite (head_eye_height))
 		return false;
+	VR_InputVRIKTestPose (pose);
 	VR_InputFBTAppendTargets (frame, player, pose, body_yaw, presentation_yaw,
 		base_viewheight, V_VRUnitsPerMetre ());
 	return true;
@@ -4843,6 +4887,7 @@ void VR_InputInit (void)
 	Cvar_RegisterVariable (&vr_movement_mode);
 	Cvar_RegisterVariable (&vr_gorilla);
 	Cvar_RegisterVariable (&vr_gorilla_test_hands);
+	Cvar_RegisterVariable (&vrik_test_pose);
 	Cvar_RegisterVariable (&vr_movement_speed);
 	Cvar_RegisterVariable (&vr_snap_turn);
 	Cvar_RegisterVariable (&vr_180_snap_turn);

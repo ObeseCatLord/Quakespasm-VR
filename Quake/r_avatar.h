@@ -298,4 +298,20 @@ qboolean R_AvatarCanonicalToTargetPresentation (const r_avatar_rig_t *source,
  * differences changing cached presentation transforms. */
 float R_AvatarQuantizedDisplayScale (const r_avatar_profile_t *profile);
 
+/* Shape of a posed body for diagnostics (vrik_status) and fixtures.
+ * stance: foot separation across the body over the hip joints' separation
+ * (about 1-1.5 standing naturally; a wide wishbone stance is well above).
+ * stagger: foot separation along the body's forward axis over the same.
+ * knee_out/elbow_out: per side (0 left, 1 right), how far the bend points
+ * outward, as the cosine between the knee's/elbow's offset from its
+ * root-to-end line and the body's outward axis: 1 straight sideways, 0 forward
+ * or down, negative inward. A nearly straight limb reports 0. */
+typedef struct r_avatar_pose_shape_s {
+	float stance, stagger;
+	float knee_out[2];
+	float elbow_out[2];
+} r_avatar_pose_shape_t;
+qboolean R_AvatarPoseShape (const r_avatar_rig_t *rig, const float *palette,
+	r_avatar_pose_shape_t *out);
+
 #endif /* R_AVATAR_H */
