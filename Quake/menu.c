@@ -34,6 +34,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "custom_avatar.h"
 #include "voice.h"
 #include "mod_browser_keyboard.h"
+#include "text_keyboard.h"
 
 void (*vid_menucmdfn) (void); // johnfitz
 void (*vid_menukeyfn) (int key);
@@ -85,6 +86,7 @@ static void M_Load_Key (int key);
 static void M_Save_Key (int key);
 static void M_MultiPlayer_Key (int key);
 static void M_Setup_Key (int key);
+static void M_Setup_Char (int k);
 static void M_Net_Key (int key);
 static void M_LanConfig_Key (int key);
 static void M_MPGameOptions_Key (int key);
@@ -1572,6 +1574,212 @@ static void M_MultiPlayer_Key (int key)
 }
 
 //=============================================================================
+/* ON-SCREEN KEYBOARD
+ *
+ * A modal keyboard over a menu's text field, for VR (laser + trigger) and
+ * gamepads. Characters go through the owning menu's own Char handler and
+ * Backspace through its Key handler, so each field keeps its length limit and
+ * validation. A physical keyboard still types while it is open. */
+
+typedef struct
+{
+	qboolean		active;
+	enum m_state_e	owner;
+	const char	   *title;
+	const char	   *text; /* the field's live buffer */
+	const char	   *done_label;
+	int				cursor;
+	qboolean		shift;
+	void (*on_char) (int key);
+	void (*on_key) (int key);
+	void (*on_done) (void);
+} m_keyboard_t;
+
+static m_keyboard_t m_keyboard;
+
+static qboolean M_Keyboard_Active (void)
+{
+	if (m_keyboard.active && (key_dest != key_menu || m_state != m_keyboard.owner))
+		m_keyboard.active = false;
+	return m_keyboard.active;
+}
+
+/* Open on a field activation from VR (laser or trigger) or a gamepad's A;
+ * keyboard and mouse users type into the field directly. */
+static qboolean M_Keyboard_Wanted (int key)
+{
+	return V_TrackedSessionActive () || key == K_ABUTTON;
+}
+
+static void M_Keyboard_Open (const char *title, const char *text, void (*on_char) (int), void (*on_key) (int),
+	const char *done_label, void (*on_done) (void))
+{
+	memset (&m_keyboard, 0, sizeof (m_keyboard));
+	m_keyboard.active = true;
+	m_keyboard.owner = m_state;
+	m_keyboard.title = title;
+	m_keyboard.text = text;
+	m_keyboard.on_char = on_char;
+	m_keyboard.on_key = on_key;
+	m_keyboard.done_label = done_label ? done_label : "Done";
+	m_keyboard.on_done = on_done;
+	m_keyboard.cursor = text && text[0] ? TEXT_KEYBOARD_DONE : 0;
+	scrollbar_grab = slider_grab = false;
+	M_MenuChanged ();
+	S_LocalSound ("misc/menu1.wav");
+}
+
+static void M_Keyboard_Close (void)
+{
+	m_keyboard.active = false;
+	M_MenuChanged ();
+}
+
+static void M_Keyboard_Backspace (void)
+{
+	if (m_keyboard.on_key && m_keyboard.text && m_keyboard.text[0])
+		m_keyboard.on_key (K_BACKSPACE);
+}
+
+static void M_Keyboard_ActivateKey (int key)
+{
+	switch (key)
+	{
+	case TEXT_KEYBOARD_SHIFT:
+		m_keyboard.shift = !m_keyboard.shift;
+		break;
+	case TEXT_KEYBOARD_BACKSPACE:
+		M_Keyboard_Backspace ();
+		break;
+	case TEXT_KEYBOARD_CLEAR:
+		for (int guard = 0; guard < 256 && m_keyboard.text && m_keyboard.text[0]; ++guard)
+			M_Keyboard_Backspace ();
+		break;
+	case TEXT_KEYBOARD_DONE:
+	{
+		void (*on_done) (void) = m_keyboard.on_done;
+		M_Keyboard_Close ();
+		if (on_done)
+			on_done ();
+		return;
+	}
+	default:
+	{
+		const char c = TextKeyboard_Char (key, m_keyboard.shift);
+		if (!c || !m_keyboard.on_char)
+			return;
+		m_keyboard.on_char (c);
+		/* Shift applies to one character, like a phone keyboard. */
+		if (key < TEXT_KEYBOARD_CHAR_KEYS)
+			m_keyboard.shift = false;
+		break;
+	}
+	}
+	S_LocalSound ("misc/menu1.wav");
+}
+
+static void M_Keyboard_Key (int key)
+{
+	switch (key)
+	{
+	case K_MOUSE2:
+	case K_ESCAPE:
+	case K_BBUTTON:
+	case K_YBUTTON:
+		M_Keyboard_Close ();
+		S_LocalSound ("misc/menu1.wav");
+		return;
+	case K_LEFTARROW:
+	case K_RIGHTARROW:
+		m_keyboard.cursor = TextKeyboard_KeyHorizontal (m_keyboard.cursor, key == K_LEFTARROW ? -1 : 1);
+		return;
+	case K_UPARROW:
+	case K_VR_RIGHT_STICK_UP:
+	case K_DOWNARROW:
+	case K_VR_RIGHT_STICK_DOWN:
+		m_keyboard.cursor = TextKeyboard_KeyVertical (m_keyboard.cursor, key == K_UPARROW || key == K_VR_RIGHT_STICK_UP ? -1 : 1);
+		return;
+	case K_BACKSPACE:
+	case K_XBUTTON:
+		M_Keyboard_ActivateKey (TEXT_KEYBOARD_BACKSPACE);
+		return;
+	case K_DEL:
+		M_Keyboard_ActivateKey (TEXT_KEYBOARD_CLEAR);
+		return;
+	case K_LSHOULDER:
+	case K_RSHOULDER:
+		M_Keyboard_ActivateKey (TEXT_KEYBOARD_SHIFT);
+		return;
+	case K_ENTER:
+	case K_KP_ENTER:
+		/* A physical Enter finishes the field. */
+		M_Keyboard_ActivateKey (TEXT_KEYBOARD_DONE);
+		return;
+	case K_MOUSE1:
+		if (TextKeyboard_KeyAt (m_mouse_x, m_mouse_y) != m_keyboard.cursor)
+			return;
+		/* fall through */
+	case K_ABUTTON:
+		M_Keyboard_ActivateKey (m_keyboard.cursor);
+		return;
+	default:
+		return;
+	}
+}
+
+static void M_Keyboard_Char (int key)
+{
+	if (m_keyboard.on_char && key >= ' ' && key <= '~')
+		m_keyboard.on_char (key);
+}
+
+static void M_Keyboard_Draw (cb_context_t *cbx)
+{
+	char field[64];
+	const int length = m_keyboard.text ? (int)strlen (m_keyboard.text) : 0;
+	const int shown = 36;
+
+	Draw_Fill (cbx, 0, 0, 320, 200, 0, 0.6f);
+	M_PrintWhite (cbx, 8, 6, m_keyboard.title ? m_keyboard.title : "");
+	Draw_Fill (cbx, 8, 22, 304, 22, 4, 0.95f);
+	q_snprintf (field, sizeof (field), "%s%c", m_keyboard.text ? m_keyboard.text + q_max (0, length + 1 - shown) : "",
+		((int)(realtime * 4) & 1) ? '_' : ' ');
+	M_PrintWhite (cbx, 16, 29, field);
+	for (int key = 0; key < TEXT_KEYBOARD_KEY_COUNT; ++key)
+	{
+		const text_keyboard_rect_t r = TextKeyboard_KeyRect (key);
+		char glyph[2] = {TextKeyboard_Char (key, m_keyboard.shift), 0};
+		const char *label = key < TEXT_KEYBOARD_CHAR_KEYS ? glyph :
+			key == TEXT_KEYBOARD_SHIFT ? "Shift" : key == TEXT_KEYBOARD_SPACE ? "Space" :
+			key == TEXT_KEYBOARD_BACKSPACE ? "Back" : key == TEXT_KEYBOARD_CLEAR ? "Clear" : m_keyboard.done_label;
+		const qboolean lit = key == m_keyboard.cursor || (key == TEXT_KEYBOARD_SHIFT && m_keyboard.shift);
+		M_Mouse_UpdateCursor (&m_keyboard.cursor, r.x, r.x + r.w - 1, r.y, r.h - 1, key);
+		Draw_Fill (cbx, r.x, r.y, r.w, r.h, lit ? 14 : 4, 0.9f);
+		if (key == m_keyboard.cursor)
+			M_Print (cbx, r.x + (r.w - (int)strlen (label) * 8) / 2, r.y + 7, label);
+		else
+			M_PrintWhite (cbx, r.x + (r.w - (int)strlen (label) * 8) / 2, r.y + 7, label);
+	}
+	if (V_TrackedSessionActive ())
+	{
+		char line[64];
+		M_PrintWhite (cbx, 8, 180, "Aim at a key and pull the trigger");
+		q_snprintf (line, sizeof (line), "%s: close", M_PromptKey (M_PROMPT_BACK));
+		M_PrintWhite (cbx, 8, 190, line);
+	}
+	else if (joy_active_controller)
+	{
+		M_PrintWhite (cbx, 8, 180, "D-pad: choose  A: type  X: backspace");
+		M_PrintWhite (cbx, 8, 190, "LB/RB: shift  B: close");
+	}
+	else
+	{
+		M_PrintWhite (cbx, 8, 180, "Type or click keys  Enter: done");
+		M_PrintWhite (cbx, 8, 190, "Esc: close");
+	}
+}
+
+//=============================================================================
 /* SETUP MENU */
 
 int setup_cursor = 5;
@@ -1697,7 +1905,12 @@ static void M_Setup_Key (int k)
 	case K_KP_ENTER:
 	case K_ABUTTON:
 		if (setup_cursor == 0 || setup_cursor == 1)
+		{
+			if (M_Keyboard_Wanted (k))
+				M_Keyboard_Open (setup_cursor == 0 ? "Hostname" : "Your name", setup_cursor == 0 ? setup_hostname : setup_myname,
+					M_Setup_Char, M_Setup_Key, NULL, NULL);
 			return;
+		}
 
 		if (setup_cursor == 2 || setup_cursor == 3 || setup_cursor == 4)
 			goto forward;
@@ -6511,8 +6724,10 @@ static void M_Mods_KeyboardDraw (cb_context_t *cbx)
 	}
 	if (V_TrackedSessionActive ())
 	{
-		M_PrintWhite (cbx, 8, 180, "Aim + trigger: type / Backspace / Clear");
-		M_PrintWhite (cbx, 8, 190, "Menu/secondary: done");
+		char line[64];
+		M_PrintWhite (cbx, 8, 180, "Aim at a key and pull the trigger");
+		q_snprintf (line, sizeof (line), "%s: done", M_PromptKey (M_PROMPT_BACK));
+		M_PrintWhite (cbx, 8, 190, line);
 	}
 	else
 	{
@@ -8268,6 +8483,29 @@ static void validate_LanConfig (void)
 	Mem_Free (split_address);
 }
 
+static void M_LanConfig_Char (int key);
+
+static void M_LanConfig_Connect (void)
+{
+	validate_LanConfig ();
+	m_return_state = m_state;
+	m_return_onerror = true;
+	IN_Activate ();
+	key_dest = key_game;
+	m_state = m_none;
+	Cbuf_AddText (va ("connect \"%s\"\n", lan_config_joinname));
+}
+
+/* The keyboard's Connect key on the join field. */
+static void M_LanConfig_KeyboardConnect (void)
+{
+	if (!lan_config_joinname[0])
+		return;
+	m_entersound = true;
+	M_ConfigureNetSubsystem ();
+	M_LanConfig_Connect ();
+}
+
 static void M_LanConfig_Key (int key)
 {
 	int l;
@@ -8298,6 +8536,15 @@ static void M_LanConfig_Key (int key)
 	case K_ENTER:
 	case K_KP_ENTER:
 	case K_ABUTTON:
+		if ((lan_config_cursor == 0 || (JoiningGame && lan_config_cursor == 3)) && M_Keyboard_Wanted (key))
+		{
+			if (lan_config_cursor == 0)
+				M_Keyboard_Open ("Port", lan_config_portname, M_LanConfig_Char, M_LanConfig_Key, NULL, NULL);
+			else
+				M_Keyboard_Open ("Join game at (address or address:port)", lan_config_joinname, M_LanConfig_Char,
+					M_LanConfig_Key, "Connect", M_LanConfig_KeyboardConnect);
+			break;
+		}
 		if (lan_config_cursor == 0)
 			break;
 
@@ -8317,15 +8564,7 @@ static void M_LanConfig_Key (int key)
 			else if (lan_config_cursor == 2)
 				M_Menu_Search_f (SLIST_INTERNET);
 			else if (lan_config_cursor == 3)
-			{
-				validate_LanConfig ();
-				m_return_state = m_state;
-				m_return_onerror = true;
-				IN_Activate ();
-				key_dest = key_game;
-				m_state = m_none;
-				Cbuf_AddText (va ("connect \"%s\"\n", lan_config_joinname));
-			}
+				M_LanConfig_Connect ();
 			else if (lan_config_cursor >= NUM_LANCONFIG_CMDS)
 			{
 				char recent[CL_RECENT_SERVERS][CL_RECENT_SERVER_LENGTH];
@@ -9263,7 +9502,11 @@ void M_Draw (cb_context_t *cbx)
 	if (cbx->ui_panel_active && !recursive)
 		Draw_Fill (cbx, 0, 0, 320, M_MenuCanvasHeight (), 0, 0.72f * M_MenuLivePreviewFadeAlpha ());
 
-	switch (m_state)
+	/* The on-screen keyboard replaces its menu while open, so the menu
+	 * below registers no pointer targets. */
+	if (M_Keyboard_Active ())
+		M_Keyboard_Draw (cbx);
+	else switch (m_state)
 	{
 	case m_none:
 		break;
@@ -9405,7 +9648,8 @@ qboolean M_VRPointerCanClick (void)
 
 qboolean M_VRPointerRequiresHit (void)
 {
-	return (m_state == m_mods && mods_keyboard) || (key_dest == key_menu && m_state == m_keys && keys_command_editor);
+	return (m_state == m_mods && mods_keyboard) || (key_dest == key_menu && m_state == m_keys && keys_command_editor) ||
+		   M_Keyboard_Active ();
 }
 
 qboolean M_VRPointerBindingGrab (void)
@@ -9454,6 +9698,12 @@ void M_Keydown (int key, qboolean repeat)
 		return;
 	if (key == K_MOUSE1 && m_mouse_hover_state == m_state && m_mouse_hover_cursor)
 		*m_mouse_hover_cursor = m_mouse_hover_value;
+
+	if (M_Keyboard_Active ())
+	{
+		M_Keyboard_Key (key);
+		return;
+	}
 
 	switch (m_state)
 	{
@@ -9568,6 +9818,11 @@ void M_Keydown (int key, qboolean repeat)
 
 void M_Charinput (int key)
 {
+	if (M_Keyboard_Active ())
+	{
+		M_Keyboard_Char (key);
+		return;
+	}
 	switch (m_state)
 	{
 	case m_keys:
@@ -9595,6 +9850,8 @@ void M_Charinput (int key)
 
 qboolean M_TextEntry (void)
 {
+	if (M_Keyboard_Active ())
+		return true;
 	switch (m_state)
 	{
 	case m_keys:

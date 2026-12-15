@@ -21,7 +21,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-CASES = ("rows", "known", "rejected", "controls", "limits", "capture", "payload", "lifecycle")
+CASES = ("rows", "known", "rejected", "controls", "limits", "capture", "payload", "lifecycle", "keyboard")
 
 
 def definition(source, signature):
@@ -47,6 +47,13 @@ def harness():
     start = menu.index("/* KEYS MENU */")
     end = menu.index("/* HELP MENU */", start)
     keys = menu[start:end]
+    # The shared on-screen keyboard and the button-prompt helpers it uses.
+    start = menu.index("/* Button prompts follow the input in use")
+    end = menu.index("\n}\n", menu.index("static const char *M_PromptLine (", start)) + 3
+    prompts = menu[start:end]
+    start = menu.index("/* ON-SCREEN KEYBOARD")
+    end = menu.index("/* SETUP MENU */", start)
+    keyboard = menu[start:end]
     # Extract the vector representation/macros, not the surrounding engine ABI.
     start = common_header.index("typedef struct vec_header_t")
     end = common_header.index("void Vec_Grow", start)
@@ -90,9 +97,9 @@ def harness():
     dispatch_stubs = "\n".join(
         (f"qboolean {name}(void) {{ return false; }}" if name.endswith("TextEntry")
          else f"void {name}(int key) {{ (void)key; }}")
-        for name in targets if not name.startswith("M_Keys_"))
+        for name in targets if not name.startswith(("M_Keys_", "M_Keyboard_")))
     return (PRELUDE + vectors + SUPPORT + parser + registry + dispatch_stubs +
-            "\n" + keys + "\n" + routing + CHECKS)
+            "\n" + prompts + "\n" + keyboard + "\n" + keys + "\n" + routing + CHECKS)
 
 
 PRELUDE = r'''
@@ -114,6 +121,7 @@ struct cvar_s;
 #include "cvar.h"
 #include "menu.h"
 #include "mod_browser_keyboard.h"
+#include "text_keyboard.h"
 #define q_snprintf snprintf
 #define q_strcasecmp strcasecmp
 #define CHARACTER_SIZE 8
@@ -227,6 +235,10 @@ static void S_LocalSound(const char *name) { (void)name; }
 static void Con_DPrintf(const char *format,...) { (void)format; }
 static void Con_Printf(const char *format,...) { (void)format; }
 static qboolean V_TrackedSessionActive(void) { return tracked; }
+static void *joy_active_controller;
+enum { VRXR_PROFILE_SIMPLE, VRXR_PROFILE_TOUCH, VRXR_PROFILE_INDEX, VRXR_PROFILE_VIVE, VRXR_PROFILE_FRAME };
+static int fixture_vr_profile=-1;
+static int VR_InputControllerProfile(void) { return fixture_vr_profile; }
 static qboolean M_InScrollbar(void) { return false; }
 static qboolean M_CancelPendingConnection(void) { return false; }
 static const char *authored_file;
@@ -546,6 +558,51 @@ static void cleanup(void) {
     VEC_FREE(bindnames); VEC_FREE(custom_bindnames);
     for(cmd_function_t *p=cmd_functions;p;p=p->next) free((void *)p->name);
 }
+/* Shared on-screen keyboard: laser clicks type through the owner's handlers. */
+static char kb_text[16];
+static int kb_done_calls;
+static void kb_char(int c) { size_t l=strlen(kb_text); if(l<15) { kb_text[l]=(char)c; kb_text[l+1]=0; } }
+static void kb_key(int k) { if(k==K_BACKSPACE && kb_text[0]) kb_text[strlen(kb_text)-1]=0; }
+static void kb_done(void) { ++kb_done_calls; }
+static void kb_click(int key) {
+    const text_keyboard_rect_t r=TextKeyboard_KeyRect(key);
+    m_mouse_hover_state=m_state; m_mouse_hover_cursor=&m_keyboard.cursor; m_mouse_hover_value=key;
+    m_mouse_x=r.x+1; m_mouse_y=r.y+1; M_Keydown(K_MOUSE1,false);
+}
+static void keyboard_modal(void) {
+    key_dest=key_menu; m_state=m_setup; tracked=true; kb_text[0]=0;
+    assert(!M_Keyboard_Active());
+    assert(M_Keyboard_Wanted(K_MOUSE1)); tracked=false;
+    assert(!M_Keyboard_Wanted(K_MOUSE1) && !M_Keyboard_Wanted(K_ENTER) && M_Keyboard_Wanted(K_ABUTTON)); tracked=true;
+    /* Prompts name the controller's back button. */
+    fixture_vr_profile=VRXR_PROFILE_TOUCH; assert(!strcmp(M_PromptKey(M_PROMPT_BACK),"B"));
+    fixture_vr_profile=VRXR_PROFILE_VIVE; assert(!strcmp(M_PromptKey(M_PROMPT_BACK),"Menu"));
+    assert(!strcmp(M_PromptKey(M_PROMPT_SELECT),"Trigger"));
+    tracked=false; assert(!strcmp(M_PromptKey(M_PROMPT_BACK),"Esc")); tracked=true;
+    M_Keyboard_Open("Name",kb_text,kb_char,kb_key,"Connect",kb_done);
+    assert(M_Keyboard_Active() && M_VRPointerRequiresHit() && M_TextEntry());
+    kb_click(10); assert(!strcmp(kb_text,"q"));
+    kb_click(TEXT_KEYBOARD_SHIFT); kb_click(11); assert(!strcmp(kb_text,"qW"));
+    kb_click(12); assert(!strcmp(kb_text,"qWe")); /* shift is one-shot */
+    kb_click(29); assert(!strcmp(kb_text,"qWe:"));
+    kb_click(TEXT_KEYBOARD_BACKSPACE); assert(!strcmp(kb_text,"qWe"));
+    kb_click(TEXT_KEYBOARD_SPACE); assert(!strcmp(kb_text,"qWe "));
+    /* A trigger that misses the highlighted key types nothing. */
+    m_mouse_hover_state=m_state; m_mouse_hover_cursor=&m_keyboard.cursor; m_mouse_hover_value=0;
+    m_mouse_x=-1; m_mouse_y=-1; M_Keydown(K_MOUSE1,false); assert(!strcmp(kb_text,"qWe "));
+    /* A physical keyboard still types into the field. */
+    M_Charinput('z'); assert(!strcmp(kb_text,"qWe z"));
+    kb_click(TEXT_KEYBOARD_CLEAR); assert(!kb_text[0]);
+    /* Gamepad/stick navigation then A. */
+    m_keyboard.cursor=0; M_Keydown(K_DOWNARROW,false); assert(m_keyboard.cursor==10);
+    M_Keydown(K_RIGHTARROW,false); M_Keydown(K_ABUTTON,false); assert(!strcmp(kb_text,"w"));
+    kb_click(TEXT_KEYBOARD_DONE); assert(!M_Keyboard_Active() && kb_done_calls==1 && !strcmp(kb_text,"w"));
+    M_Keyboard_Open("Name",kb_text,kb_char,kb_key,NULL,NULL);
+    M_Keydown(K_ESCAPE,false); assert(!M_Keyboard_Active() && kb_done_calls==1);
+    M_Keyboard_Open("Name",kb_text,kb_char,kb_key,NULL,NULL);
+    m_state=m_main; assert(!M_Keyboard_Active());
+    puts("TEXT_KEYBOARD_PASS");
+}
 int main(int argc,char **argv) {
     setvbuf(stdout,NULL,_IONBF,0);
     assert(argc==2);
@@ -553,6 +610,7 @@ int main(int argc,char **argv) {
         {"rows",authored_and_saved}, {"known",validation_known},
         {"rejected",validation_rejected}, {"controls",validation_controls}, {"limits",validation_limits},
         {"capture",cancellation_and_capture}, {"payload",long_saved_payload}, {"lifecycle",lifecycle},
+        {"keyboard",keyboard_modal},
     };
     registry_init();
     for(size_t i=0;i<countof(cases);++i) if(!strcmp(argv[1],cases[i].name)) {
