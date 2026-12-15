@@ -25,6 +25,103 @@ cvar_t r_avatar_humanoid = {"r_avatar_humanoid", "0", CVAR_ARCHIVE};
 /* Developer test aid: show code-built body rigs on untracked players. */
 cvar_t r_player_rig_untracked = {"r_player_rig_untracked", "0", CVAR_NONE};
 
+/* vrik_status bone-length check: posed / bind distance between the joints of
+ * each body segment. 1.0 is a rigid bone; anything else stretches the mesh. */
+typedef enum
+{
+	R_VRIK_SEG_SPINE,
+	R_VRIK_SEG_NECK,
+	R_VRIK_SEG_CLAVICLE,
+	R_VRIK_SEG_UPPERARM,
+	R_VRIK_SEG_FOREARM,
+	R_VRIK_SEG_PELVIS,
+	R_VRIK_SEG_THIGH,
+	R_VRIK_SEG_SHIN,
+	R_VRIK_SEG_COUNT
+} r_vrik_segment_kind_t;
+
+static const char *const r_vrik_segment_names[R_VRIK_SEG_COUNT] = {
+	"spine", "neck", "clavicle", "upper arm", "forearm", "pelvis", "thigh", "shin"};
+
+static const struct { unsigned char parent, child, kind; } r_vrik_segments[] = {
+	{MD5_VRIK_HIP, MD5_VRIK_SPINE1, R_VRIK_SEG_SPINE},
+	{MD5_VRIK_SPINE1, MD5_VRIK_SPINE2, R_VRIK_SEG_SPINE},
+	{MD5_VRIK_SPINE2, MD5_VRIK_NECK, R_VRIK_SEG_SPINE},
+	{MD5_VRIK_NECK, MD5_VRIK_HEAD, R_VRIK_SEG_NECK},
+	{MD5_VRIK_SHOULDER_L, MD5_VRIK_UPPERARM_L, R_VRIK_SEG_CLAVICLE},
+	{MD5_VRIK_SHOULDER_R, MD5_VRIK_UPPERARM_R, R_VRIK_SEG_CLAVICLE},
+	{MD5_VRIK_UPPERARM_L, MD5_VRIK_LOWERARM_L, R_VRIK_SEG_UPPERARM},
+	{MD5_VRIK_UPPERARM_R, MD5_VRIK_LOWERARM_R, R_VRIK_SEG_UPPERARM},
+	{MD5_VRIK_LOWERARM_L, MD5_VRIK_HAND_L, R_VRIK_SEG_FOREARM},
+	{MD5_VRIK_LOWERARM_R, MD5_VRIK_HAND_R, R_VRIK_SEG_FOREARM},
+	{MD5_VRIK_HIP, MD5_VRIK_UPPERLEG_L, R_VRIK_SEG_PELVIS},
+	{MD5_VRIK_HIP, MD5_VRIK_UPPERLEG_R, R_VRIK_SEG_PELVIS},
+	{MD5_VRIK_UPPERLEG_L, MD5_VRIK_LOWERLEG_L, R_VRIK_SEG_THIGH},
+	{MD5_VRIK_UPPERLEG_R, MD5_VRIK_LOWERLEG_R, R_VRIK_SEG_THIGH},
+	{MD5_VRIK_LOWERLEG_L, MD5_VRIK_FOOT_L, R_VRIK_SEG_SHIN},
+	{MD5_VRIK_LOWERLEG_R, MD5_VRIK_FOOT_R, R_VRIK_SEG_SHIN},
+};
+
+/* Ranges of posed/bind segment ratios; min > max means nothing measured. */
+typedef struct
+{
+	float min[R_VRIK_SEG_COUNT], max[R_VRIK_SEG_COUNT];
+} r_vrik_segment_ranges_t;
+
+static void R_VRIKRenderSegmentsReset (r_vrik_segment_ranges_t *ranges)
+{
+	for (int kind = 0; kind < R_VRIK_SEG_COUNT; ++kind)
+	{
+		ranges->min[kind] = FLT_MAX;
+		ranges->max[kind] = -FLT_MAX;
+	}
+}
+
+static void R_VRIKRenderSegmentsMerge (r_vrik_segment_ranges_t *into,
+	const r_vrik_segment_ranges_t *from)
+{
+	for (int kind = 0; kind < R_VRIK_SEG_COUNT; ++kind)
+	{
+		into->min[kind] = q_min (into->min[kind], from->min[kind]);
+		into->max[kind] = q_max (into->max[kind], from->max[kind]);
+	}
+}
+
+/* Measures a palette of absolute joint matrices against its skeleton's bind
+ * pose. Virtual (shared or synthesized) semantic joints are skipped. */
+static void R_VRIKRenderMeasureSegments (const r_avatar_rig_t *rig,
+	const float (*palette)[12], r_vrik_segment_ranges_t *ranges)
+{
+	if (!rig || !rig->valid || !rig->live || !rig->live->joints || !palette)
+		return;
+	for (size_t i = 0; i < countof (r_vrik_segments); ++i)
+	{
+		const int parent = rig->joint[r_vrik_segments[i].parent];
+		const int child = rig->joint[r_vrik_segments[i].child];
+		const int kind = r_vrik_segments[i].kind;
+		float bind = 0.0f, posed = 0.0f, ratio;
+		if (parent < 0 || child < 0 || parent == child ||
+			(size_t)parent >= rig->live->joint_count ||
+			(size_t)child >= rig->live->joint_count ||
+			(rig->virtual_mask & ((1u << r_vrik_segments[i].parent) |
+				(1u << r_vrik_segments[i].child))))
+			continue;
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			const float b = rig->live->joints[child].bind[axis * 4 + 3] -
+				rig->live->joints[parent].bind[axis * 4 + 3];
+			const float p = palette[child][axis * 4 + 3] - palette[parent][axis * 4 + 3];
+			bind += b * b;
+			posed += p * p;
+		}
+		if (!(bind > 0.01f) || !isfinite (posed))
+			continue;
+		ratio = sqrtf (posed / bind);
+		ranges->min[kind] = q_min (ranges->min[kind], ratio);
+		ranges->max[kind] = q_max (ranges->max[kind], ratio);
+	}
+}
+
 typedef struct r_vrik_candidate_s
 {
 	const entity_t *entity;
@@ -45,6 +142,9 @@ typedef struct r_vrik_candidate_s
 	r_vrik_attachment_t attachments[R_VRIK_RENDER_MAX_ATTACHMENTS];
 	uint32_t attachment_count;
 	r_vrik_prepared_muzzle_t muzzle;
+	/* The tracked canonical Ranger solve before retargeting (vrik_status). */
+	r_vrik_segment_ranges_t canonical_segments;
+	qboolean canonical_measured;
 } r_vrik_candidate_t;
 
 typedef struct r_vrik_staged_equipment_s
@@ -903,6 +1003,9 @@ typedef struct
 	const char *body, *failure;
 	qboolean have_pose;
 	vrik_pose_t pose;
+	/* Posed/bind segment ratios of the drawn body and of the canonical solve. */
+	unsigned measured, canonical_measured;
+	r_vrik_segment_ranges_t segments, canonical_segments;
 } r_vrik_slot_stats_t;
 static r_vrik_slot_stats_t vrik_slot_stats[MAX_SCOREBOARD];
 
@@ -1798,6 +1901,13 @@ static qboolean R_VRIKRenderAlternateCandidate (const entity_t *entity,
 		candidate->tracked_root_yaw = pose.body_yaw;
 		candidate->tracked_root_valid = true;
 	}
+	candidate->canonical_measured = tracked;
+	if (tracked)
+	{
+		R_VRIKRenderSegmentsReset (&candidate->canonical_segments);
+		R_VRIKRenderMeasureSegments (source_rig,
+			(const float (*)[12])source_palette, &candidate->canonical_segments);
+	}
 	const qboolean profile_retarget = scr_speeds.value == 3;
 	const double retarget_start = profile_retarget ? Sys_DoubleTime () : 0.0;
 	const qboolean retarget_failed = selection->humanoid ?
@@ -1992,6 +2102,59 @@ static qboolean R_VRIKRenderEntryCurrent (r_vrik_frame_entry_t *entry)
 	return true;
 }
 
+/* Accumulates the drawn body's segment ratios for vrik_status. */
+static void R_VRIKRenderRecordSegments (const r_vrik_frame_entry_t *entry,
+	const r_vrik_candidate_t *candidate, r_vrik_slot_stats_t *stats)
+{
+	r_vrik_segment_ranges_t ranges;
+	r_avatar_rig_t ranger_rig;
+	const r_avatar_rig_t *rig = NULL;
+
+	if (candidate->alternate_avatar)
+		rig = &entry->selection.target_rig;
+	else if (R_AvatarResolveRig (R_AvatarProfileForId (PLAYER_AVATAR_RANGER),
+		&candidate->skeleton, &ranger_rig))
+		rig = &ranger_rig;
+	if (!stats->measured)
+		R_VRIKRenderSegmentsReset (&stats->segments);
+	if (!stats->canonical_measured)
+		R_VRIKRenderSegmentsReset (&stats->canonical_segments);
+	if (rig)
+	{
+		R_VRIKRenderSegmentsReset (&ranges);
+		R_VRIKRenderMeasureSegments (rig, (const float (*)[12])entry->palette, &ranges);
+		R_VRIKRenderSegmentsMerge (&stats->segments, &ranges);
+		++stats->measured;
+	}
+	if (candidate->alternate_avatar && candidate->canonical_measured)
+	{
+		R_VRIKRenderSegmentsMerge (&stats->canonical_segments,
+			&candidate->canonical_segments);
+		++stats->canonical_measured;
+	}
+}
+
+/* One vrik_status line of min..max ratios per segment kind, then overall. */
+static void R_VRIKRenderPrintSegments (const char *label,
+	const r_vrik_segment_ranges_t *ranges)
+{
+	float low = FLT_MAX, high = -FLT_MAX;
+	Con_Printf ("%s", label);
+	for (int kind = 0; kind < R_VRIK_SEG_COUNT; ++kind)
+	{
+		if (ranges->min[kind] > ranges->max[kind])
+			continue;
+		Con_Printf (" %s %.3f..%.3f;", r_vrik_segment_names[kind],
+			ranges->min[kind], ranges->max[kind]);
+		low = q_min (low, ranges->min[kind]);
+		high = q_max (high, ranges->max[kind]);
+	}
+	if (low <= high)
+		Con_Printf (" min %.3f max %.3f\n", low, high);
+	else
+		Con_Printf (" none measured\n");
+}
+
 void R_VRIKRenderPrepareFrame (uint32_t frame_slot)
 {
 	size_t candidate_count = 0;
@@ -2047,6 +2210,9 @@ void R_VRIKRenderPrepareFrame (uint32_t frame_slot)
 			candidate.muzzle.tracking_flags = entry->entity->vrik_poses[0].flags & VRIK_FLAG_KNOWN;
 			candidate.muzzle.time = realtime;
 		}
+		if (!entry->corpse && entry->owner_slot >= 0 && entry->owner_slot < MAX_SCOREBOARD)
+			R_VRIKRenderRecordSegments (entry, &candidate,
+				&vrik_slot_stats[entry->owner_slot]);
 		entry->candidate = candidate;
 		if (candidate_count != i)
 		{
@@ -2216,6 +2382,13 @@ void R_VRIKStatus_f (void)
 					Con_Printf ("; %s (%.1f %.1f %.1f)", names[t], stats->pose.position[t][0],
 						stats->pose.position[t][1], stats->pose.position[t][2]);
 		Con_Printf ("\n");
+		/* Bone stretch check: posed / bind joint distances, 1.000 = rigid. */
+		if (stats->measured)
+			R_VRIKRenderPrintSegments (va ("vrik_status: segments %d \"%s\" (posed/bind over %u frames):",
+				slot + 1, cl.scores[slot].name, stats->measured), &stats->segments);
+		if (stats->canonical_measured)
+			R_VRIKRenderPrintSegments (va ("vrik_status: canonical solve %d \"%s\":",
+				slot + 1, cl.scores[slot].name), &stats->canonical_segments);
 		memset (stats, 0, sizeof (*stats));
 		++shown;
 	}

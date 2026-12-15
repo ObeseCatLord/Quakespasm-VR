@@ -569,6 +569,7 @@ static qboolean R_AvatarRetargetPaletteInternal (const r_avatar_rig_t *source,
 	float *target_palette)
 {
 	int i, semantic, local_owner[R_AVATAR_MAX_JOINTS];
+	qboolean owned_ancestor[R_AVATAR_MAX_JOINTS];
 	const int *owner = binds ? binds->owner : local_owner;
 	float local[12], inv[12], desired[12], delta[12], mapped[12], rotation_inverse[12];
 	if (!source || !target || !context || !source->valid || !target->valid || !source_palette || !target_palette ||
@@ -627,6 +628,20 @@ static qboolean R_AvatarRetargetPaletteInternal (const r_avatar_rig_t *source,
 				(context->inverse[4] * (source_palette[sj * 12 + 3] - source->live->joints[sj].bind[3]) + context->inverse[5] * (source_palette[sj * 12 + 7] - source->live->joints[sj].bind[7]) + context->inverse[6] * (source_palette[sj * 12 + 11] - source->live->joints[sj].bind[11]));
 			desired[11] = target->live->joints[i].bind[11] +
 				(context->inverse[8] * (source_palette[sj * 12 + 3] - source->live->joints[sj].bind[3]) + context->inverse[9] * (source_palette[sj * 12 + 7] - source->live->joints[sj].bind[7]) + context->inverse[10] * (source_palette[sj * 12 + 11] - source->live->joints[sj].bind[11]));
+			/* Below the first owned joint (the Hip), place each joint by its
+			 * parent and its own bind-local offset. Transporting the source
+			 * joint's displacement instead is rigid only when both skeletons
+			 * share proportions: a mismatched donor stretched and bent every
+			 * bone. The transported rotation is kept. */
+			if (parent >= 0 && owned_ancestor[parent])
+			{
+				const float *bind_local = local;
+				float placed[12];
+				if (binds) bind_local = binds->target_local[i];
+				else { R_AvatarInverseRigid(target->live->joints[parent].bind, inv); R_AvatarMultiply(inv, target->live->joints[i].bind, local); }
+				R_AvatarMultiply(target_palette + parent * 12, bind_local, placed);
+				desired[3] = placed[3]; desired[7] = placed[7]; desired[11] = placed[11];
+			}
 			/* desired is already global. A parent-relative roundtrip only adds
 			 * matrix work and floating-point error for these owned joints. */
 			memcpy(target_palette + i * 12, desired, sizeof(desired));
@@ -642,6 +657,9 @@ static qboolean R_AvatarRetargetPaletteInternal (const r_avatar_rig_t *source,
 			else R_AvatarMultiply(target_palette + parent * 12, bind_local, target_palette + i * 12);
 		}
 		if (!R_AvatarOrthonormal(target_palette + i * 12)) return false;
+		owned_ancestor[i] = (semantic >= 0 && source->joint[semantic] >= 0 &&
+			!(source->virtual_mask & (1u << semantic))) ||
+			(parent >= 0 && owned_ancestor[parent]);
 	}
 	return true;
 }
@@ -1572,14 +1590,15 @@ static qboolean R_AvatarSolveAnalyticArm (const r_avatar_rig_t *rig,
 	rawdistance = distance;
 	VectorScale (toward, 1.0f / distance, toward);
 	reach = upperlength + lowerlength;
-	/* The reference support helper accepts only REACHED, not CLAMPED.
-	 * Its analytic solve labels any stretch CLAMPED, so reject it upfront. */
-	if (rawdistance > reach * (tracked ? 1.10f : 1.0f))
+	/* The reference support helper accepts only REACHED, not CLAMPED, so an
+	 * untracked hand out of reach is rejected upfront. A tracked hand out of
+	 * reach gets a straight arm pointing at it: bones never stretch. */
+	if (!tracked && rawdistance > reach)
 		return false;
 	distance = CLAMP (fabsf (upperlength - lowerlength) + 0.01f, distance,
-		reach * (tracked ? 1.10f : 1.0f));
+		tracked ? reach - 0.01f : reach);
 	VectorMA (shoulder, distance, toward, boundedtarget);
-	stretch = distance > reach ? distance / reach : 1.0f;
+	stretch = 1.0f;
 	solveupper = upperlength * stretch;
 	solvelower = lowerlength * stretch;
 	/* The inherited analytic profile uses outward/back plus tracked-only up. */
@@ -1831,6 +1850,66 @@ static qboolean R_AvatarRefineTrackedAnimalPalette(const r_avatar_rig_t *source,
 /* Generic retargeting supplies bind-relative motion. Tracked head/wrists
  * additionally need absolute canonical endpoints in the presented target rig.
  * Each optional stage restores only its own failure, retaining prior successes. */
+/* Moves the head toward a goal by turning the Spine1, Spine2 and Neck
+ * subtrees about their joints (weighted CCD), keeping every bone length. A
+ * goal beyond the rigid chain's reach is approached, never stretched to.
+ * False, changing nothing, when the chain is not three distinct real joints. */
+static qboolean R_AvatarBendSpineToward (const r_avatar_rig_t *rig,
+	float *palette, const vec3_t goal)
+{
+	static const struct { int semantic; float weight; } chain[] = {
+		{MD5_VRIK_SPINE1, 0.35f}, {MD5_VRIK_SPINE2, 0.5f}, {MD5_VRIK_NECK, 0.6f}};
+	const int head = rig->joint[MD5_VRIK_HEAD];
+	float saved[R_AVATAR_MAX_JOINTS * 12], headpose[12];
+	const size_t bytes = R_AvatarJointCount (rig->live) * 12 * sizeof (float);
+
+	if (head < 0 || (rig->virtual_mask & (1u << MD5_VRIK_HEAD)))
+		return false;
+	for (size_t link = 0; link < countof (chain); ++link)
+	{
+		const int joint = rig->joint[chain[link].semantic];
+		if (joint < 0 || joint == head ||
+			(rig->virtual_mask & (1u << chain[link].semantic)) ||
+			!R_AvatarDescendant (rig->live, head, joint))
+			return false;
+		for (size_t other = 0; other < link; ++other)
+			if (rig->joint[chain[other].semantic] == joint)
+				return false;
+	}
+	memcpy (saved, palette, bytes);
+	memcpy (headpose, palette + head * 12, sizeof (headpose));
+	for (int pass = 0; pass < 4; ++pass)
+		for (size_t link = 0; link < countof (chain); ++link)
+		{
+			const int joint = rig->joint[chain[link].semantic];
+			float from[3], to[3], partial[3];
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				from[axis] = palette[head * 12 + axis * 4 + 3] - palette[joint * 12 + axis * 4 + 3];
+				to[axis] = goal[axis] - palette[joint * 12 + axis * 4 + 3];
+			}
+			if (!R_AvatarNormalize3 (from) || !R_AvatarNormalize3 (to))
+				continue;
+			for (int axis = 0; axis < 3; ++axis)
+				partial[axis] = from[axis] + chain[link].weight * (to[axis] - from[axis]);
+			if (!R_AvatarRotateSubtreeToward (rig, palette, joint, from, partial))
+			{
+				memcpy (palette, saved, bytes);
+				return false;
+			}
+		}
+	/* The head keeps its tracked orientation; only its position moved. */
+	headpose[3] = palette[head * 12 + 3];
+	headpose[7] = palette[head * 12 + 7];
+	headpose[11] = palette[head * 12 + 11];
+	if (!R_AvatarSetSubtreeTransform (rig, palette, head, headpose))
+	{
+		memcpy (palette, saved, bytes);
+		return false;
+	}
+	return true;
+}
+
 static qboolean R_AvatarRefineTrackedEndpoints (const r_avatar_rig_t *source,
 	const r_avatar_rig_t *target, const float *sourcepalette,
 	const r_avatar_presentation_context_t *context, unsigned char lower_mask,
@@ -1849,7 +1928,7 @@ static qboolean R_AvatarRefineTrackedEndpoints (const r_avatar_rig_t *source,
 		const int semantic = semantics[stage];
 		const int sourcejoint = source->joint[semantic];
 		const int endpoint = target->joint[semantic];
-		vec3_t goal, current;
+		vec3_t goal;
 		qboolean accepted = false;
 		if (sourcejoint < 0 || sourcejoint >= R_AvatarJointCount (source->live) ||
 			endpoint < 0 || endpoint >= R_AvatarJointCount (target->live))
@@ -1859,10 +1938,9 @@ static qboolean R_AvatarRefineTrackedEndpoints (const r_avatar_rig_t *source,
 		memcpy (saved, palette, bytes);
 		if (semantic == MD5_VRIK_HEAD)
 		{
-			R_AvatarOrigin (palette + endpoint * 12, current);
-			VectorSubtract (goal, current, current);
-			R_AvatarTranslateSubtree (target, palette, endpoint, current);
-			accepted = true;
+			/* Turn the spine toward the head goal; translating the head
+			 * subtree alone stretched the neck. */
+			accepted = R_AvatarBendSpineToward (target, palette, goal);
 		}
 		else if (target->profile->id == PLAYER_AVATAR_SHAMBLER)
 		{
@@ -1887,7 +1965,10 @@ static qboolean R_AvatarRefineTrackedEndpoints (const r_avatar_rig_t *source,
 			complete = false;
 		}
 	}
-	if (lower_mask & (R_AVATAR_TRACKED_FOOT_L | R_AVATAR_TRACKED_FOOT_R))
+	/* Feet: tracked ones go to their tracker. The others stay planted where
+	 * the donor's foot moved from its bind (the transport the retarget used to
+	 * apply to every joint), so a crouch that lowered the hips bends the legs
+	 * of a body with other proportions instead of lifting or sinking its feet. */
 	{
 		vec3_t goals[2] = {{0}};
 		float confidence[2] = {1.0f, 1.0f};
@@ -1899,17 +1980,34 @@ static qboolean R_AvatarRefineTrackedEndpoints (const r_avatar_rig_t *source,
 			const int sourcefoot = source->joint[semantic + 2];
 			for (int part = 0; part < 3; ++part)
 				joints[side][part] = target->joint[semantic + part];
-			if (!(lower_mask & (1u << side)))
-				continue;
-			if (sourcefoot < 0 || sourcefoot >= R_AvatarJointCount (source->live))
+			if (sourcefoot < 0 || sourcefoot >= R_AvatarJointCount (source->live) ||
+				joints[side][2] < 0 || joints[side][2] >= R_AvatarJointCount (target->live))
 			{
-				complete = false;
+				if (lower_mask & (1u << side))
+					complete = false;
 				continue;
 			}
-			R_AvatarOrigin (sourcepalette + sourcefoot * 12, goals[side]);
-			R_AvatarPresentationInversePoint (context, goals[side], goals[side]);
-			if (foot_confidence)
-				confidence[side] = foot_confidence[side];
+			if (lower_mask & (1u << side))
+			{
+				R_AvatarOrigin (sourcepalette + sourcefoot * 12, goals[side]);
+				R_AvatarPresentationInversePoint (context, goals[side], goals[side]);
+				if (foot_confidence)
+					confidence[side] = foot_confidence[side];
+			}
+			else
+			{
+				const float *sourcebind = source->live->joints[sourcefoot].bind;
+				const float *targetbind = target->live->joints[joints[side][2]].bind;
+				const float moved[3] = {
+					sourcepalette[sourcefoot * 12 + 3] - sourcebind[3],
+					sourcepalette[sourcefoot * 12 + 7] - sourcebind[7],
+					sourcepalette[sourcefoot * 12 + 11] - sourcebind[11]};
+				for (int axis = 0; axis < 3; ++axis)
+					goals[side][axis] = targetbind[axis * 4 + 3] +
+						context->inverse[axis * 4] * moved[0] +
+						context->inverse[axis * 4 + 1] * moved[1] +
+						context->inverse[axis * 4 + 2] * moved[2];
+			}
 			usable |= 1u << side;
 		}
 		if (R_VRIKRefineModelFeet (target->live, target->joint[MD5_VRIK_HIP],

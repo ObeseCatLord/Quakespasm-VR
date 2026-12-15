@@ -15,6 +15,8 @@
 # SMOKE_EXPECT_WEAPON=1 also requires the other player's body to be drawn
 # holding a weapon. SMOKE_EXPECT_CORPSE=1 then has bravo die and respawn, and
 # requires alpha to draw the corpse left behind as bravo's avatar.
+# SMOKE_MAX_STRETCH (e.g. 1.02) fails when a drawn body's bone length strays
+# beyond that posed/bind ratio (the vrik_status "segments" line).
 set -uo pipefail
 
 runtime=$(realpath "$1"); data=$(realpath "$2"); game=$3; map=$4; monado=$(realpath "$5")
@@ -139,6 +141,13 @@ for client in alpha bravo; do
 	r2=$(sed -n '/VRIK_ROUND_2/,$p' "$log" | grep "^vrik_status: [0-9]" | head -1)
 	echo "$client round 1: ${r1:-none}"
 	echo "$client round 2: ${r2:-none}"
+	seg=$(sed -n '/VRIK_ROUND_2/,$p' "$log" | grep -m1 "^vrik_status: segments")
+	echo "$client ${seg:-segments: none}"
+	if [ -n "${SMOKE_MAX_STRETCH:-}" ] && [ -n "$seg" ] &&
+		! awk -v limit="$SMOKE_MAX_STRETCH" '{ for (i = 1; i < NF; ++i) { if ($i == "min") lo = $(i + 1); if ($i == "max") hi = $(i + 1) } }
+			END { exit !(lo != "" && hi <= limit && lo >= 2 - limit) }' <<<"$seg"; then
+		echo "FAIL $client: the other player's body stretches bones beyond $SMOKE_MAX_STRETCH"; failed=1
+	fi
 	tracked=$(sed -n 's/.*, tracked \([0-9]*\),.*/\1/p' <<<"$r2"); drawn=$(sed -n 's/.*drawn VRIK \([0-9]*\)[,;].*/\1/p' <<<"$r2")
 	armed=$(sed -n 's/.*with weapon \([0-9]*\)[,;].*/\1/p' <<<"$r2")
 	if [ -n "${SMOKE_EXPECT_CORPSE:-}" ] && [ "$client" = alpha ]; then

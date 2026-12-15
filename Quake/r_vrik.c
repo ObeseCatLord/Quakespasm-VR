@@ -11,7 +11,8 @@
 #include <string.h>
 
 #define R_VRIK_MAX_JOINTS 256
-#define VRIK_ARM_MAX_STRETCH 1.10f
+/* Head height the body may drop by crouching, as a fraction of leg length. */
+#define VRIK_CROUCH_LEG_FRACTION 0.5f
 #define VRIK_GUN_MUZZLE_OFFSET 20.0f
 
 typedef enum r_vrik_joint_e
@@ -916,7 +917,10 @@ static void R_VRIKApplyLowerTargets (const md5_skeleton_view_t *skeleton,
 	}
 }
 
-static void R_VRIKSolveArm (const int *jointindex, float (*palette)[12],
+/* Two-bone arm solve on the bind bone lengths. A hand beyond reach gets a
+ * straight arm pointing at it: bones never stretch to meet the tracker. */
+static void R_VRIKSolveArm (const md5_skeleton_view_t *skeleton,
+	const int *jointindex, float (*palette)[12],
 	qboolean rightside, const vec3_t target, const vec3_t targetangles,
 	const vec3_t lateral, const vec3_t forward, const vec3_t up)
 {
@@ -929,8 +933,9 @@ static void R_VRIKSolveArm (const int *jointindex, float (*palette)[12],
 	float tracked[12], desiredhand[12];
 	vec3_t wrist, shoulder, oldelbow, oldhand, toward, pole, bendnormal, bendaxis;
 	vec3_t elbow, oldupperdir, oldlowerdir, newupperdir, newlowerdir;
-	float upperlength, lowerlength, distance, restreach, stretch;
-	float solveupper, solvelower, cosine, anglecos, anglesin;
+	vec3_t bindshoulder, bindelbow, bindhand;
+	float upperlength, lowerlength, distance, restreach;
+	float cosine, anglecos, anglesin;
 
 	VectorCopy (target, wrist);
 	R_VRIKMatrixOrigin (upper, shoulder);
@@ -938,9 +943,17 @@ static void R_VRIKSolveArm (const int *jointindex, float (*palette)[12],
 	R_VRIKMatrixOrigin (hand, oldhand);
 	VectorSubtract (oldelbow, shoulder, oldupperdir);
 	VectorSubtract (oldhand, oldelbow, oldlowerdir);
-	upperlength = VectorLength (oldupperdir);
-	lowerlength = VectorLength (oldlowerdir);
-	if (upperlength < 0.01f || lowerlength < 0.01f)
+	R_VRIKMatrixOrigin (skeleton->joints[upperindex].bind, bindshoulder);
+	R_VRIKMatrixOrigin (skeleton->joints[lowerindex].bind, bindelbow);
+	R_VRIKMatrixOrigin (skeleton->joints[handindex].bind, bindhand);
+	VectorSubtract (bindelbow, bindshoulder, bindelbow);
+	VectorSubtract (bindhand, bindshoulder, bindhand);
+	upperlength = VectorLength (bindelbow);
+	VectorSubtract (bindhand, bindelbow, bindhand);
+	lowerlength = VectorLength (bindhand);
+	if (!isfinite (upperlength) || !isfinite (lowerlength) ||
+		upperlength < 0.01f || lowerlength < 0.01f ||
+		VectorLength (oldupperdir) < 0.01f || VectorLength (oldlowerdir) < 0.01f)
 		return;
 	VectorSubtract (wrist, shoulder, toward);
 	distance = VectorLength (toward);
@@ -949,11 +962,8 @@ static void R_VRIKSolveArm (const int *jointindex, float (*palette)[12],
 	VectorScale (toward, 1.0f / distance, toward);
 	restreach = upperlength + lowerlength;
 	distance = CLAMP (fabsf (upperlength - lowerlength) + 0.01f, distance,
-		restreach * VRIK_ARM_MAX_STRETCH);
+		restreach - 0.01f);
 	VectorMA (shoulder, distance, toward, wrist);
-	stretch = distance > restreach ? distance / restreach : 1.0f;
-	solveupper = upperlength * stretch;
-	solvelower = lowerlength * stretch;
 	VectorScale (lateral, rightside ? 1.0f : -1.0f, pole);
 	VectorMA (pole, -0.35f, forward, pole);
 	CrossProduct (toward, pole, bendnormal);
@@ -962,10 +972,10 @@ static void R_VRIKSolveArm (const int *jointindex, float (*palette)[12],
 	CrossProduct (bendnormal, toward, bendaxis);
 	VectorNormalize (bendaxis);
 	cosine = CLAMP (-1.0f,
-		(solveupper * solveupper + distance * distance - solvelower * solvelower) /
-		(2.0f * solveupper * distance), 1.0f);
-	anglecos = cosine * solveupper;
-	anglesin = sqrtf (q_max (0.0f, 1.0f - cosine * cosine)) * solveupper;
+		(upperlength * upperlength + distance * distance - lowerlength * lowerlength) /
+		(2.0f * upperlength * distance), 1.0f);
+	anglecos = cosine * upperlength;
+	anglesin = sqrtf (q_max (0.0f, 1.0f - cosine * cosine)) * upperlength;
 	VectorMA (shoulder, anglecos, toward, elbow);
 	VectorMA (elbow, anglesin, bendaxis, elbow);
 	VectorSubtract (elbow, shoulder, newupperdir);
@@ -978,14 +988,70 @@ static void R_VRIKSolveArm (const int *jointindex, float (*palette)[12],
 	memcpy (hand, desiredhand, sizeof (desiredhand));
 }
 
-static void R_VRIKMoveJoint (const int *jointindex, float (*palette)[12],
-	int semantic, const vec3_t delta, float scale)
+/* Moves the head toward its target by turning the spine and neck subtrees
+ * about their own joints (weighted CCD), so the torso, shoulders and arms keep
+ * every bone length. A target out of the rigid chain's reach is approached,
+ * never stretched to. */
+static void R_VRIKBendSpineToward (const md5_skeleton_view_t *skeleton,
+	const int *jointindex, float (*palette)[12], const vec3_t target)
 {
-	int index = jointindex[semantic];
-	vec3_t origin;
-	R_VRIKMatrixOrigin (palette[index], origin);
-	VectorMA (origin, scale, delta, origin);
-	R_VRIKSetMatrixOrigin (palette[index], origin);
+	static const struct { int semantic; float weight; } chain[] = {
+		{ R_VRIK_SPINE1, 0.35f }, { R_VRIK_SPINE2, 0.5f }, { R_VRIK_NECK, 0.6f }
+	};
+	const int head = jointindex[R_VRIK_HEAD];
+	int pass;
+	size_t link;
+
+	for (pass = 0; pass < 4; pass++)
+		for (link = 0; link < countof (chain); link++)
+		{
+			const int joint = jointindex[chain[link].semantic];
+			vec3_t pivot, headorigin, from, to, partial;
+			R_VRIKMatrixOrigin (palette[joint], pivot);
+			R_VRIKMatrixOrigin (palette[head], headorigin);
+			VectorSubtract (headorigin, pivot, from);
+			VectorSubtract (target, pivot, to);
+			if (!VectorNormalize (from) || !VectorNormalize (to))
+				continue;
+			VectorSubtract (to, from, partial);
+			VectorMA (from, chain[link].weight, partial, partial);
+			R_VRIKRotateTowardSubtree (skeleton, palette, joint, pivot, from, partial);
+		}
+}
+
+/* A head target below the animated head lowers the hips and bends the knees
+ * over the planted feet (bounded by VRIK_CROUCH_LEG_FRACTION) instead of
+ * compressing the spine. Returns false, changing nothing, without leg joints. */
+static qboolean R_VRIKCrouchToward (const md5_skeleton_view_t *skeleton,
+	int hipindex, float (*palette)[12], const vec3_t forward, const vec3_t up,
+	float drop)
+{
+	r_vrik_leg_rig_t legs[2];
+	vec3_t feet[2], delta;
+	float saved[R_VRIK_MAX_JOINTS][12];
+	int side;
+
+	if (!(drop > 0.0f) || skeleton->joint_count > R_VRIK_MAX_JOINTS ||
+		!R_VRIKResolveLegRig (skeleton, hipindex, 0, &legs[0]) ||
+		!R_VRIKResolveLegRig (skeleton, hipindex, 1, &legs[1]))
+		return false;
+	drop = q_min (drop, VRIK_CROUCH_LEG_FRACTION * q_min (
+		legs[0].bind_upper_length + legs[0].bind_lower_length,
+		legs[1].bind_upper_length + legs[1].bind_lower_length));
+	memcpy (saved, palette, skeleton->joint_count * sizeof (palette[0]));
+	for (side = 0; side < 2; side++)
+		R_VRIKMatrixOrigin (palette[legs[side].foot], feet[side]);
+	VectorScale (up, -drop, delta);
+	R_VRIKTranslateSubtree (skeleton, palette, hipindex, delta);
+	for (side = 0; side < 2; side++)
+		/* Knees bend forward over the feet. */
+		if (!R_VRIKSolveLeg (skeleton, palette, &legs[side], feet[side], 1.0f,
+			forward, NULL))
+		{
+			memcpy (palette, saved, skeleton->joint_count * sizeof (palette[0]));
+			return false;
+		}
+	return true;
 }
 
 static qboolean R_VRIKSolvePalette (const md5_skeleton_view_t *skeleton,
@@ -994,7 +1060,8 @@ static qboolean R_VRIKSolvePalette (const md5_skeleton_view_t *skeleton,
 	float (*palette)[12], qboolean *muzzle_valid,
 	vec3_t muzzle_origin, vec3_t muzzle_forward, vec3_t body_basis[3])
 {
-	vec3_t lateral, forward, up, hip, oldhead, targethead, headdelta, torso;
+	vec3_t lateral, forward, up, oldhead, targethead, headdelta;
+	float headcorrection[12];
 	vec3_t lefttarget, righttarget, weaponhandlocal = { 0, 0, 0 };
 	float weaponhand[12], inverse[12], attached[12];
 	int headindex = jointindex[R_VRIK_HEAD];
@@ -1051,22 +1118,17 @@ static qboolean R_VRIKSolvePalette (const md5_skeleton_view_t *skeleton,
 		}
 	}
 
-	R_VRIKMatrixOrigin (palette[hipindex], hip);
 	R_VRIKMatrixOrigin (palette[headindex], oldhead);
+	{
+		/* The animated head's offset from the body frame, taken before the
+		 * spine bend turns it; the tracked orientation replaces both. */
+		float body[12];
+		R_VRIKCanonicalMatrix (forward, up, oldhead, body);
+		R_VRIKMatrixInverseRigid (body, inverse);
+		R_VRIKMatrixMultiply (inverse, palette[headindex], headcorrection);
+	}
 	R_VRIKLocalVectorToModel (pose->position[VRIK_TRACKER_HEAD], lateral,
 		forward, up, targethead);
-	VectorSubtract (oldhead, hip, torso);
-	{
-		float restreach = VectorLength (torso);
-		float targetreach;
-		VectorSubtract (targethead, hip, torso);
-		targetreach = VectorLength (torso);
-		if (restreach > 0.01f && targetreach > restreach * VRIK_ARM_MAX_STRETCH)
-		{
-			VectorScale (torso, 1.0f / targetreach, torso);
-			VectorMA (hip, restreach * VRIK_ARM_MAX_STRETCH, torso, targethead);
-		}
-	}
 	VectorSubtract (targethead, oldhead, headdelta);
 	if (VectorLength (headdelta) > 24.0f)
 	{
@@ -1074,25 +1136,29 @@ static qboolean R_VRIKSolvePalette (const md5_skeleton_view_t *skeleton,
 		VectorScale (headdelta, 24.0f, headdelta);
 		VectorAdd (oldhead, headdelta, targethead);
 	}
-	R_VRIKMoveJoint (jointindex, palette, R_VRIK_SPINE1, headdelta, 0.12f);
-	R_VRIKMoveJoint (jointindex, palette, R_VRIK_SPINE2, headdelta, 0.32f);
-	R_VRIKMoveJoint (jointindex, palette, R_VRIK_NECK, headdelta, 0.68f);
-	R_VRIKMoveJoint (jointindex, palette, R_VRIK_HEAD, headdelta, 1.0f);
-	R_VRIKMoveJoint (jointindex, palette, R_VRIK_SHOULDER_L, headdelta, 0.32f);
-	R_VRIKMoveJoint (jointindex, palette, R_VRIK_SHOULDER_R, headdelta, 0.32f);
-	R_VRIKMoveJoint (jointindex, palette, R_VRIK_UPPERARM_L, headdelta, 0.32f);
-	R_VRIKMoveJoint (jointindex, palette, R_VRIK_UPPERARM_R, headdelta, 0.32f);
+	/* The head is reached rigidly: the spine bends toward it, a head still
+	 * above its target crouches the legs (unless tracked hips already placed
+	 * the pelvis), and the spine bends again from there. The old per-joint
+	 * translations stretched the neck and upper arms instead. */
+	R_VRIKBendSpineToward (skeleton, jointindex, palette, targethead);
+	if (!(skeleton->from_rerelease && lower_targets &&
+		(lower_targets->present_mask & lower_targets->tracked_mask &
+		 R_VRIK_LOWER_BIT (R_VRIK_LOWER_HIP))))
 	{
-		float body[12], target[12], correction[12], result[12];
-		vec3_t bodyforward, headorigin;
-		VectorCopy (forward, bodyforward);
-		R_VRIKCanonicalMatrix (bodyforward, up, oldhead, body);
-		R_VRIKMatrixInverseRigid (body, inverse);
-		R_VRIKMatrixMultiply (inverse, palette[headindex], correction);
+		vec3_t headorigin;
+		R_VRIKMatrixOrigin (palette[headindex], headorigin);
+		VectorSubtract (headorigin, targethead, headorigin);
+		if (R_VRIKCrouchToward (skeleton, hipindex, palette, forward, up,
+			DotProduct (headorigin, up)))
+			R_VRIKBendSpineToward (skeleton, jointindex, palette, targethead);
+	}
+	{
+		float target[12], result[12];
+		vec3_t headorigin;
 		R_VRIKMatrixOrigin (palette[headindex], headorigin);
 		R_VRIKAnglesToModelMatrix (pose->orientation[VRIK_TRACKER_HEAD],
 			lateral, forward, up, headorigin, target);
-		R_VRIKMatrixMultiply (target, correction, result);
+		R_VRIKMatrixMultiply (target, headcorrection, result);
 		R_VRIKSetMatrixOrigin (result, headorigin);
 		memcpy (palette[headindex], result, sizeof (result));
 	}
@@ -1100,14 +1166,14 @@ static qboolean R_VRIKSolvePalette (const md5_skeleton_view_t *skeleton,
 	{
 		R_VRIKLocalVectorToModel (pose->position[VRIK_TRACKER_LEFT_HAND], lateral,
 			forward, up, lefttarget);
-		R_VRIKSolveArm (jointindex, palette, false, lefttarget,
+		R_VRIKSolveArm (skeleton, jointindex, palette, false, lefttarget,
 			pose->orientation[VRIK_TRACKER_LEFT_HAND], lateral, forward, up);
 	}
 	if (pose->flags & VRIK_FLAG_RIGHT_HAND_TRACKED)
 	{
 		R_VRIKLocalVectorToModel (pose->position[VRIK_TRACKER_RIGHT_HAND], lateral,
 			forward, up, righttarget);
-		R_VRIKSolveArm (jointindex, palette, true, righttarget,
+		R_VRIKSolveArm (skeleton, jointindex, palette, true, righttarget,
 			pose->orientation[VRIK_TRACKER_RIGHT_HAND], lateral, forward, up);
 	}
 	if (weapon >= 0)

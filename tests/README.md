@@ -1262,6 +1262,24 @@ cc -std=gnu11 -DUSE_SDL3 -D_GNU_SOURCE -Wall -Wextra -Werror \
 /tmp/avatar-lower-fallback-fixture
 ```
 
+`vrik_rigid_fixture.c` runs the tracked canonical solve
+(`R_VRIKBuildRangerPalette`) on a synthetic Ranger-named skeleton for head
+targets level, lower, higher and leaning, with hands at 0.5x, 1x and 1.5x arm
+reach, then retargets each pose onto a body with other proportions and applies
+the tracked endpoint refinement. It prints the posed/bind bone-length ratio
+range of every case (the same check as the `segments` lines of `vrik_status`)
+and fails when a bone stretches or shrinks by more than 1%, or when a lower or
+leaning head or an in-reach hand misses its target:
+
+```sh
+cc -std=gnu11 -DUSE_SDL3 -D_GNU_SOURCE -Wall -Wextra -Werror \
+  -Wno-unused-parameter -Wno-sign-compare \
+  -Wno-missing-field-initializers -IQuake \
+  tests/vrik_rigid_fixture.c Quake/r_avatar.c Quake/r_vrik.c Quake/mathlib.c \
+  $(pkg-config --cflags --libs sdl3) -lm -o /tmp/vrik-rigid-fixture
+/tmp/vrik-rigid-fixture
+```
+
 `avatar_protocol_fixture.c` links the source master pure parser. It checks
 builtin identities, canonical protocol commands, capability latching, custom
 key and digest validation, and custom slot updates and clears. The client and

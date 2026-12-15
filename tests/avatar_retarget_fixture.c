@@ -322,16 +322,18 @@ static void test_ancestor_translation_applied_once(void)
 	assert(R_AvatarResolveRig(R_AvatarProfileForId(PLAYER_AVATAR_RANGER), &target.live, &tr));
 	for (i = 0; i < source.live.joint_count; ++i)
 		memcpy(solved + i * 12, source.joints[i].bind, 12 * sizeof(float));
-	parent = sr.joint[MD5_VRIK_SPINE1];
-	child = sr.joint[MD5_VRIK_SPINE2];
+	/* Translate the root owned joint (Hip): non-root owned joints are placed
+	 * rigidly under their parent, so only the Hip's translation transports. */
+	parent = sr.joint[MD5_VRIK_HIP];
+	child = sr.joint[MD5_VRIK_SPINE1];
 	ident(parentmotion, 2, -3, 4);
 	multiply(parentmotion, source.joints[parent].bind, solved + parent * 12);
 	inverse(source.joints[parent].bind, invparent);
 	multiply(invparent, source.joints[child].bind, childbindlocal);
 	multiply(solved + parent * 12, childbindlocal, solved + child * 12);
 	assert(R_AvatarRetargetPalette(&sr, &tr, solved, output));
-	targetparentindex = tr.joint[MD5_VRIK_SPINE1];
-	targetchild = tr.joint[MD5_VRIK_SPINE2];
+	targetparentindex = tr.joint[MD5_VRIK_HIP];
+	targetchild = tr.joint[MD5_VRIK_SPINE1];
 	for (i = 0; i < 3; ++i) {
 		int origincomponent = i * 4 + 3;
 		parentdelta[i] = output[targetparentindex * 12 + origincomponent] -
@@ -341,7 +343,7 @@ static void test_ancestor_translation_applied_once(void)
 		assert(fabsf(parentdelta[i] - parentmotion[origincomponent]) < 0.001f);
 		assert(fabsf(childdelta[i] - parentdelta[i]) < 0.001f);
 	}
-	inverse(output + targetchild * 12, invparent);
+	inverse(output + target.joints[unmapped].parent * 12, invparent);
 	multiply(invparent, output + unmapped * 12, local);
 	for (i = 0; i < 12; ++i)
 		assert(fabsf(local[i] - unmappedlocal[i]) < 0.001f);
@@ -416,9 +418,12 @@ static void test_absolute_global_transport(void)
 	delta[3] = delta[7] = delta[11] = 0; inverse(context.rotation, inverse_r);
 	multiply(delta, context.rotation, mapped); multiply(inverse_r, mapped, expected);
 	multiply(expected, target.joints[tr.joint[MD5_VRIK_HAND_R]].bind, expected);
-	expected[3] = target.joints[tr.joint[MD5_VRIK_HAND_R]].bind[3] + context.inverse[0]*(solved[joint*12+3]-source.joints[joint].bind[3]) + context.inverse[1]*(solved[joint*12+7]-source.joints[joint].bind[7]) + context.inverse[2]*(solved[joint*12+11]-source.joints[joint].bind[11]);
-	expected[7] = target.joints[tr.joint[MD5_VRIK_HAND_R]].bind[7] + context.inverse[4]*(solved[joint*12+3]-source.joints[joint].bind[3]) + context.inverse[5]*(solved[joint*12+7]-source.joints[joint].bind[7]) + context.inverse[6]*(solved[joint*12+11]-source.joints[joint].bind[11]);
-	expected[11] = target.joints[tr.joint[MD5_VRIK_HAND_R]].bind[11] + context.inverse[8]*(solved[joint*12+3]-source.joints[joint].bind[3]) + context.inverse[9]*(solved[joint*12+7]-source.joints[joint].bind[7]) + context.inverse[10]*(solved[joint*12+11]-source.joints[joint].bind[11]);
+	/* The rotation transports; the origin stays where the unmoved forearm and
+	 * the target's own bind-local offset put it, so no bone stretches toward
+	 * the source hand's displacement. */
+	expected[3] = target.joints[tr.joint[MD5_VRIK_HAND_R]].bind[3];
+	expected[7] = target.joints[tr.joint[MD5_VRIK_HAND_R]].bind[7];
+	expected[11] = target.joints[tr.joint[MD5_VRIK_HAND_R]].bind[11];
 	for (i = 0; i < 12; ++i) assert(fabsf(output[tr.joint[MD5_VRIK_HAND_R]*12+i] - expected[i]) < .001f);
 }
 
