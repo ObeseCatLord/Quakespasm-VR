@@ -21,7 +21,8 @@ git archive --format=tar "$revision" > "$work/product.tar"
 mkdir "$work/src" "$work/native" "$work/package"
 tar -xf "$work/product.tar" -C "$work/src"
 image="vkquake-2.0-linux:${revision:0:12}-${work##*.}"
-docker build --platform linux/amd64 -t "$image" "$work/src/Packaging/Linux"
+# A fresh APT_REFRESH avoids a cached apt layer whose versions Ubuntu no longer serves.
+docker build --platform linux/amd64 -t "$image" --build-arg "APT_REFRESH=$(date +%s)" "$work/src/Packaging/Linux"
 docker run --rm --platform linux/amd64 \
   -v "$work:/input:ro" -v "$work/native:/output" \
   "$image" /input/product.tar "$revision" /output

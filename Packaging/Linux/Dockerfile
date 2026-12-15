@@ -7,8 +7,14 @@ COPY build-native.sh /usr/local/bin/build-native.sh
 COPY Dockerfile /usr/local/bin/Dockerfile
 COPY package.py host-policy.json /usr/local/bin/
 ENV DEBIAN_FRONTEND=noninteractive
+# Release builds pass a fresh value so Docker's layer cache never reuses an old
+# apt index: package.py downloads the exact .deb of every shipped package, and
+# Ubuntu stops serving superseded -updates/-security versions, so a cached
+# layer from weeks ago makes staging fail with 404s.
+ARG APT_REFRESH=unset
 
 RUN set -eu; \
+    echo "apt refresh: $APT_REFRESH"; \
     sed -i 's/^# deb-src /deb-src /' /etc/apt/sources.list; \
     test "$(grep -c '^deb ' /etc/apt/sources.list)" -gt 0; \
     test "$(grep -c '^deb ' /etc/apt/sources.list)" = "$(grep -c '^deb-src ' /etc/apt/sources.list)"; \

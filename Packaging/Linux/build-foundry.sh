@@ -43,7 +43,8 @@ fi
 mkdir "$work/src" "$work/native" "$work/package"
 tar -xf "$work/source.tar" -C "$work/src"
 image="vkquake-2.0-arm64:${revision:0:12}-${work##*.}"
-docker build --platform linux/arm64 -t "$image" "$work/src/Packaging/Linux"
+# A fresh APT_REFRESH stops Docker reusing a stale apt layer (see Dockerfile).
+docker build --platform linux/arm64 -t "$image" --build-arg "APT_REFRESH=$(date +%s)-$RANDOM" "$work/src/Packaging/Linux"
 # Persistent, verified source/dependency cache (see build-native.sh).
 cache="$HOME/.cache/qsvr-native-build"
 mkdir -p "$cache"

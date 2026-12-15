@@ -307,7 +307,10 @@ def build(root, name, config, recipe_root):
         (output / 'native').mkdir()
         (output / 'package-final').mkdir()
         image = 'qsvr-local-2.0:' + entry['production_revision'][:12] + '-' + uuid.uuid4().hex[:8]
+        # A fresh APT_REFRESH re-runs apt-get update/upgrade instead of reusing a
+        # cached layer whose package versions Ubuntu no longer serves.
         run(['docker', 'build', '--platform', 'linux/amd64', '-t', image,
+             '--build-arg', 'APT_REFRESH=' + uuid.uuid4().hex,
              recipe_root / 'Packaging/Linux'], output / 'image.log')
         identity = subprocess.check_output(['docker', 'image', 'inspect', image, '--format',
                                             '{{.Id}} {{.Os}}/{{.Architecture}}'], text=True).strip()
