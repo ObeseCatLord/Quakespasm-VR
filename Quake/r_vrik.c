@@ -1074,95 +1074,6 @@ static void R_VRIKBendSpineToward (const md5_skeleton_view_t *skeleton,
 		}
 }
 
-unsigned char R_VRIKLimitStance (const md5_skeleton_view_t *skeleton,
-	const int joints[2][3], unsigned char skip_mask, const vec3_t forward,
-	const vec3_t up, float (*palette)[12])
-{
-	r_vrik_leg_rig_t legs[2];
-	vec3_t hips[2], lateral, center, ahead;
-	float half;
-	qboolean planted;
-	unsigned char moved = 0;
-	int side;
-
-	for (side = 0; side < 2; side++)
-	{
-		const int upper = joints[side][0];
-		if (upper < 0 || (size_t)upper >= skeleton->joint_count ||
-			!R_VRIKInitLegRig (skeleton, skeleton->joints[upper].parent >= 0 ?
-				skeleton->joints[upper].parent : upper, upper, joints[side][1],
-				joints[side][2], &legs[side]))
-			return 0;
-		R_VRIKMatrixOrigin (palette[upper], hips[side]);
-	}
-	VectorSubtract (hips[1], hips[0], lateral);
-	VectorMA (lateral, -DotProduct (lateral, up), up, lateral);
-	half = 0.5f * VectorNormalize (lateral);
-	if (!(half > 0.01f))
-		return 0;
-	VectorAdd (hips[0], hips[1], center);
-	VectorScale (center, 0.5f, center);
-	CrossProduct (up, lateral, ahead);
-	{
-		/* Both feet planted at one height means standing, not a stride: the
-		 * donor's staggered combat stance is pulled in under the hips too. */
-		vec3_t feet[2];
-		for (side = 0; side < 2; side++)
-			R_VRIKMatrixOrigin (palette[legs[side].foot], feet[side]);
-		VectorSubtract (feet[1], feet[0], feet[0]);
-		planted = fabsf (DotProduct (feet[0], up)) < 0.1f * q_min (
-			legs[0].bind_upper_length + legs[0].bind_lower_length,
-			legs[1].bind_upper_length + legs[1].bind_lower_length);
-	}
-	for (side = 0; side < 2; side++)
-	{
-		vec3_t foot, goal;
-		const float outward = side ? 1.0f : -1.0f;
-		float offset, along;
-		if (skip_mask & (1u << side))
-			continue;
-		R_VRIKMatrixOrigin (palette[legs[side].foot], foot);
-		VectorSubtract (foot, center, goal);
-		offset = outward * DotProduct (goal, lateral);
-		along = DotProduct (goal, ahead);
-		VectorCopy (foot, goal);
-		if (offset > R_VRIK_MAX_STANCE * half)
-			VectorMA (goal, -outward * (offset - R_VRIK_MAX_STANCE * half), lateral, goal);
-		if (planted && fabsf (along) > R_VRIK_MAX_STAGGER * half)
-			VectorMA (goal, -(along - (along > 0 ? 1.0f : -1.0f) * R_VRIK_MAX_STAGGER * half),
-				ahead, goal);
-		/* Every untracked leg is solved again so its knee points forward;
-		 * the donor's splayed knees are the other half of the wishbone. */
-		if (R_VRIKSolveLeg (skeleton, palette, &legs[side], goal, 1.0f, forward, NULL))
-			moved |= 1u << side;
-	}
-	return moved;
-}
-
-/* Turns the pelvis and legs about the body's up axis until the hip joints
- * line up with the chest's side axis, then turns the spine back by the same
- * amount, so the upper body keeps its pose. Both are rigid rotations. */
-static void R_VRIKSquarePelvis (const md5_skeleton_view_t *skeleton,
-	const int *jointindex, float (*palette)[12], int upperleft, int upperright,
-	const vec3_t lateral, const vec3_t up)
-{
-	const int hip = jointindex[R_VRIK_HIP], spine = jointindex[R_VRIK_SPINE1];
-	vec3_t pelvis, chest, left, right, pivot;
-
-	R_VRIKMatrixOrigin (palette[upperleft], left);
-	R_VRIKMatrixOrigin (palette[upperright], right);
-	VectorSubtract (right, left, pelvis);
-	VectorMA (pelvis, -DotProduct (pelvis, up), up, pelvis);
-	VectorMA (lateral, -DotProduct (lateral, up), up, chest);
-	if (!VectorNormalize (pelvis) || !VectorNormalize (chest) ||
-		DotProduct (pelvis, chest) > 0.9998f)
-		return;
-	R_VRIKMatrixOrigin (palette[hip], pivot);
-	R_VRIKRotateTowardSubtree (skeleton, palette, hip, pivot, pelvis, chest);
-	R_VRIKMatrixOrigin (palette[spine], pivot);
-	R_VRIKRotateTowardSubtree (skeleton, palette, spine, pivot, chest, pelvis);
-}
-
 /* A head target below the animated head lowers the hips and bends the knees
  * over the planted feet (bounded by VRIK_CROUCH_LEG_FRACTION) instead of
  * compressing the spine. Returns false, changing nothing, without leg joints. */
@@ -1284,37 +1195,6 @@ static qboolean R_VRIKSolvePalette (const md5_skeleton_view_t *skeleton,
 	 * above its target crouches the legs (unless tracked hips already placed
 	 * the pelvis), and the spine bends again from there. The old per-joint
 	 * translations stretched the neck and upper arms instead. */
-	/* A donor animation's combat stance (the rerelease Ranger stands with
-	 * its pelvis turned about 25 degrees from its chest and its feet three
-	 * hip-widths apart) reads as a wishbone on a VR body standing naturally:
-	 * square the pelvis to the tracked body's facing, then bring untracked
-	 * feet in under the hips with knees forward. */
-	{
-		int legjoints[2][3];
-		unsigned char trackedfeet = 0;
-		static const char *const legnames[2][3] = {
-			{"UpperLeg_L", "LowerLeg_L", "Foot_L"}, {"UpperLeg_R", "LowerLeg_R", "Foot_R"}};
-		for (int side = 0; side < 2; side++)
-			for (int part = 0; part < 3; part++)
-				legjoints[side][part] = R_VRIKFindNamedJoint (skeleton, legnames[side][part]);
-		if (skeleton->from_rerelease && lower_targets)
-			for (int side = 0; side < 2; side++)
-			{
-				const unsigned char bit = R_VRIK_LOWER_BIT (side ? R_VRIK_LOWER_RIGHT_FOOT :
-					R_VRIK_LOWER_LEFT_FOOT);
-				if (lower_targets->present_mask & (lower_targets->tracked_mask |
-					lower_targets->predicted_mask) & bit)
-					trackedfeet |= 1u << side;
-			}
-		if (!(skeleton->from_rerelease && lower_targets &&
-			(lower_targets->present_mask & (lower_targets->tracked_mask |
-			 lower_targets->predicted_mask) & R_VRIK_LOWER_BIT (R_VRIK_LOWER_HIP))) &&
-			legjoints[0][0] >= 0 && legjoints[1][0] >= 0)
-			R_VRIKSquarePelvis (skeleton, jointindex, palette,
-				legjoints[0][0], legjoints[1][0], lateral, up);
-		R_VRIKLimitStance (skeleton, (const int (*)[3])legjoints, trackedfeet,
-			forward, up, palette);
-	}
 	{
 		/* The first bend only leans toward the target at the head's own
 		 * height, so a lower head crouches instead of bowing the spine. */

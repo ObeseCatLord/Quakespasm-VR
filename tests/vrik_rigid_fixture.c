@@ -229,9 +229,9 @@ static void elbow_sweep (body_t *ranger, body_t *generated, r_avatar_rig_t *sr,
 }
 
 /* The donor animation stands wide (feet three hip-widths apart, knees
- * splayed): the tracked body must stand within R_VRIK_MAX_STANCE with knees
- * forward and feet still on the floor, on both the canonical skeleton and the
- * retargeted body. */
+ * splayed, pelvis turned). Without foot or hip trackers the tracked body keeps
+ * the animation's own stance, on both the canonical skeleton and the
+ * retargeted body, with feet still on the floor. */
 static void wide_stance (body_t *ranger, body_t *generated, r_avatar_rig_t *sr,
 	r_avatar_rig_t *tr)
 {
@@ -330,14 +330,12 @@ static void wide_stance (body_t *ranger, body_t *generated, r_avatar_rig_t *sr,
 		const float drift = fabsf (p[15][11] - (body ? generated->joints[15].bind[11] +
 			ranger->poses[15][11] - ranger->joints[15].bind[11] : ranger->poses[15][11]));
 		const float knees = fmaxf (shape[body].knee_out[0], shape[body].knee_out[1]);
-		/* Squared: knees bend forward on both sides, not one out, one in. */
-		const float knees_in = fminf (shape[body].knee_out[0], shape[body].knee_out[1]);
-		const int bad = shape[body].stance > R_VRIK_MAX_STANCE + 0.02f || knees > 0.3f || knees_in < -0.3f ||
-			shape[body].stagger > R_VRIK_MAX_STAGGER + 0.05f ||
+		const int bad = fabsf (shape[body].stance - before.stance) > 0.1f ||
+			fabsf (knees - fmaxf (before.knee_out[0], before.knee_out[1])) > 0.1f ||
 			drift > 0.05f;
 		printf ("  %-10s stance %.2f, stagger %.2f, knees %+.2f/%+.2f outward, foot height drift %.2f%s\n",
 			body ? "retarget" : "solve", shape[body].stance, shape[body].stagger, shape[body].knee_out[0],
-			shape[body].knee_out[1], drift, bad ? "  WIDE" : "");
+			shape[body].knee_out[1], drift, bad ? "  CHANGED" : "");
 		failures += bad;
 	}
 	check ("  wide stance solve", ranger, (const float (*)[12])source);

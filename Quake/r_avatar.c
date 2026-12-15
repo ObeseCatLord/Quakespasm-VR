@@ -2024,25 +2024,6 @@ static qboolean R_AvatarRefineTrackedEndpoints (const r_avatar_rig_t *source,
 			target->live->joint_count) != usable)
 			complete = false;
 	}
-	/* The donor's stance was already narrowed; a body with other leg and
-	 * pelvis proportions gets the same limit on its own hip width. */
-	{
-		int legs[2][3];
-		vec3_t lateral, forward, up;
-		for (int side = 0; side < 2; ++side)
-			for (int part = 0; part < 3; ++part)
-				legs[side][part] = target->joint[(side ? MD5_VRIK_UPPERLEG_R : MD5_VRIK_UPPERLEG_L) + part];
-		float bind[12];
-		/* The floor normal is the bind pose's vertical, not the posed torso's
-		 * (which leans); knees bend toward the posed facing. */
-		if (R_AvatarBuildPaletteBodyBasis (target, palette, lateral, forward, up) &&
-			R_AvatarBuildBindBodyBasis (target, bind) &&
-			(up[0] = bind[0], up[1] = bind[4], up[2] = bind[8],
-			 R_AvatarNormalize3 (up)))
-			R_VRIKLimitStance (target->live, (const int (*)[3])legs,
-				lower_mask & (R_AVATAR_TRACKED_FOOT_L | R_AVATAR_TRACKED_FOOT_R),
-				forward, up, (float (*)[12])palette);
-	}
 	if (target->profile->mirror_outer_leg_poles &&
 		!R_AvatarRepairInwardOuterLegs (target, palette))
 		complete = false;

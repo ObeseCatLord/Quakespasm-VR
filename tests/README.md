@@ -1273,8 +1273,9 @@ leaning head or an in-reach hand misses its target. It also sweeps the left
 hand around the shoulder (azimuth -30..150 degrees, elevation -80..80, 10
 degree steps) and fails if the elbow flips between neighbouring positions or
 flares sideways when the hand is held forward, and poses a donor animation
-standing three hip-widths wide to check the tracked body stands within
-`R_VRIK_MAX_STANCE` with knees forward and feet at their height. The `shape`
+standing three hip-widths wide to check that, without foot or hip trackers,
+the tracked body keeps the animation's stance and knees with feet at their
+height. The `shape`
 line of `vrik_status` reports the same stance, knee and elbow numbers for
 drawn bodies; `developer 1` plus `vrik_test_pose N` makes a client send fixed
 representative poses (see `Quake/vr_input.c`) so they can be reproduced with a

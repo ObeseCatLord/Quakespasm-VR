@@ -88,24 +88,6 @@ qboolean R_VRIKCalibrationReferenceAvailable (qmodel_t *model);
  * angles. Side bits are 1<<0 left and 1<<1 right; committed bits mean a valid
  * bounded solve (or finite zero-confidence no-op), not exact unbounded reach.
  * Each side rolls back independently and retains its incoming foot basis. */
-/* Most a tracked body's untracked feet may stand apart: foot separation
- * across the body over the hip joints' separation. */
-#define R_VRIK_MAX_STANCE 1.6f
-/* Most a standing (both feet planted) body's untracked feet may stand
- * forward or back of the hip joints' midpoint, in half hip widths. */
-#define R_VRIK_MAX_STAGGER 0.5f
-
-/* Brings untracked feet that stand wider across the body than
- * R_VRIK_MAX_STANCE in toward it, and, when both feet are planted (standing,
- * not a stride), forward or back beyond R_VRIK_MAX_STAGGER, keeping their
- * height; then solves every untracked leg again,
- * rigidly, with its knee bending forward. joints[side] are upper leg, lower
- * leg and foot; side bits of skip_mask (tracked feet) are left alone. forward
- * and up are the body basis. Returns the mask of legs solved. */
-unsigned char R_VRIKLimitStance (const md5_skeleton_view_t *skeleton,
-	const int joints[2][3], unsigned char skip_mask, const vec3_t forward,
-	const vec3_t up, float (*palette)[12]);
-
 unsigned char R_VRIKRefineModelFeet (const md5_skeleton_view_t *skeleton,
 	int hip, const int joints[2][3], unsigned char usable_mask,
 	const vec3_t goals[2], const float confidence[2], qboolean mirrored_poles,
