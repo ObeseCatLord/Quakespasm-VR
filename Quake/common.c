@@ -4334,7 +4334,9 @@ static void COM_InitSteamAPI (qboolean localization_fallback)
 	char		steampath[MAX_OSPATH], rerelease[MAX_OSPATH];
 	int		 written;
 
-	if (isDedicated || COM_CheckParm ("-nosteam"))
+	if (isDedicated)
+		return;
+	if (!Steam_ReadSettings () || COM_CheckParm ("-nosteam"))
 		return;
 	if (!Steam_FindGame (&steamquake, QUAKE_STEAM_APPID) || !Steam_ResolvePath (steampath, sizeof (steampath), &steamquake))
 		return;

@@ -26,6 +26,9 @@ int CFG_OpenConfig (const char *cfg_name);
 // opens the given config file. only one open config file is
 // kept: previosly opened one, if any, will be closed.
 
+int CFG_OpenConfigOSPath (const char *path);
+// like CFG_OpenConfig, for a file outside the game filesystem.
+
 void CFG_CloseConfig (void);
 // closes the currently open config file.
 

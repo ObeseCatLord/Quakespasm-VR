@@ -150,6 +150,23 @@ void CFG_CloseConfig (void)
 	}
 }
 
+int CFG_OpenConfigOSPath (const char *path)
+{
+	FILE *f;
+
+	CFG_CloseConfig ();
+	f = fopen (path, "rb");
+	if (!f)
+		return -1;
+	cfg_file = (fshandle_t *)Mem_Alloc (sizeof (fshandle_t));
+	cfg_file->file = f;
+	cfg_file->start = Sys_ftell (f);
+	cfg_file->pos = 0;
+	cfg_file->length = Sys_filelength (f);
+	cfg_file->pak = false;
+	return 0;
+}
+
 int CFG_OpenConfig (const char *cfg_name)
 {
 	FILE	   *f = NULL;

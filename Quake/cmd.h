@@ -66,6 +66,7 @@ void Cbuf_Waited (void);
 // so this function lets the cbuf know when to clear the flag again (instead of part of cbuf_execute).
 
 void Cmd_QueuePostConfig (void);
+void Cmd_ReadPostConfigCvars (const char **vars, int num_vars);
 void Cmd_QueuePostConfigAfterGameChange (void);
 // Non-NULL only for an explicitly opted-in OS profile after the postcfg batch finishes.
 const char *Cmd_PostConfigWritePath (void);

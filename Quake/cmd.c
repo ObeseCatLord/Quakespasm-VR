@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cmd.c -- Quake script command processing module
 
 #include "quakedef.h"
+#include "cfgfile.h"
 
 cvar_t cl_nopext = {"cl_nopext", "0", CVAR_NONE};	 // Spike -- prevent autodetection of protocol extensions, so that servers fall back to only their base
 													 // protocol (without needing to reconfigure the server. Requires reconnect.
@@ -351,6 +352,29 @@ static char *Cmd_LoadPostConfig (const char *filename, qboolean *os_loaded)
 	}
 
 	return (char *)COM_LoadFile (filename, NULL);
+}
+
+/* Reads cvars from the -postcfg files (in order, so the last one wins) before
+ * they are executed, for settings needed at startup. Only files on disk. */
+void Cmd_ReadPostConfigCvars (const char **vars, int num_vars)
+{
+	char os_path[MAX_OSPATH];
+
+	for (int i = 1; i + 1 < com_argc; ++i)
+	{
+		const char *filename = com_argv[i + 1];
+		if (!com_argv[i] || strcmp (com_argv[i], "-postcfg") || !filename || filename[0] == '-' || filename[0] == '+')
+			continue;
+		if (Cmd_IsAbsoluteOSPath (filename))
+			q_strlcpy (os_path, filename, sizeof (os_path));
+		else if ((size_t)q_snprintf (os_path, sizeof (os_path), "%s/%s", com_basedir, filename) >= sizeof (os_path))
+			continue;
+		if (CFG_OpenConfigOSPath (os_path) == 0)
+		{
+			CFG_ReadCvars (vars, num_vars);
+			CFG_CloseConfig ();
+		}
+	}
 }
 
 static qboolean Cmd_TryInsertPostConfigText (const char *text)

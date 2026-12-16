@@ -250,6 +250,7 @@ extern cvar_t scr_showfps;
 extern cvar_t scr_showspeed;
 extern cvar_t scr_saveicon;
 extern cvar_t cl_confirmquit;
+extern cvar_t steam_integration;
 extern cvar_t scr_style;
 extern cvar_t autoload;
 extern cvar_t autofastload;
@@ -2120,6 +2121,7 @@ enum
 	GAME_OPT_LIVE_PREVIEW,
 	GAME_OPT_CONFIRMQUIT,
 	GAME_OPT_LANGUAGE,
+	GAME_OPT_STEAM,
 	GAME_OPTIONS_ITEMS
 };
 
@@ -2320,6 +2322,10 @@ static void M_GameOptions_AdjustSliders (int dir, qboolean mouse)
 		break;
 	case GAME_OPT_CONFIRMQUIT:
 		Cvar_SetValue ("cl_confirmquit", ((int)cl_confirmquit.value + 2 + dir) % 2);
+		break;
+	case GAME_OPT_STEAM:
+		if (Cvar_FindVar (steam_integration.name))
+			Cvar_SetValueQuick (&steam_integration, !steam_integration.value);
 		break;
 	}
 	switch (game_options_cursor)
@@ -2575,6 +2581,10 @@ static void M_GameOptions_Draw (cb_context_t *cbx)
 		case GAME_OPT_CONFIRMQUIT:
 			M_Print (cbx, MENU_LABEL_X, y, "Quit Prompt");
 			M_DrawCheckbox (cbx, MENU_VALUE_X, y, cl_confirmquit.value);
+			break;
+		case GAME_OPT_STEAM:
+			M_Print (cbx, MENU_LABEL_X, y, "Steam Integration");
+			M_DrawCheckbox (cbx, MENU_VALUE_X, y, steam_integration.value);
 			break;
 		}
 	}

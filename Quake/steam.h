@@ -47,6 +47,9 @@ qboolean Steam_ResolvePath (char *path, size_t pathsize, const steamgame_t *game
 // quiet: skip without the "Steam not running" dialog when the Steam client is
 // not running (the game data does not come from the Steam install)
 qboolean Steam_Init (const steamgame_t *game, qboolean quiet);
+// registers and reads steam_integration and friends early; returns whether it is on
+qboolean Steam_ReadSettings (void);
+extern cvar_t steam_integration;
 void	 Steam_Shutdown (void);
 qboolean Steam_SetAchievement (const char *name);
 void	 Steam_ClearStatus (void);

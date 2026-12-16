@@ -536,6 +536,44 @@ Steam_ShowNotRunningMessage
 ========================
 */
 static cvar_t steam_suppresswarning = {"steam_suppresswarning", "0", CVAR_ARCHIVE};
+/* Achievements, rich presence, playtime and screenshots through the Steam
+ * client; on by default, as in Ironwail. Turning it off disconnects at once;
+ * turning it on takes effect at the next start. */
+cvar_t steam_integration = {"steam_integration", "1", CVAR_ARCHIVE};
+
+static void Steam_Integration_f (cvar_t *var)
+{
+	if (!var->value && steamapi.library)
+		Steam_Shutdown ();
+}
+
+/*
+========================
+Steam_ReadSettings
+
+Registers the Steam cvars and reads them from the config before the
+filesystem runs it, since Steam starts first; returns steam_integration
+========================
+*/
+qboolean Steam_ReadSettings (void)
+{
+	const char *early_read[] = {steam_suppresswarning.name, steam_integration.name};
+
+	if (!Cvar_FindVar (steam_integration.name))
+	{
+		Cvar_RegisterVariable (&steam_suppresswarning);
+		Cvar_RegisterVariable (&steam_integration);
+		Cvar_SetCallback (&steam_integration, Steam_Integration_f);
+	}
+	if (CFG_OpenConfig (CONFIG_NAME) == 0)
+	{
+		CFG_ReadCvars (early_read, countof (early_read));
+		CFG_CloseConfig ();
+	}
+	Cmd_ReadPostConfigCvars (early_read, countof (early_read));
+	CFG_ReadCvarOverrides (early_read, countof (early_read));
+	return steam_integration.value != 0;
+}
 
 static void Steam_ShowNotRunningMessage (void)
 {
@@ -583,16 +621,7 @@ Steam_Init
  */
 qboolean Steam_Init (const steamgame_t *game, qboolean quiet)
 {
-	char		appid[32];
-	const char *early_read[] = {steam_suppresswarning.name};
-
-	Cvar_RegisterVariable (&steam_suppresswarning);
-	if (CFG_OpenConfig (CONFIG_NAME) == 0)
-	{
-		CFG_ReadCvars (early_read, countof (early_read));
-		CFG_CloseConfig ();
-	}
-	CFG_ReadCvarOverrides (early_read, countof (early_read));
+	char appid[32];
 
 	if (COM_CheckParm ("-nosteamapi"))
 	{
