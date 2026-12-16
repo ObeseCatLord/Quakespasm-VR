@@ -237,50 +237,112 @@ qboolean Sys_GetSteamDir (char *path, size_t pathsize)
 	return false;
 }
 
-qboolean Sys_GetSteamAPILibraryPath (char *path, size_t pathsize, const steamgame_t *game)
+/* Adds dir/libsteam_api.so to paths when it exists and is not listed yet. */
+static int Sys_AddSteamAPICandidate (char (*paths)[MAX_OSPATH], int count, int maxpaths, const char *dir)
 {
-	char	 config_info_path[MAX_OSPATH];
-	char	*line = NULL;
-	size_t	 line_size = 0;
-	FILE	*config_info;
-	int		 read_lines;
-	qboolean result;
+	char   path[MAX_OSPATH];
+	size_t len = strlen (dir);
 
-	if ((size_t)q_snprintf (config_info_path, sizeof (config_info_path), "%s/steamapps/compatdata/%d/config_info", game->library, game->appid) >= pathsize)
-		return false;
+	while (len > 1 && dir[len - 1] == '/')
+		len--;
+	if (!len || count >= maxpaths || (size_t)q_snprintf (path, sizeof (path), "%.*s/libsteam_api.so", (int)len, dir) >= sizeof (path))
+		return count;
+	if (access (path, R_OK) != 0)
+		return count;
+	for (int i = 0; i < count; i++)
+		if (!strcmp (paths[i], path))
+			return count;
+	q_strlcpy (paths[count], path, MAX_OSPATH);
+	return count + 1;
+}
 
-	config_info = fopen (config_info_path, "r");
-	if (!config_info)
-		return false;
+static int Sys_CompareNamesDescending (const void *a, const void *b)
+{
+	return strcmp (*(const char *const *)b, *(const char *const *)a);
+}
 
-	// lib dir is on line 3, lib64 on line 4
-	read_lines = sizeof (void *) == 4 ? 3 : 4;
-	while (read_lines-- > 0)
+/* Proton builds under parent (prefix "Proton" when proton_only) that ship
+ * libsteam_api.so for this architecture, newest-sorting names first. */
+static int Sys_AddProtonSteamAPICandidates (char (*paths)[MAX_OSPATH], int count, int maxpaths, const char *parent, qboolean proton_only)
+{
+	const char	  *lib = sizeof (void *) == 8 ? "lib64" : "lib";
+	DIR			  *dir = opendir (parent);
+	struct dirent *entry;
+	char		 **names = NULL;
+	int			   numnames = 0, capacity = 0;
+
+	if (!dir)
+		return count;
+	while ((entry = readdir (dir)) != NULL)
 	{
-		if (getline (&line, &line_size, config_info) == -1)
+		if (entry->d_name[0] == '.' || (proton_only && strncmp (entry->d_name, "Proton", 6) != 0))
+			continue;
+		if (numnames == capacity)
 		{
-			fclose (config_info);
-			free (line); // getline buffer is libc-allocated, NOT Mem_Free
-			return false;
+			char **grown = realloc (names, (capacity = capacity ? capacity * 2 : 16) * sizeof (*names));
+			if (!grown)
+				break;
+			names = grown;
 		}
+		if (!(names[numnames] = strdup (entry->d_name)))
+			break;
+		numnames++;
+	}
+	closedir (dir);
+	if (numnames)
+		qsort (names, numnames, sizeof (*names), Sys_CompareNamesDescending);
+	for (int i = 0; i < numnames; i++)
+	{
+		char candidate[MAX_OSPATH];
+		if ((size_t)q_snprintf (candidate, sizeof (candidate), "%s/%s/files/%s", parent, names[i], lib) < sizeof (candidate))
+			count = Sys_AddSteamAPICandidate (paths, count, maxpaths, candidate);
+		if ((size_t)q_snprintf (candidate, sizeof (candidate), "%s/%s/dist/%s", parent, names[i], lib) < sizeof (candidate))
+			count = Sys_AddSteamAPICandidate (paths, count, maxpaths, candidate);
+		free (names[i]);
+	}
+	free (names);
+	return count;
+}
+
+/* The rerelease is a Windows game, so a native build borrows the Linux
+ * libsteam_api.so that Proton ships. Proton's config_info for the game names
+ * its library folders (lib on line 3 and lib64 on line 4 in older builds); from
+ * Proton 10 on those folders hold none, so installed Proton and compatibility
+ * tool builds that still ship one are tried next. */
+int Sys_GetSteamAPILibraryPaths (char (*paths)[MAX_OSPATH], int maxpaths, const steamgame_t *game)
+{
+	char  config_info_path[MAX_OSPATH], steamdir[MAX_OSPATH], parent[MAX_OSPATH];
+	char *line = NULL;
+	size_t line_size = 0;
+	FILE *config_info;
+	int	  count = 0;
+
+	if ((size_t)q_snprintf (config_info_path, sizeof (config_info_path), "%s/steamapps/compatdata/%d/config_info", game->library, game->appid) <
+		sizeof (config_info_path) &&
+		(config_info = fopen (config_info_path, "r")) != NULL)
+	{
+		while (getline (&line, &line_size, config_info) != -1)
+		{
+			size_t len = strlen (line);
+			while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+				line[--len] = '\0';
+			if (line[0] == '/')
+				count = Sys_AddSteamAPICandidate (paths, count, maxpaths, line);
+		}
+		free (line); // getline buffer is libc-allocated, NOT Mem_Free
+		fclose (config_info);
 	}
 
-	fclose (config_info);
-	if (!line)
-		return false;
-
-	line_size = strlen (line);
-
-	if (line_size > 0 && line[line_size - 1] == '\n')
-		line[--line_size] = '\0';
-	if (line_size > 0 && line[line_size - 1] == '/')
-		line[--line_size] = '\0';
-
-	result = (size_t)q_snprintf (path, pathsize, "%s/libsteam_api.so", line) < pathsize;
-
-	free (line); // getline buffer is libc-allocated, NOT Mem_Free
-
-	return result;
+	if ((size_t)q_snprintf (parent, sizeof (parent), "%s/steamapps/common", game->library) < sizeof (parent))
+		count = Sys_AddProtonSteamAPICandidates (paths, count, maxpaths, parent, true);
+	if (Sys_GetSteamDir (steamdir, sizeof (steamdir)))
+	{
+		if ((size_t)q_snprintf (parent, sizeof (parent), "%s/compatibilitytools.d", steamdir) < sizeof (parent))
+			count = Sys_AddProtonSteamAPICandidates (paths, count, maxpaths, parent, false);
+		if ((size_t)q_snprintf (parent, sizeof (parent), "%s/steamapps/common", steamdir) < sizeof (parent))
+			count = Sys_AddProtonSteamAPICandidates (paths, count, maxpaths, parent, true);
+	}
+	return count;
 }
 
 qboolean Sys_GetNightdiveUserDir (char *path, size_t pathsize, const char *steamlibrary)

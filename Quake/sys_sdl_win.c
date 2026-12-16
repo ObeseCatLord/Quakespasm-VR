@@ -348,15 +348,15 @@ cleanup_com:
 	return result;
 }
 
-qboolean Sys_GetSteamAPILibraryPath (char *path, size_t pathsize, const steamgame_t *game)
+int Sys_GetSteamAPILibraryPaths (char (*paths)[MAX_OSPATH], int maxpaths, const steamgame_t *game)
 {
 #ifdef _WIN64
 	char installdir[MAX_OSPATH];
-	if (!Steam_ResolvePath (installdir, sizeof (installdir), game))
-		return false;
-	return (size_t)q_snprintf (path, pathsize, "%s/rerelease/steam_api64.dll", installdir) < pathsize;
+	if (maxpaths < 1 || !Steam_ResolvePath (installdir, sizeof (installdir), game))
+		return 0;
+	return (size_t)q_snprintf (paths[0], MAX_OSPATH, "%s/rerelease/steam_api64.dll", installdir) < MAX_OSPATH;
 #else
-	return false;
+	return 0;
 #endif
 }
 

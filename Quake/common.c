@@ -4321,8 +4321,11 @@ static qboolean COM_IsPathPrefix (const char *prefix, const char *path)
 =================
 COM_InitSteamAPI
 
-Enables Steam achievements and rich presence when the game data
-comes from the Steam install (from Ironwail)
+Enables Steam achievements, rich presence, playtime and screenshots when
+Quake is installed through Steam (from Ironwail). Ironwail only does this
+when the game data comes from the Steam install; here a separate game folder
+counts too, but then a Steam client that isn't running is skipped quietly
+instead of with the "Steam not running" dialog.
 =================
 */
 static void COM_InitSteamAPI (qboolean localization_fallback)
@@ -4331,7 +4334,7 @@ static void COM_InitSteamAPI (qboolean localization_fallback)
 	char		steampath[MAX_OSPATH], rerelease[MAX_OSPATH];
 	int		 written;
 
-	if (COM_CheckParm ("-nosteam"))
+	if (isDedicated || COM_CheckParm ("-nosteam"))
 		return;
 	if (!Steam_FindGame (&steamquake, QUAKE_STEAM_APPID) || !Steam_ResolvePath (steampath, sizeof (steampath), &steamquake))
 		return;
@@ -4341,10 +4344,7 @@ static void COM_InitSteamAPI (qboolean localization_fallback)
 		if (written >= 0 && (size_t)written < sizeof (rerelease))
 			COM_SetRereleaseLocalizationPack (rerelease);
 	}
-	if (!COM_IsPathPrefix (steampath, com_basedir))
-		return;
-
-	Steam_Init (&steamquake);
+	Steam_Init (&steamquake, !COM_IsPathPrefix (steampath, com_basedir));
 }
 
 /*
@@ -4546,8 +4546,7 @@ void COM_InitFilesystem (void) // johnfitz -- modified based on topaz's tutorial
 			steam_localization_fallback = true;
 	}
 
-	// achievements/rich presence if the game data comes from the Steam install,
-	// no matter whether it was found by detection, -basedir or the working directory
+	// achievements/rich presence/playtime whenever Quake is installed through Steam
 	COM_InitSteamAPI (steam_localization_fallback);
 
 	// register the remaining content roots: the main basedir above the extras

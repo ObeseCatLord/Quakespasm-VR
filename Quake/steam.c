@@ -504,13 +504,30 @@ static qboolean Steam_InitFunctions (void)
 Steam_LoadLibrary
 ========================
 */
+/* Loads the first candidate library that has every function used here;
+ * -steamapilib <path> names one to try first. */
 static qboolean Steam_LoadLibrary (const steamgame_t *game)
 {
-	char dllpath[MAX_OSPATH];
-	if (!Sys_GetSteamAPILibraryPath (dllpath, sizeof (dllpath), game))
-		return false;
-	steamapi.library = SDL_LoadObject (dllpath);
-	return steamapi.library != NULL;
+	char paths[16][MAX_OSPATH];
+	int	 count = 0, parm = COM_CheckParm ("-steamapilib");
+
+	if (parm && parm < com_argc - 1)
+		q_strlcpy (paths[count++], com_argv[parm + 1], MAX_OSPATH);
+	count += Sys_GetSteamAPILibraryPaths (paths + count, (int)countof (paths) - count, game);
+	for (int i = 0; i < count; i++)
+	{
+		steamapi.library = SDL_LoadObject (paths[i]);
+		if (!steamapi.library)
+			continue;
+		if (Steam_InitFunctions ())
+		{
+			Sys_Printf ("Loaded Steam API library %s\n", paths[i]);
+			return true;
+		}
+		SDL_UnloadObject (steamapi.library);
+		steamapi.library = NULL;
+	}
+	return false;
 }
 
 /*
@@ -564,7 +581,7 @@ static void Steam_ShowNotRunningMessage (void)
 Steam_Init
 ========================
  */
-qboolean Steam_Init (const steamgame_t *game)
+qboolean Steam_Init (const steamgame_t *game, qboolean quiet)
 {
 	char		appid[32];
 	const char *early_read[] = {steam_suppresswarning.name};
@@ -599,20 +616,18 @@ qboolean Steam_Init (const steamgame_t *game)
 
 	if (!Steam_LoadLibrary (game))
 	{
-		Sys_Printf ("Couldn't load Steam API library\n");
-		return false;
-	}
-	Sys_Printf ("Loaded Steam API library\n");
-
-	if (!Steam_InitFunctions ())
-	{
-		Steam_Shutdown ();
+		Sys_Printf ("Couldn't load Steam API library (-steamapilib <path> names one)\n");
 		return false;
 	}
 
 	if (!SteamAPI_IsSteamRunning_Func ())
 	{
 		Sys_Printf ("Steam not running\n");
+		if (quiet)
+		{
+			Steam_Shutdown ();
+			return false;
+		}
 
 		Steam_ShowNotRunningMessage ();
 
