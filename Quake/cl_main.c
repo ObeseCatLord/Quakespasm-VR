@@ -131,7 +131,7 @@ static void CL_TrySendAvatarSelection (void)
 		return;
 	id = CustomAvatar_IdForKey (cl_avatar.string);
 	if (id < 0)
-		return;
+		id = PLAYER_AVATAR_RANGER;
 	custom = CustomAvatar_Get (id);
 	if (custom && !cl.avatar_custom_cap_sent)
 	{
@@ -190,10 +190,9 @@ static void CL_AvatarChanged (cvar_t *var)
 {
 	if (CustomAvatar_IdForKey (var->string) < 0)
 	{
-		Con_Warning ("cl_avatar: unsupported avatar \"%s\"; using ranger\n",
+		/* Keep the choice: its files may only be missing for this start. */
+		Con_Warning ("cl_avatar: avatar \"%s\" is not installed; using ranger\n",
 			var->string);
-		Cvar_SetQuick (var, CustomAvatar_KeyForId (PLAYER_AVATAR_RANGER));
-		return;
 	}
 	cl.avatar_set_pending = true;
 	CL_TrySendAvatarSelection ();

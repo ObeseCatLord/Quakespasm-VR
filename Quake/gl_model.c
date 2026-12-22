@@ -6311,32 +6311,37 @@ typedef struct md5animjoint_s
 	vec4_t		 basequat;
 } md5animjoint_t;
 
+/* Find the nearest ancestor that the animation also has. Walks the chain in
+ * place: a crafted model can nest its joints too deep for recursion. */
 static qboolean MD5_ResolveMappedMeshParent (
 	jointinfo_t *joints, size_t numjoints, const ssize_t *mesh_to_anim, ssize_t *mapped_mesh_parent, byte *mapped_mesh_parent_state, size_t mesh_index)
 {
-	ssize_t parent;
+	ssize_t resolved = -1, joint = (ssize_t)mesh_index;
 
-	if (mapped_mesh_parent_state[mesh_index] == 2)
-		return true;
-	if (mapped_mesh_parent_state[mesh_index] == 1)
-		return false;
-
-	mapped_mesh_parent_state[mesh_index] = 1;
-	parent = joints[mesh_index].parent;
-	if (parent < 0)
-		mapped_mesh_parent[mesh_index] = -1;
-	else if ((size_t)parent >= numjoints)
-		return false;
-	else if (mesh_to_anim[parent] >= 0)
-		mapped_mesh_parent[mesh_index] = parent;
-	else
+	while (mapped_mesh_parent_state[joint] != 2)
 	{
-		if (!MD5_ResolveMappedMeshParent (joints, numjoints, mesh_to_anim, mapped_mesh_parent, mapped_mesh_parent_state, (size_t)parent))
+		const ssize_t parent = joints[joint].parent;
+		if (mapped_mesh_parent_state[joint] == 1)
+			return false; // the chain loops
+		mapped_mesh_parent_state[joint] = 1;
+		if (parent < 0)
+			break;
+		if ((size_t)parent >= numjoints)
 			return false;
-		mapped_mesh_parent[mesh_index] = mapped_mesh_parent[parent];
+		if (mesh_to_anim[parent] >= 0)
+		{
+			resolved = parent;
+			break;
+		}
+		joint = parent;
 	}
-
-	mapped_mesh_parent_state[mesh_index] = 2;
+	if (mapped_mesh_parent_state[joint] == 2)
+		resolved = mapped_mesh_parent[joint];
+	for (joint = (ssize_t)mesh_index; joint >= 0 && mapped_mesh_parent_state[joint] == 1; joint = joints[joint].parent)
+	{
+		mapped_mesh_parent[joint] = resolved;
+		mapped_mesh_parent_state[joint] = 2;
+	}
 	return true;
 }
 
