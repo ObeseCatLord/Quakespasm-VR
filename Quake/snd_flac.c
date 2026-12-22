@@ -137,6 +137,15 @@ flac_write_func (const FLAC__StreamDecoder *decoder, const FLAC__Frame *frame, c
 {
 	flacfile_t *ff = (flacfile_t *)client_data;
 
+	/* The buffer is sized from the file header, which a frame need not match. */
+	if (frame->header.blocksize > (unsigned)ff->info->blocksize || frame->header.channels != (unsigned)ff->info->channels ||
+		frame->header.bits_per_sample != (unsigned)ff->info->bits)
+	{
+		ff->error = -1;
+		Con_Printf ("FLAC: frame does not match the stream header\n");
+		return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT;
+	}
+
 	if (!ff->buffer)
 	{
 		ff->buffer = (byte *)Mem_Alloc (ff->info->blocksize * ff->info->channels * ff->info->width);

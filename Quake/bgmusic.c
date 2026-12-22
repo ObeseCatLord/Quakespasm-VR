@@ -403,8 +403,8 @@ static void BGM_UpdateStream (void)
 
 		/* decide how much data needs to be read from the file */
 		fileSamples = Spatial_Active () ? bufferSamples :
-			bufferSamples * bgmstream->info.rate / shm->speed;
-		if (!fileSamples)
+			(int)q_min ((int64_t)bufferSamples * bgmstream->info.rate / shm->speed, (int64_t)sizeof (raw));
+		if (fileSamples <= 0)
 			return;
 
 		/* our max buffer size */

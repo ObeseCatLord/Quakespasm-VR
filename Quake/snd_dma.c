@@ -65,10 +65,9 @@ int paintedtime; // sample PAIRS
 int					  s_rawend;
 portable_samplepair_t s_rawsamples[MAX_RAW_SAMPLES];
 
-// allocate twice the max sounds to be able to cache enough
-// and cleanup the oldest sounds.
-// TODO: do someting better, like models ?
-static sfx_t known_sfx[MAX_SOUNDS * 2];
+// Every sound name used since startup. Entries never move: precache lists,
+// playing channels and temporary effects keep pointers to them.
+static sfx_t known_sfx[MAX_SOUNDS * 16];
 static int	 num_sfx;
 
 static sfx_t *ambient_sfx[NUM_AMBIENTS];
@@ -276,21 +275,6 @@ void S_Shutdown (void)
 // Load a sound
 // =======================================================================
 
-static void S_FlushOldestSounds (void)
-{
-	assert (num_sfx == countof (known_sfx));
-
-	for (int i = 0; i < MAX_SOUNDS; ++i)
-	{
-		Spatial_ForgetCache (known_sfx[i].cache);
-		SAFE_FREE (known_sfx[i].cache);
-	}
-
-	// move [MAX_SOUNDS ; 2* MAX_SOUNDS - 1] into [0 ; MAX_SOUNDS - 1]
-	memmove ((void *)&known_sfx[0], (const void *)&known_sfx[MAX_SOUNDS], MAX_SOUNDS * sizeof (sfx_t));
-
-	num_sfx = MAX_SOUNDS;
-}
 /*
 ==================
 S_FindName
@@ -306,7 +290,10 @@ static sfx_t *S_FindName (const char *name)
 		Sys_Error ("S_FindName: NULL");
 
 	if (strlen (name) >= MAX_QPATH)
-		Sys_Error ("Sound name too long: %s", name);
+	{
+		Con_Warning ("Sound name too long: %.64s...\n", name);
+		return NULL;
+	}
 
 	// see if already loaded
 	for (i = 0; i < num_sfx; i++)
@@ -319,13 +306,12 @@ static sfx_t *S_FindName (const char *name)
 
 	if (num_sfx == countof (known_sfx))
 	{
-		// clear oldest, i.e the first MAX_SOUNDS sounds, and slide the second part (most recent) into place.
-		S_FlushOldestSounds ();
-		assert (num_sfx == MAX_SOUNDS);
-		i = MAX_SOUNDS;
+		Con_Warning ("Too many different sounds, ignoring %s\n", name);
+		return NULL;
 	}
 
 	sfx = &known_sfx[i];
+	sfx->cache = NULL;
 	q_strlcpy (sfx->name, name, sizeof (sfx->name));
 
 	num_sfx++;
@@ -362,7 +348,7 @@ sfx_t *S_PrecacheSound (const char *name)
 	sfx = S_FindName (name);
 
 	// cache it in
-	if (precache.value)
+	if (sfx && precache.value)
 		S_LoadSound (sfx);
 
 	return sfx;
@@ -523,7 +509,7 @@ void S_StartSound (int entnum, int entchannel, sfx_t *sfx, vec3_t origin, float 
 	memset (&incoming, 0, sizeof (incoming));
 	VectorCopy (origin, incoming.origin);
 	incoming.dist_mult = attenuation / sound_nominal_clip_dist;
-	incoming.master_vol = (int)(fvol * 255);
+	incoming.master_vol = isfinite (fvol) ? (int)(CLAMP (0.f, fvol, 256.f) * 255) : 0;
 	incoming.entnum = entnum;
 	incoming.entchannel = entchannel;
 	SND_Spatialize (&incoming);
@@ -718,7 +704,7 @@ void S_StaticSound (sfx_t *sfx, vec3_t origin, int vol, float attenuation)
 
 	ss->sfx = sfx;
 	VectorCopy (origin, ss->origin);
-	ss->master_vol = vol;
+	ss->master_vol = q_max (vol, 0);
 	ss->dist_mult = (attenuation / 64) / sound_nominal_clip_dist;
 	ss->end = paintedtime + sc->length;
 

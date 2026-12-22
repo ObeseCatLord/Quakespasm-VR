@@ -172,6 +172,11 @@ static qboolean WAV_ReadRIFFHeader (const char *name, FILE *file, snd_info_t *in
 		Con_Printf ("Unsupported number of channels %d in %s\n", info->channels, name);
 		return false;
 	}
+	if (info->rate < 1000 || info->rate > 384000)
+	{
+		Con_Printf ("Unsupported sample rate %d in %s\n", info->rate, name);
+		return false;
+	}
 	info->samples = (info->size / info->width) / info->channels;
 	if (info->samples == 0)
 	{

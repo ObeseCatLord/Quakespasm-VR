@@ -19,7 +19,6 @@ void Spatial_Reset(void);
  * before freeing an individual cache; call ClearCache before bulk cache frees.
  */
 int Spatial_CacheSound(sfxcache_t *cache);
-void Spatial_ForgetCache(sfxcache_t *cache);
 void Spatial_ClearCache(void);
 void Spatial_Start(int channel, sfxcache_t *cache, int offset);
 void Spatial_Stop(int channel);
@@ -87,7 +86,6 @@ void Spatial_RoomStats(sa_room_stats_t *stats);
 #define Spatial_Shutdown() ((void)0)
 #define Spatial_Reset() ((void)0)
 #define Spatial_CacheSound(cache) 0
-#define Spatial_ForgetCache(cache) ((void)0)
 #define Spatial_ClearCache() ((void)0)
 #define Spatial_Start(channel, cache, offset) ((void)0)
 #define Spatial_Stop(channel) ((void)0)

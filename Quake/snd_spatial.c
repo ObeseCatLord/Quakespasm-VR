@@ -425,42 +425,6 @@ void Spatial_Stop(int channel)
 	SA_SetSource(spatial_renderer, channel, source);
 }
 
-void Spatial_ForgetCache(sfxcache_t *cache)
-{
-	spatial_sample_t **link, *entry;
-	int i, locked = 0;
-	if (!cache)
-		return;
-	link = &spatial_samples;
-	while (*link && (*link)->identity != cache)
-		link = &(*link)->next;
-	entry = *link;
-	if (!entry)
-		return;
-	if (spatial_renderer) {
-		SNDDMA_LockBuffer();
-		locked = 1;
-		/* SA_SetSource alone leaves retained render snapshots pointing at PCM. */
-		SA_ForgetSample(spatial_renderer, &entry->sample);
-	}
-	for (i = 0; i < MAX_CHANNELS; ++i) {
-		if (spatial_sources[i].sample == &entry->sample) {
-			spatial_sources[i].generation = Spatial_NextGeneration(spatial_sources[i].generation);
-			spatial_sources[i].active = 0;
-			spatial_sources[i].sample = NULL;
-			spatial_sources[i].obstruction = 0.0f;
-			spatial_occlusion[i].valid = 0;
-			if (spatial_renderer)
-				SA_SetSource(spatial_renderer, i, &spatial_sources[i]);
-		}
-	}
-	*link = entry->next;
-	if (locked)
-		SNDDMA_Submit();
-	free((void *)entry->sample.pcm);
-	free(entry);
-}
-
 void Spatial_ClearCache(void)
 {
 	spatial_sample_t *entry, *next;

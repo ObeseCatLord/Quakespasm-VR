@@ -33,6 +33,7 @@ static void ResampleSfx (sfx_t *sfx, int inrate, int inwidth, byte *data)
 {
 	int	  outcount;
 	int	  srcsample;
+	int	  incount;
 	float stepscale;
 	int	  i;
 	int	  sample, fracstep;
@@ -41,10 +42,16 @@ static void ResampleSfx (sfx_t *sfx, int inrate, int inwidth, byte *data)
 
 	stepscale = (float)inrate / shm->speed; // this is usually 0.5, 1, or 2
 
+	incount = sc->length;
 	outcount = sc->length / stepscale;
 	sc->length = outcount;
 	if (sc->loopstart != -1)
+	{
 		sc->loopstart = sc->loopstart / stepscale;
+		/* rounding must leave at least one sample to loop */
+		if (sc->loopstart >= outcount)
+			sc->loopstart = outcount - 1;
+	}
 
 	sc->speed = shm->speed;
 	if (loadas8bit.value)
@@ -69,7 +76,7 @@ static void ResampleSfx (sfx_t *sfx, int inrate, int inwidth, byte *data)
 		fracstep = (int)(stepscale * 256);
 		for (i = 0; i < outcount; i++)
 		{
-			srcsample = (int)(samplefrac >> 8);
+			srcsample = (int)q_min (samplefrac >> 8, (int64_t)incount - 1);
 			samplefrac += fracstep; // need int64_t here to prevent overflow...
 			if (inwidth == 2)
 				sample = LittleShort (((short *)data)[srcsample]);
@@ -95,7 +102,7 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 	char		namebuffer[256];
 	byte	   *data = NULL;
 	wavinfo_t	info;
-	int			len;
+	int64_t		len;
 	float		stepscale;
 	sfxcache_t *sc = NULL;
 
@@ -137,12 +144,24 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 		goto unlock_mutex;
 	}
 
+	if (info.rate < 1000)
+	{
+		Con_Printf ("%s has a bad sample rate (%d)\n", s->name, info.rate);
+		goto unlock_mutex;
+	}
+
 	stepscale = (float)info.rate / shm->speed;
-	len = info.samples / stepscale;
+	len = (int64_t)(info.samples / stepscale);
 
 	len = len * info.width * info.channels;
 
-	if (info.samples == 0 || len == 0)
+	if (len > INT_MAX / 2)
+	{
+		Con_Printf ("%s is too long\n", s->name);
+		goto unlock_mutex;
+	}
+
+	if (info.samples <= 0 || len <= 0)
 	{
 		Con_Printf ("%s has zero samples\n", s->name);
 		goto unlock_mutex;
@@ -261,6 +280,7 @@ wavinfo_t GetWavinfo (const char *name, byte *wav, int wavlength)
 	int		  i;
 	int		  format;
 	int		  samples;
+	int64_t	  loopend = 0;
 
 	memset (&info, 0, sizeof (info));
 
@@ -272,7 +292,7 @@ wavinfo_t GetWavinfo (const char *name, byte *wav, int wavlength)
 
 	// find "RIFF" chunk
 	FindChunk ("RIFF");
-	if (!(data_p && !strncmp ((char *)data_p + 8, "WAVE", 4)))
+	if (!(data_p && iff_chunk_len >= 4 && !strncmp ((char *)data_p + 8, "WAVE", 4)))
 	{
 		Con_Printf ("%s missing RIFF/WAVE chunks\n", name);
 		return info;
@@ -285,7 +305,7 @@ wavinfo_t GetWavinfo (const char *name, byte *wav, int wavlength)
 #endif
 
 	FindChunk ("fmt ");
-	if (!data_p)
+	if (!data_p || iff_chunk_len < 16)
 	{
 		Con_Printf ("%s is missing fmt chunk\n", name);
 		return info;
@@ -308,7 +328,7 @@ wavinfo_t GetWavinfo (const char *name, byte *wav, int wavlength)
 
 	// get cue chunk
 	FindChunk ("cue ");
-	if (data_p)
+	if (data_p && iff_chunk_len >= 28)
 	{
 		data_p += 32;
 		info.loopstart = GetLittleLong ();
@@ -325,7 +345,7 @@ wavinfo_t GetWavinfo (const char *name, byte *wav, int wavlength)
 					// this is not a proper parse, but it works with cooledit...
 					data_p += 24;
 					i = GetLittleLong (); // samples in loop
-					info.samples = info.loopstart + i;
+					loopend = (int64_t)info.loopstart + i;
 					// Con_Printf("looped length: %i\n", i);
 				}
 			}
@@ -345,15 +365,22 @@ wavinfo_t GetWavinfo (const char *name, byte *wav, int wavlength)
 	data_p += 4;
 	samples = GetLittleLong () / info.width;
 
-	if (info.samples)
+	info.samples = samples;
+	if (loopend)
 	{
-		if (samples < info.samples)
-			Sys_Error ("%s has a bad loop length", name);
+		if (loopend < 0 || loopend > samples)
+			Con_Warning ("%s has a bad loop length\n", name);
+		else
+			info.samples = (int)loopend;
 	}
-	else
-		info.samples = samples;
 
-	if (info.loopstart >= info.samples)
+	if (info.loopstart < -1)
+	{
+		Con_Warning ("%s has a bad loop start\n", name);
+		info.loopstart = -1;
+		info.samples = samples;
+	}
+	else if (info.loopstart >= info.samples)
 	{
 		Con_Warning ("%s has loop start >= end\n", name);
 		info.loopstart = -1;
