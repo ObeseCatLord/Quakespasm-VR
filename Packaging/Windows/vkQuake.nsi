@@ -56,6 +56,7 @@ Section "Game" GAME
 	File "${SRCDIR}\vkQuake.pdb"
 	File "${SRCDIR}\*.dll"
 	File "..\..\LICENSE.txt"
+	File "..\..\Windows\codecs\LICENSE.opus.txt"
 	File "${SRCDIR}\LICENSE.opus.txt"
 	
 	!insertmacro MUI_STARTMENU_WRITE_BEGIN Application
@@ -91,7 +92,35 @@ SectionEnd
 Function ${UN}Clean
 	DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\vkQuake"
 	DeleteRegKey HKLM "Software\vkQuake"
-	RMDir /r $INSTDIR
+	# Only what the installer put there: the folder may be shared with the game.
+	Delete "$INSTDIR\uninstaller.exe"
+	Delete "$INSTDIR\vkQuake (classic).lnk"
+	Delete "$INSTDIR\vkQuake (rerelease).lnk"
+	Delete "$INSTDIR\vkQuake.exe"
+	Delete "$INSTDIR\vkQuake.pdb"
+	Delete "$INSTDIR\LICENSE.txt"
+	Delete "$INSTDIR\LICENSE.opus.txt"
+	Delete "$INSTDIR\SDL3.dll"
+	Delete "$INSTDIR\libFLAC-8.dll"
+	Delete "$INSTDIR\libcrypto-3-x64.dll"
+	Delete "$INSTDIR\libcurl.dll"
+	Delete "$INSTDIR\libmad-0.dll"
+	Delete "$INSTDIR\libmikmod-3.dll"
+	Delete "$INSTDIR\libmpg123-0.dll"
+	Delete "$INSTDIR\libogg-0.dll"
+	Delete "$INSTDIR\libopus-0.dll"
+	Delete "$INSTDIR\libopusfile-0.dll"
+	Delete "$INSTDIR\libssl-3-x64.dll"
+	Delete "$INSTDIR\libvorbis-0.dll"
+	Delete "$INSTDIR\libvorbisfile-3.dll"
+	Delete "$INSTDIR\libxmp.dll"
+	Delete "$INSTDIR\msvcp140.dll"
+	Delete "$INSTDIR\nghttp2.dll"
+	Delete "$INSTDIR\openxr_loader.dll"
+	Delete "$INSTDIR\phonon.dll"
+	Delete "$INSTDIR\vcruntime140.dll"
+	Delete "$INSTDIR\z.dll"
+	RMDir "$INSTDIR"
 	!insertmacro MUI_STARTMENU_GETFOLDER Application $StartMenuFolder
 	# empty when the install failed before the folder name was written or the
 	# user disabled shortcuts; RMDir /r "$SMPROGRAMS\" would wipe the whole start menu

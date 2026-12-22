@@ -15,15 +15,17 @@ Del "vkQuake-*.zip"
 
 # Clean & build binaries
 msbuild ..\..\Windows\VisualStudio\vkquake.sln /target:Clean /target:Build /property:Configuration=Release /property:Platform=x64
+if ($LASTEXITCODE -ne 0) { throw "The build failed" }
 
 # Create NSIS exe installers
 $Nsis="C:\Program Files (x86)\NSIS\Bin\makensis.exe"
 $NsisArguments = '-V4 -DSRCDIR="' + $SrcDirX64 + '" -DPLATFORM=windows_x64 -DVERSION=' + $Version + ' vkQuake.nsi'
-Start-Process -Wait -NoNewWindow -PassThru -FilePath $Nsis -ArgumentList $NsisArguments
+$Process = Start-Process -Wait -NoNewWindow -PassThru -FilePath $Nsis -ArgumentList $NsisArguments
+if ($Process.ExitCode -ne 0) { throw "The installer could not be built" }
 
 # Create zip files
 $compress = @{
-  Path = "$SrcDirX64\*.exe", "$SrcDirX64\vkQuake.pdb", "$SrcDirX64\*.dll", "..\..\LICENSE.txt"
+  Path = "$SrcDirX64\*.exe", "$SrcDirX64\vkQuake.pdb", "$SrcDirX64\*.dll", "..\..\LICENSE.txt", "..\..\Windows\codecs\LICENSE.opus.txt"
   CompressionLevel = "Optimal"
   DestinationPath = "vkQuake-" + $Version + "_windows_x64.zip"
 }
