@@ -123,8 +123,8 @@ static void set_full_command (usercmd_t *cmd, qboolean trusted)
 		cmd->cursor_start[axis] = 1.0f + axis;
 		cmd->cursor_impact[axis] = 4.0f + axis;
 		cmd->vr_gorilla.head[axis] = 3.0f + axis;
-		cmd->vr_gorilla_motion.displacement[axis] = trusted ? 0.5f + axis : 0;
-		cmd->vr_gorilla_motion.impulse[axis] = trusted ? 10.0f + axis : 0;
+		cmd->vr_gorilla_motion.origin[axis] = trusted ? 0.5f + axis : 0;
+		cmd->vr_gorilla_motion.velocity[axis] = trusted ? 10.0f + axis : 0;
 	}
 	for (hand = 0; hand < 2; ++hand)
 	{
@@ -141,12 +141,8 @@ static void set_full_command (usercmd_t *cmd, qboolean trusted)
 		cmd->vr_contact.speed[hand] = 80.0f + hand;
 	}
 	cmd->vr_gorilla.flags = VR_GORILLA_HANDS;
-	cmd->vr_gorilla_motion.flags = trusted ? VR_GORILLA_MOTION_ACTIVE | VR_GORILLA_MOTION_BRACED : 0;
+	cmd->vr_gorilla_motion.flags = trusted ? VR_GORILLA_OWNER_ACTIVE | VR_GORILLA_OWNER_ONGROUND : 0;
 	cmd->vr_gorilla_motion.generation = 0x55667788u;
-	cmd->vr_gorilla_motion.contact[0] = 31;
-	cmd->vr_gorilla_motion.contact[1] = MAX_EDICTS - 1;
-	cmd->vr_gorilla_motion.contact_model[0] = QSVR_MODEL_LIMIT - 1;
-	cmd->vr_gorilla_motion.contact_model[1] = 1;
 }
 
 static void assert_full_command (const usercmd_t *actual, const usercmd_t *expected, qboolean trusted)
@@ -197,15 +193,10 @@ static void assert_full_command (const usercmd_t *actual, const usercmd_t *expec
 		assert (actual->vr_gorilla.flags == 0);
 		assert (actual->vr_gorilla_motion.flags == expected->vr_gorilla_motion.flags);
 		assert (actual->vr_gorilla_motion.generation == expected->vr_gorilla_motion.generation);
-		for (hand = 0; hand < 2; ++hand)
-		{
-			assert (actual->vr_gorilla_motion.contact[hand] == expected->vr_gorilla_motion.contact[hand]);
-			assert (actual->vr_gorilla_motion.contact_model[hand] == expected->vr_gorilla_motion.contact_model[hand]);
-		}
 		for (axis = 0; axis < 3; ++axis)
 		{
-			near_value (actual->vr_gorilla_motion.displacement[axis], expected->vr_gorilla_motion.displacement[axis]);
-			near_value (actual->vr_gorilla_motion.impulse[axis], expected->vr_gorilla_motion.impulse[axis]);
+			near_value (actual->vr_gorilla_motion.origin[axis], expected->vr_gorilla_motion.origin[axis]);
+			near_value (actual->vr_gorilla_motion.velocity[axis], expected->vr_gorilla_motion.velocity[axis]);
 		}
 	}
 	else
@@ -335,7 +326,7 @@ static void test_full_payload_roundtrips (void)
 	assert_full_command (&decoded, &command, true);
 }
 
-static void test_trusted_capability_and_model_limits (void)
+static void test_trusted_capability_and_owner_limits (void)
 {
 	byte	  data[1024];
 	sizebuf_t buf;
@@ -352,12 +343,25 @@ static void test_trusted_capability_and_model_limits (void)
 	assert (SV_ReadPrivateUsercmd (&decoded, 10, 0, QSVR_MOVE_CAP_GORILLA_TRUSTED));
 	assert (msg_readcount == buf.cursize);
 
-	command.vr_gorilla_motion.contact_model[0] = QSVR_MODEL_LIMIT;
-	begin_write (&buf, data, sizeof (data));
-	CL_WritePrivateUsercmd (&buf, &command, 0, QSVR_MOVE_CAP_GORILLA_TRUSTED);
-	begin_read (data, buf.cursize);
-	assert (!SV_ReadPrivateUsercmd (&decoded, 11, 0, QSVR_MOVE_CAP_GORILLA_TRUSTED));
-	assert (msg_badread);
+	for (int bad = 0; bad < 5; ++bad)
+	{
+		set_full_command (&command, true);
+		if (bad == 0)
+			command.vr_gorilla_motion.origin[0] = VR_GORILLA_OWNER_MAX_COORD * 1.01f;
+		else if (bad == 1)
+			command.vr_gorilla_motion.velocity[2] = -VR_GORILLA_OWNER_MAX_SPEED * 1.01f;
+		else if (bad == 2)
+			command.vr_gorilla_motion.origin[1] = NAN;
+		else if (bad == 3)
+			command.vr_gorilla_motion.velocity[0] = INFINITY;
+		else
+			command.vr_gorilla_motion.origin[2] = -INFINITY;
+		begin_write (&buf, data, sizeof (data));
+		CL_WritePrivateUsercmd (&buf, &command, 0, QSVR_MOVE_CAP_GORILLA_TRUSTED);
+		begin_read (data, buf.cursize);
+		assert (!SV_ReadPrivateUsercmd (&decoded, 11, 0, QSVR_MOVE_CAP_GORILLA_TRUSTED));
+		assert (msg_badread);
+	}
 }
 
 static void assert_all_prefixes_rejected (const usercmd_t *command, unsigned int protocolflags, unsigned int capabilities)
@@ -400,7 +404,7 @@ int main (void)
 	test_float_angle_golden ();
 	test_extended_entity_golden ();
 	test_full_payload_roundtrips ();
-	test_trusted_capability_and_model_limits ();
+	test_trusted_capability_and_owner_limits ();
 	test_all_prefix_truncations ();
 	puts ("Private usercmd codec golden bytes, payloads, capabilities, bounds, and truncation checks passed");
 	return 0;

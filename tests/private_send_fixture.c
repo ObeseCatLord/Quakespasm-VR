@@ -3,6 +3,20 @@
 #include "../Quake/cl_input.c"
 #include <assert.h>
 
+/* Tracked-input producers are outside this sender test; commands arrive prepared. */
+keydest_t key_dest = key_game;
+void CL_MonkeOwnerAuthor (usercmd_t *cmd) { (void)cmd; }
+qboolean NET_QSocketIsLoopbackPeer (const struct qsocket_s *a, const struct qsocket_s *b) { (void)a; (void)b; return false; }
+qboolean SV_PrivateWalkTrialSelected (client_t *client) { (void)client; return false; }
+qboolean SV_PrivateWalkTrialTerminalState (client_t *client) { (void)client; return false; }
+void VR_InputCommitContactContinuity (const usercmd_t *cmd) { (void)cmd; }
+void VR_InputFinalizeThrow (usercmd_t *cmd) { (void)cmd; }
+unsigned int VR_InputMergeMeleeAttack (unsigned int buttons, qboolean isfinal) { (void)isfinal; return buttons; }
+void VR_InputResetThrow (void) {}
+void VR_InputSteerMeleeStrike (usercmd_t *cmd) { (void)cmd; }
+void VR_InputTestGorillaHands (usercmd_t *cmd) { (void)cmd; }
+qboolean VR_InputUsesNativeMeleeTrigger (void) { return false; }
+
 client_state_t	cl;
 client_static_t cls;
 server_t		sv;
@@ -572,14 +586,14 @@ static void test_public_ignores_vr_command_fields (void)
 	cmd.vr_contact.modelindex = 17;
 	cmd.vr_contact.weapon = 2.0f;
 	cmd.vr_gorilla.flags = VR_GORILLA_HANDS;
-	cmd.vr_gorilla_motion.flags = VR_GORILLA_MOTION_ACTIVE;
+	cmd.vr_gorilla_motion.flags = VR_GORILLA_OWNER_ACTIVE;
 	for (int i = 0; i < 3; ++i)
 	{
 		cmd.vr_handpos[i] = (float)i + 1.0f;
 		cmd.vr_handrot[i] = (float)i + 4.0f;
 		cmd.vr_roomscalemove[i] = (float)i + 7.0f;
 		cmd.vr_gorilla.head[i] = (float)i + 10.0f;
-		cmd.vr_gorilla_motion.displacement[i] = (float)i + 13.0f;
+		cmd.vr_gorilla_motion.origin[i] = (float)i + 13.0f;
 		for (int hand = 0; hand < 2; ++hand)
 		{
 			cmd.vr_akimbo_muzzle[hand][i] = (float)(hand * 3 + i) + 1.0f;
@@ -589,7 +603,7 @@ static void test_public_ignores_vr_command_fields (void)
 			cmd.vr_contact.tip[hand][i] = (float)(hand * 3 + i) + 13.0f;
 			cmd.vr_gorilla.hand[hand][i] = (float)(hand * 3 + i) + 16.0f;
 			cmd.vr_gorilla.velocity[hand][i] = (float)(hand * 3 + i) + 19.0f;
-			cmd.vr_gorilla_motion.impulse[i] = (float)i + 22.0f;
+			cmd.vr_gorilla_motion.velocity[i] = (float)i + 22.0f;
 		}
 	}
 	cmd.vr_contact.speed[0] = cmd.vr_contact.speed[1] = 25.0f;

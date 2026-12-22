@@ -24,13 +24,17 @@ qboolean V_UseTrackedView (void) { return true; }
 int V_AkimboViewmodelHand (const entity_t *e) { (void)e; return -1; }
 qboolean V_HeldMeleeRenderEntity (const entity_t *e) { (void)e; return false; }
 int VR_InputDominantPhysicalHand (void) { return physical_hand; }
+float VR_WeaponCalibrationModelOffsetScale (const qmodel_t *model, const aliashdr_t *geometry)
+{
+	(void)model; (void)geometry;
+	return 1.0f;
+}
 
 qboolean VR_WeaponCalibrationLookupHeld (const char *name, qboolean enhanced,
-	qboolean multiplayer, vec3_t offset, float *scale)
+	vec3_t offset, float *scale)
 {
 	assert (!strcmp (name, cl.viewent.model->name));
 	assert (!enhanced);
-	(void)multiplayer;
 	VectorCopy (held_offset, offset);
 	*scale = held_scale;
 	return true;

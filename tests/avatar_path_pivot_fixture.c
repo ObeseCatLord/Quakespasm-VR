@@ -58,7 +58,7 @@ int main(void)
 		const float target[3] = {11.5f, -4, 5};
 		float bend;
 		assert(R_AvatarSolvePhysicalPath(&rig, (float *)palette, 0, 2,
-			target, palette[2]));
+			target, palette[2], false, false));
 		near(palette[2][3], target[0]);
 		near(palette[2][7], target[1]);
 		bend = fabsf(palette[1][7] + 4) + fabsf(palette[1][11] - 5);

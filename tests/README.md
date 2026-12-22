@@ -1573,7 +1573,8 @@ allows renderer view creation; it never authorizes access to image contents.
 
 `window_size_fixture.c` invokes the production SDL resize helper. It reproduces
 a delayed desktop-size event after XR attachment, checks a further window resize
-without changing the runtime target, and checks ordinary desktop behavior.
+rebuilding only the desktop mirror, never the runtime target, and checks ordinary
+desktop behavior.
 
 ```sh
 cc -std=gnu11 -DUSE_SDL3 -D_GNU_SOURCE -Wno-unused-parameter \
@@ -2075,7 +2076,7 @@ message primitives. Fixed byte arrays check normal and floating-point angles and
 extended entity IDs independently of the writer. Roundtrips cover cursor input,
 tracked hand/roomscale, akimbo, contacts and both Gorilla formats. Capability
 checks preserve the pinned distinction between raw and trusted input, including
-the trusted model limit of 4096. Mutated bytes test NaN and both infinities in
+the owner body state's coordinate, speed and flag limits. Mutated bytes test NaN and both infinities in
 time, all float angles and all six cursor components. Exact-size allocations
 check every truncated prefix of the complete payloads under sanitizers.
 

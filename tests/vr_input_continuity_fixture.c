@@ -129,11 +129,12 @@ int main (void)
 	assert (vr_input_hands[0].wait_neutral && vr_input_hands[1].wait_neutral &&
 		!vr_input_hands[0].trigger_down && !vr_input_hands[1].trigger_down);
 	vrxr_input_t hand = {0}; hand.active = true; hand.trigger = 1;
-	assert (!VR_InputNeutral (&hand));
+	assert (!(VR_InputStickNeutral (&hand) && VR_InputButtonsNeutral (&hand)));
 	hand.trigger = 0; hand.stick[0] = 1;
-	assert (!VR_InputNeutral (&hand));
+	assert (VR_InputButtonsNeutral (&hand)); // a held stick does not hold buttons
+	assert (!(VR_InputStickNeutral (&hand) && VR_InputButtonsNeutral (&hand)));
 	hand.stick[0] = 0;
-	assert (VR_InputNeutral (&hand));
+	assert (VR_InputStickNeutral (&hand) && VR_InputButtonsNeutral (&hand));
 	test_pause_roomscale_continuity ();
 	puts ("VR_MOTION_CONTINUITY_PASSED fresh roomscale baseline; pending contact/Gorilla/turn discard; analog rearm/snap latches retained; full invalidation unchanged");
 	return 0;

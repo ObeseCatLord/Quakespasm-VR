@@ -24,10 +24,14 @@ int main (void)
 	vid.width = 896;
 	vid.height = 1007;
 	vid.restart_next_frame = false;
+	openxr_desktop_width = 640;
+	openxr_desktop_height = 480;
 	VID_WindowSizeChanged (640, 480);
 	assert (vid.width == 896 && vid.height == 1007 && !vid.restart_next_frame && console_rescales == 1);
 	assert (openxr_desktop_width == 640 && openxr_desktop_height == 480);
+	// A real resize rebuilds the desktop mirror, never the runtime target.
 	VID_WindowSizeChanged (800, 600);
+	assert (vid.restart_next_frame && console_rescales == 1);
 	assert (vid.width == 896 && vid.height == 1007 && openxr_desktop_width == 800 && openxr_desktop_height == 600);
 	vulkan_globals.stereo_active = false;
 	VID_WindowSizeChanged (1024, 768);

@@ -5,6 +5,15 @@
 #include <assert.h>
 #include <stdio.h>
 
+/* Desktop view with no tracked session; the replay tests never trace. */
+cvar_t chase_active;
+int host_framecount;
+void TraceLine (vec3_t start, vec3_t end, vec3_t impact) { (void)start; VectorCopy (end, impact); }
+qboolean VR_GorillaActive (void) { return false; }
+int V_TrackedAimMode (void) { return 0; }
+qboolean V_TrackedSessionActive (void) { return false; }
+qboolean V_UseTrackedView (void) { return false; }
+
 playermove_t pmove;
 movevars_t movevars;
 double realtime;
@@ -556,7 +565,7 @@ static void check_trusted_gorilla_generation (void)
 	cl.vr_gorilla_trusted_cap_sent = true;
 	cl.vr_gorilla_motion_generation_valid = true;
 	cl.vr_gorilla_motion_generation = 8;
-	cl.movecmds[3 & MOVECMDS_MASK].vr_gorilla_motion.flags = VR_GORILLA_MOTION_ACTIVE;
+	cl.movecmds[3 & MOVECMDS_MASK].vr_gorilla_motion.flags = VR_GORILLA_OWNER_ACTIVE;
 	cl.movecmds[3 & MOVECMDS_MASK].vr_gorilla_motion.generation = 7;
 	assert (CL_ReplayPlayerMovement (&entities[1], origin));
 	assert (!observed_cmds[0].vr_gorilla_motion.flags);
@@ -564,10 +573,12 @@ static void check_trusted_gorilla_generation (void)
 
 	reset_probes ();
 	cl.movecmds[3 & MOVECMDS_MASK].vr_gorilla.flags = VR_GORILLA_HANDS;
-	cl.movecmds[3 & MOVECMDS_MASK].vr_gorilla_motion.flags = VR_GORILLA_MOTION_ACTIVE;
+	cl.movecmds[3 & MOVECMDS_MASK].vr_gorilla_motion.flags = VR_GORILLA_OWNER_ACTIVE;
 	cl.movecmds[3 & MOVECMDS_MASK].vr_gorilla_motion.generation = 8;
 	assert (CL_ReplayPlayerMovement (&entities[1], origin));
-	assert (observed_cmds[0].vr_gorilla_motion.flags == VR_GORILLA_MOTION_ACTIVE);
+	// The owner's own simulation holds this state; even a current one is not replayed.
+	assert (!observed_cmds[0].vr_gorilla_motion.flags);
+	assert (!observed_cmds[0].vr_gorilla.flags);
 }
 
 static void check_raw_gorilla_state_provenance (void)

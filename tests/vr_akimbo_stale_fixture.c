@@ -5,6 +5,15 @@
 #include <stdio.h>
 #include <string.h>
 
+cvar_t developer;
+const vr_progs_identity_t *VR_ProgsIdentityCurrent (void) { static vr_progs_identity_t none; return &none; }
+qboolean VR_WeaponCalibrationLookupMelee (const char *model_name, vr_melee_gesture_profile_t *out) { (void)model_name; (void)out; return false; }
+qboolean VR_LocomotionControllerDevice (const vrxr_frame_t *frame, int physical_hand, vrxr_device_t *out)
+{
+	(void)frame; (void)physical_hand; (void)out;
+	return false;
+}
+
 keydest_t key_dest = key_game;
 enum m_state_e m_state = m_none;
 client_static_t cls;
@@ -168,28 +177,10 @@ int main (void)
 	axes.game = "dwell";
 	axes.source = "progs/v_axeb.mdl";
 	strcpy (axe_model.name, axes.source);
-	cl.protocol_qsvr = QSVR_PROTOCOL_PINNED;
-	cl.vr_weapon_contact_mode = VR_WEAPON_CONTACT_CAP_MELEE;
-	vr_immersive_melee.value = 1.0f;
-	cl.vr_weapon_contact_profile = VR_WEAPON_CONTACT_PROFILE_QBJ3;
 	assert (VR_InputAkimboRecipeIsBerserk (&fists, &fist_model));
-	assert (VR_InputAkimboMeleeAuthorized (&fists, &fist_model));
-	assert (!VR_InputAkimboMeleeAuthorized (&axes, &axe_model));
-	vr_immersive_melee.value = 0.0f;
-	assert (!VR_InputAkimboMeleeAuthorized (&fists, &fist_model));
-	vr_immersive_melee.value = 1.0f;
-	cl.vr_weapon_contact_profile = VR_WEAPON_CONTACT_PROFILE_DWELL;
-	assert (VR_InputAkimboMeleeAuthorized (&axes, &axe_model));
-	assert (!VR_InputAkimboMeleeAuthorized (&fists, &fist_model));
-	cl.vr_weapon_contact_profile = VR_WEAPON_CONTACT_PROFILE_ENYO;
-	assert (VR_InputHeldMeleeAuthorized ());
-	assert (!VR_InputAkimboMeleeAuthorized (&fists, &fist_model));
-	vr_immersive_melee.value = 0.0f;
-	assert (!VR_InputHeldMeleeAuthorized ());
-	vr_immersive_melee.value = NAN;
-	assert (!VR_InputHeldMeleeAuthorized ());
-	vr_immersive_melee.value = 1.0f;
-	cl.vr_weapon_contact_profile = VR_WEAPON_CONTACT_PROFILE_QBJ3;
+	assert (VR_InputAkimboRecipeIsBerserk (&axes, &axe_model));
+	assert (!VR_InputAkimboRecipeIsBerserk (&fists, &axe_model));
+	assert (!VR_InputAkimboRecipeIsQBJ3Fist (&axes, &axe_model));
 
 	fixture_frame.focused = true;
 	fixture_frame.sample_id = 41;
