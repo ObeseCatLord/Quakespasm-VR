@@ -2713,8 +2713,8 @@ Monado service created for the probe. No headset runtime settings are changed.
 ## OpenXR analog locomotion and turning
 
 `vr_locomotion_fixture.c` links the ported arithmetic with actual native math.
-It checks head/offhand projection, near-vertical pitch and roll, RAW vertical
-movement, singular/invalid inputs, controller gun-angle matrix composition,
+It checks head/offhand projection, near-vertical pitch and roll, a speed that
+does not depend on hand tilt, RAW vertical movement, invalid inputs, controller gun-angle matrix composition,
 aim-space calibration rotation, and body-relative hand grip geometry including
 yaw, height, overflow and output aliasing. Muzzle tests cover donor model-space
 left-hand reflection, including a pitched/rolled wrist that cannot be reduced

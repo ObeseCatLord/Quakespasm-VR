@@ -610,50 +610,30 @@ qboolean VR_LocomotionMove (int mode, const float head[3], const float offhand[3
 	}
 	else
 	{
-		vec3_t vfwd, move_right, move_up;
+		/* Only the direction the controller or head faces along the ground
+		 * counts: its pitch and roll must not change the speed. Near vertical
+		 * the forward axis has no useful heading, so the up axis gives it. */
 		vec3_t player_yaw_only = {0.0f, selected_angles[VR_AIM_YAW], 0.0f};
-		vec3_t move = {0.0f, 0.0f, 0.0f};
-		float  factor, projected_forward, projected_right;
+		vec3_t vfwd, move_right, move_up;
+		float  heading[2] = {lfwd[0], lfwd[1]};
+		float  length, along, across;
 
 		AngleVectors (player_yaw_only, vfwd, move_right, move_up);
-
 		if (fabsf (lfwd[2]) > 0.8f)
 		{
-			vec3_t swap;
-
-			if (lfwd[2] < -0.8f)
-			{
-				lfwd[0] *= -1.0f;
-				lfwd[1] *= -1.0f;
-				lfwd[2] *= -1.0f;
-			}
-			else
-			{
-				lup[0] *= -1.0f;
-				lup[1] *= -1.0f;
-				lup[2] *= -1.0f;
-			}
-
-			VectorCopy (lup, swap);
-			VectorCopy (lfwd, lup);
-			VectorCopy (swap, lfwd);
+			const float side = lfwd[2] < 0.0f ? 1.0f : -1.0f;
+			heading[0] = side * lup[0];
+			heading[1] = side * lup[1];
 		}
-
-		if (!isfinite (lup[2]) || fabsf (lup[2]) <= VR_LOCOMOTION_DENOM_EPSILON)
+		length = sqrtf (heading[0] * heading[0] + heading[1] * heading[1]);
+		if (!isfinite (length) || length <= VR_LOCOMOTION_DENOM_EPSILON)
 			goto fail;
-		factor = 1.0f / lup[2];
-		for (int component = 0; component < 3; ++component)
-		{
-			lfwd[component] *= factor;
-			lright[component] *= factor;
-		}
-
-		VectorMA (move, forward_axis, lfwd, move);
-		VectorMA (move, side_axis, lright, move);
-		projected_forward = DotProduct (move, vfwd);
-		projected_right = DotProduct (move, move_right);
-		result[0] = forward_speed * projected_forward;
-		result[1] = forward_speed * projected_right;
+		heading[0] /= length;
+		heading[1] /= length;
+		along = heading[0] * vfwd[0] + heading[1] * vfwd[1];
+		across = heading[0] * move_right[0] + heading[1] * move_right[1];
+		result[0] = forward_speed * (forward_axis * along - side_axis * across);
+		result[1] = forward_speed * (forward_axis * across + side_axis * along);
 	}
 
 	result[2] = up_speed * forward_axis * original_forward_z;

@@ -48,7 +48,25 @@ static void test_pitch_roll_and_near_vertical (void)
 	 * original forward Z. */
 	assert (VR_LocomotionMove (VR_MOVEMENT_MODE_FOLLOW_HEAD, steep_head,
 		neutral_hand, 1.0f, 0.0f, 200.0f, 160.0f, out));
-	near_vec3 (out, (float[3]){173.20508f, 100.01523f, -159.97563f});
+	near_vec3 (out, (float[3]){173.19849f, 100.01142f, -159.97563f});
+}
+
+/* Pitch and roll of the hand must not change speed or reverse the stick. */
+static void test_speed_independent_of_tilt (void)
+{
+	const float head[3] = {0.0f, 0.0f, 0.0f};
+	float out[3];
+
+	for (float pitch = -85.0f; pitch <= 85.0f; pitch += 5.0f)
+		for (float roll = -180.0f; roll <= 180.0f; roll += 20.0f)
+		{
+			const float hand[3] = {pitch, 40.0f, roll};
+			assert (VR_LocomotionMove (VR_MOVEMENT_MODE_FOLLOW_HAND, head, hand,
+				0.6f, 0.8f, 200.0f, 0.0f, out));
+			assert (fabsf (sqrtf (out[0] * out[0] + out[1] * out[1]) - 200.0f) < 0.05f);
+			if (fabsf (pitch) < 50.0f)
+				near_vec3 (out, (float[3]){120.0f, 160.0f, 0.0f});
+		}
 }
 
 static void test_raw_uses_offhand_for_vertical (void)
@@ -65,7 +83,7 @@ static void test_raw_uses_offhand_for_vertical (void)
 static void test_zero_and_invalid_moves (void)
 {
 	const float neutral[3] = {0.0f, 0.0f, 0.0f};
-	const float singular[3] = {0.0f, 0.0f, 90.0f};
+	const float sideways[3] = {0.0f, 0.0f, 90.0f};
 	const float invalid[3] = {INFINITY, 0.0f, 0.0f};
 	float out[3] = {7.0f, 8.0f, 9.0f};
 
@@ -78,10 +96,9 @@ static void test_zero_and_invalid_moves (void)
 		1.0f, 0.0f, 200.0f, 160.0f, out));
 	expect_zero (out);
 
-	out[0] = out[1] = out[2] = 7.0f;
-	assert (!VR_LocomotionMove (VR_MOVEMENT_MODE_FOLLOW_HEAD, singular, neutral,
+	assert (VR_LocomotionMove (VR_MOVEMENT_MODE_FOLLOW_HEAD, sideways, neutral,
 		1.0f, 0.0f, 200.0f, 160.0f, out));
-	expect_zero (out);
+	near_vec3 (out, (float[3]){200.0f, 0.0f, 0.0f});
 
 	out[0] = out[1] = out[2] = 7.0f;
 	assert (!VR_LocomotionMove (VR_MOVEMENT_MODE_RAW_INPUT, neutral, invalid,
@@ -267,6 +284,7 @@ int main (void)
 {
 	test_neutral_and_cardinal_modes ();
 	test_pitch_roll_and_near_vertical ();
+	test_speed_independent_of_tilt ();
 	test_raw_uses_offhand_for_vertical ();
 	test_zero_and_invalid_moves ();
 	test_aim_offset_to_world ();
