@@ -95,6 +95,25 @@ int main(void)
 	assert(entries[0].has_held_offset && entries[0].held_offset[0] == 9.0f);
 	assert(entries[1].has_held_offset && entries[1].held_offset[0] == 2.0f);
 	free(output.data);
+	/* Grips inherited from the base game are carried over; its wheel is not. */
+	memset(&output, 0, sizeof(output));
+	assert(VR_CalibrationInheritedText(&output,
+		"roster complete\nglobal_held_scale 0.5\n"
+		"{ bitmask 1 impulse 2 model progs/g_shot.mdl viewmodel progs/v_shot.mdl "
+		"held_offset 1 2 3 muzzle_offset 4 5 6 melee 1 melee_speed 2 }\n"
+		"{ viewmodel progs/v_nail.mdl enhanced_held_offset 7 8 9 }\n"));
+	{
+		vr_weapon_schema_metadata_t metadata;
+		assert(VR_WeaponSchemaParseWithMetadata(output.data, entries,
+			VR_WEAPON_SCHEMA_MAX_ENTRIES, &count, &metadata));
+		assert(count == 2 && !metadata.complete_roster);
+	}
+	assert(!entries[0].bitmask && !entries[0].impulse &&
+		entries[0].held_scale == 0.5f && entries[0].held_offset[2] == 3.0f &&
+		entries[0].muzzle_offset[0] == 4.0f && entries[0].melee.enabled &&
+		entries[0].melee.speed == 2.0f);
+	assert(entries[1].enhanced_held_offset[1] == 8.0f);
+	free(output.data);
 	puts("weapon calibration save fixture passed");
 	return 0;
 }

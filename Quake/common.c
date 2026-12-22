@@ -2551,23 +2551,38 @@ COM_WriteFile
 The filename will be prefixed by the current game directory
 ============
 */
-void COM_WriteFile (const char *filename, const void *data, int len)
+qboolean COM_WriteFile (const char *filename, const void *data, int len)
 {
-	int	 handle;
-	char name[MAX_OSPATH];
+	FILE	*f = NULL;
+	char	 name[MAX_OSPATH], temp[MAX_OSPATH];
+	qboolean ok;
 
-	q_snprintf (name, sizeof (name), "%s/%s", com_gamedir, filename);
-
-	handle = Sys_FileOpenWrite (name);
-	if (handle == -1)
+	if ((size_t)q_snprintf (name, sizeof (name), "%s/%s", com_gamedir, filename) >= sizeof (name))
+		return false;
+	// A full disk or a crash must not cost the existing file.
+	for (int attempt = 0; !f && attempt < 16; ++attempt)
+	{
+		if ((size_t)q_snprintf (temp, sizeof (temp), "%s.%d.tmp", name, attempt) >= sizeof (temp))
+			return false;
+		f = Sys_fopen (temp, "wbx");
+	}
+	if (!f)
 	{
 		Sys_Printf ("COM_WriteFile: failed on %s\n", name);
-		return;
+		return false;
 	}
 
 	Sys_Printf ("COM_WriteFile: %s\n", name);
-	Sys_FileWrite (handle, data, len);
-	Sys_FileClose (handle);
+	ok = len <= 0 || fwrite (data, 1, (size_t)len, f) == (size_t)len;
+	if (fclose (f) != 0)
+		ok = false;
+	if (!ok || Sys_rename (temp, name) != 0)
+	{
+		Sys_remove (temp);
+		Sys_Printf ("COM_WriteFile: failed on %s\n", name);
+		return false;
+	}
+	return true;
 }
 
 /*

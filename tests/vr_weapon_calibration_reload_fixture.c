@@ -7,6 +7,7 @@
 #include <string.h>
 #include <stdarg.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #define CALIBRATION_CVAR_COUNT \
 	(1 + VR_WEAPON_CALIBRATION_MAX_SLOTS * \
@@ -84,7 +85,8 @@ byte *__wrap_COM_LoadFile(const char *path, unsigned int *path_id)
 {
 	++file_load_count;
 	assert(!strcmp(path, "vr_weapons.txt"));
-	assert(!path_id);
+	if (path_id)
+		*path_id = 0;
 	if (!fixture_file_contents)
 		return NULL;
 	return (byte *)FixtureDuplicate(fixture_file_contents);
@@ -405,6 +407,7 @@ int main(void)
 	float held_scale;
 	vr_melee_gesture_profile_t melee;
 
+	Sys_FileInit();
 	strcpy(com_gamedir, "/fixtures/id1");
 
 	/* A missing file publishes both classic and enhanced stock profiles. */
@@ -760,6 +763,38 @@ int main(void)
 		VR_WeaponCalibrationProjectileSourceOffset("progs/v_shot.mdl",
 			IT_SHOTGUN, angles, 16.0f, muzzle);
 		AssertVector(muzzle, 12.0f, -2.0f, 19.0f);
+	}
+
+	/* Choosing a preset replaces defaults only, never values from the file,
+	 * and a saved loose file wins over a copy inside a pak. */
+	{
+		char folder[] = "/tmp/vr-calibration-XXXXXX", path[MAX_OSPATH];
+		cvar_t *preset = Cvar_FindVar("vr_gunmodeloffsets");
+		vec3_t other_before, other_after;
+		FILE *file;
+
+		assert(mkdtemp(folder));
+		strcpy(com_gamedir, folder);
+		snprintf(path, sizeof(path), "%s/vr_weapons.txt", folder);
+		fixture_file_contents =
+			"{ viewmodel progs/v_shot.mdl held_scale 0.9 held_offset 1 1 1 }";
+		file = fopen(path, "w");
+		assert(file && fputs("{ viewmodel progs/v_shot.mdl held_scale 0.7 "
+			"held_offset 3.25 4.75 20.125 muzzle_offset 1 2 3 }", file) >= 0);
+		assert(!fclose(file));
+		assert(VR_WeaponCalibrationReloadGame());
+		assert(VR_WeaponCalibrationLookupHeld("progs/v_nail.mdl", false, other_before, &held_scale));
+		for (int choice = 1; choice >= 0; --choice)
+		{
+			Cvar_SetQuick(preset, choice ? "1" : "0");
+			preset->callback(preset);
+			AssertClassicProfile("progs/v_shot.mdl", 3.25f, 4.75f, 20.125f,
+				0.7f, 1.0f, 2.0f, 3.0f);
+			assert(VR_WeaponCalibrationLookupHeld("progs/v_nail.mdl", false, other_after, &held_scale));
+			assert(choice != !memcmp(other_before, other_after, sizeof(other_before)));
+		}
+		remove(path);
+		rmdir(folder);
 	}
 
 	puts("VR weapon calibration reload fixture passed");

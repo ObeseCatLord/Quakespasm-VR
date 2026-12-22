@@ -180,6 +180,21 @@ static void SetPath(vr_weapon_schema_entry_t *entry, const char *path)
 	strcpy(entry->viewmodel_path, path);
 }
 
+/* Host stubs: this fixture never loads files or runs a game. */
+searchpath_t *com_searchpaths;
+qboolean COM_CurrentModIs(const char *name) { return false; }
+void *Mem_Alloc(size_t size) { return calloc(1, size ? size : 1); }
+qfilesize_t Sys_FileOpenRead(const char *path, int *handle) { *handle = -1; return -1; }
+int q_snprintf(char *text, size_t size, const char *format, ...)
+{
+	va_list args;
+	int length;
+	va_start(args, format);
+	length = vsnprintf(text, size, format, args);
+	va_end(args);
+	return length;
+}
+
 int main(void)
 {
 	vr_weapon_schema_entry_t entry;

@@ -40,6 +40,8 @@ typedef struct
 	/* Grip or scale authored by vr_weapons.txt (or a vradjustweapon save);
 	 * families and stock-grip borrowing never replace it. */
 	qboolean held_from_file;
+	/* The same for a muzzle; presets leave authored values alone. */
+	qboolean muzzle_from_file;
 	qboolean has_enhanced_muzzle_offset;
 	vec3_t enhanced_muzzle_offset;
 	qboolean has_enhanced_held_offset;
@@ -1344,17 +1346,17 @@ static void VR_CalibrationFillSnapshotEntry(vr_weapon_schema_entry_t *entry,
 	entry->melee = calibration->melee;
 }
 
-static qboolean VR_CalibrationAppendSnapshotBlock(vr_calibration_textbuf_t *buf,
-	const char *model, int snapshot_slot)
+/* Write only the calibration fields of an entry, never its wheel fields. */
+static qboolean VR_CalibrationAppendEntryBlock(vr_calibration_textbuf_t *buf,
+	const vr_weapon_schema_entry_t *entry)
 {
-	vr_weapon_schema_entry_t snapshot;
+	const vr_weapon_schema_entry_t snapshot = *entry;
 	char line[192];
 
-	VR_CalibrationFillSnapshotEntry(&snapshot, model, snapshot_slot);
 	if (!VR_CalibrationEntryIsFinite(&snapshot) ||
 		!VR_CalibrationTextAppendLine(buf, "{"))
 		return false;
-	q_snprintf(line, sizeof(line), "viewmodel %s", model);
+	q_snprintf(line, sizeof(line), "viewmodel %s", snapshot.viewmodel_path);
 	if (!VR_CalibrationTextAppendLine(buf, line))
 		return false;
 #define VR_APPEND_SNAPSHOT_VECTOR(key, field) \
@@ -1363,6 +1365,15 @@ static qboolean VR_CalibrationAppendSnapshotBlock(vr_calibration_textbuf_t *buf,
 			snapshot.field[0], snapshot.field[1], snapshot.field[2]); \
 		if (!VR_CalibrationTextAppendLine(buf, line)) return false; \
 	} while (0)
+	if (snapshot.has_held_scale)
+	{
+		q_snprintf(line, sizeof(line), "held_scale %.9g", snapshot.held_scale);
+		if (!VR_CalibrationTextAppendLine(buf, line)) return false;
+	}
+	if (snapshot.has_held_offset)
+		VR_APPEND_SNAPSHOT_VECTOR("held_offset", held_offset);
+	if (snapshot.has_muzzle_offset)
+		VR_APPEND_SNAPSHOT_VECTOR("muzzle_offset", muzzle_offset);
 	if (snapshot.has_enhanced_held_offset)
 		VR_APPEND_SNAPSHOT_VECTOR("enhanced_held_offset", enhanced_held_offset);
 	if (snapshot.has_enhanced_muzzle_offset)
@@ -1404,6 +1415,78 @@ static qboolean VR_CalibrationAppendSnapshotBlock(vr_calibration_textbuf_t *buf,
 	}
 #undef VR_APPEND_SNAPSHOT_VECTOR
 	return VR_CalibrationTextAppendLine(buf, "}");
+}
+
+static qboolean VR_CalibrationAppendSnapshotBlock(vr_calibration_textbuf_t *buf,
+	const char *model, int snapshot_slot)
+{
+	vr_weapon_schema_entry_t snapshot;
+
+	VR_CalibrationFillSnapshotEntry(&snapshot, model, snapshot_slot);
+	return VR_CalibrationAppendEntryBlock(buf, &snapshot);
+}
+
+/* The first save in a game hides the vr_weapons.txt inherited from its base
+ * game, so it starts with that file's grips. Its wheel roster stays behind. */
+static qboolean VR_CalibrationInheritedText(vr_calibration_textbuf_t *buf,
+	const char *inherited)
+{
+	vr_weapon_schema_entry_t entries[VR_WEAPON_SCHEMA_MAX_ENTRIES];
+	size_t count, later;
+
+	if (!VR_WeaponSchemaParse(inherited, entries, VR_WEAPON_SCHEMA_MAX_ENTRIES, &count))
+		return true; /* unusable, so nothing was inherited */
+	for (size_t i = 0; i < count; ++i)
+	{
+		for (later = i + 1; later < count; ++later)
+			if (!strcmp(entries[i].viewmodel_path, entries[later].viewmodel_path))
+				break;
+		if (later < count || !VR_CalibrationEntryHasFields(&entries[i]) ||
+			!VR_CalibrationEntryIsFinite(&entries[i]) ||
+			!VR_CalibrationSafeModelToken(entries[i].viewmodel_path))
+			continue;
+		if (!VR_CalibrationAppendEntryBlock(buf, &entries[i]))
+			return false;
+	}
+	return true;
+}
+
+/* A save goes to a loose file in the current game folder. Read that one first:
+ * a copy inside one of the game's paks would otherwise hide it. */
+static byte *VR_CalibrationLoadFile(qboolean *own)
+{
+	char path[MAX_OSPATH];
+	unsigned int path_id = 0;
+	int handle = -1;
+	qfilesize_t length;
+	byte *file;
+
+	*own = false;
+	if ((size_t)q_snprintf(path, sizeof(path), "%s/%s", com_gamedir,
+		"vr_weapons.txt") < sizeof(path))
+	{
+		length = Sys_FileOpenRead(path, &handle);
+		if (handle >= 0)
+		{
+			file = length >= 0 && length < 16 * 1024 * 1024 ?
+				(byte *)Mem_Alloc((size_t)length + 1) : NULL;
+			if (file && Sys_FileRead(handle, file, (int)length) != (int)length)
+			{
+				Mem_Free(file);
+				file = NULL;
+			}
+			Sys_FileClose(handle);
+			if (file)
+			{
+				file[length] = 0;
+				*own = true;
+				return file;
+			}
+		}
+	}
+	file = COM_LoadFile("vr_weapons.txt", &path_id);
+	*own = file && com_searchpaths && path_id == com_searchpaths->path_id;
+	return file;
 }
 
 static qboolean VR_CalibrationUnselectedMatches(
@@ -1560,7 +1643,8 @@ static qboolean VR_WeaponCalibrationSaveInternal(qboolean global_mode)
 	qmodel_t *model;
 	aliashdr_t *alias_header;
 	byte *file = NULL;
-	unsigned int path_id = 0;
+	qboolean own_file = false;
+	vr_calibration_textbuf_t inherited = {0};
 	const char *source;
 	const char *p;
 	const char *end;
@@ -1670,11 +1754,12 @@ static qboolean VR_WeaponCalibrationSaveInternal(qboolean global_mode)
 		added_classic_muzzle = true;
 	}
 
-	file = COM_LoadFile("vr_weapons.txt", &path_id);
-	/* Saving inherited text into this game would promote its roster authority.
-	 * Keep inherited calibration loads, but author only this game's save. */
-	source = file && com_searchpaths && path_id == com_searchpaths->path_id ?
-		(const char *)file : "";
+	file = VR_CalibrationLoadFile(&own_file);
+	/* Saving inherited text into this game would promote its roster authority,
+	 * so take over only its calibration. */
+	if (file && !own_file && !VR_CalibrationInheritedText(&inherited, (const char *)file))
+		goto done;
+	source = own_file ? (const char *)file : inherited.data ? inherited.data : "";
 	if (!VR_WeaponSchemaParseWithMetadata(source, parsed,
 		VR_WEAPON_SCHEMA_MAX_ENTRIES, &parsed_count, &metadata))
 	{
@@ -1869,12 +1954,17 @@ static qboolean VR_WeaponCalibrationSaveInternal(qboolean global_mode)
 		Con_Printf("VR: refusing global save; selected calibration roster cannot be published safely\n");
 		goto done;
 	}
-	COM_WriteFile("vr_weapons.txt", output.data ? output.data : "",
-		(int)output.len);
+	if (!COM_WriteFile("vr_weapons.txt", output.data ? output.data : "",
+		(int)output.len))
+	{
+		Con_Printf("VR: could not write %s/vr_weapons.txt; the previous file is unchanged\n",
+			com_gamedir);
+		goto done;
+	}
 	if (!VR_CalibrationActiveFileMatches(output.data ? output.data : "",
 		output.len))
 	{
-		Con_Printf("VR: COM_WriteFile returned, but the active-game vr_weapons.txt did not match the requested save; save status is uncertain\n");
+		Con_Printf("VR: the written vr_weapons.txt did not match the requested save; save status is uncertain\n");
 		post_write_failed = true;
 		goto done;
 	}
@@ -1892,6 +1982,11 @@ static qboolean VR_WeaponCalibrationSaveInternal(qboolean global_mode)
 	else
 		Con_Printf("VR: saved %s calibration for %s to %s/vr_weapons.txt\n",
 			enhanced_format ? "enhanced" : "classic", model->name, com_gamedir);
+	if (!enhanced_format)
+	{
+		vr_weapon_calibration_slots[slot].held_from_file = true;
+		vr_weapon_calibration_slots[slot].muzzle_from_file = true;
+	}
 	ok = true;
 
 done:
@@ -1902,6 +1997,7 @@ done:
 			global_mode ? "global classic" :
 			(enhanced_format ? "enhanced" : "classic"), model->name);
 	free(output.data);
+	free(inherited.data);
 	if (file)
 		Mem_Free(file);
 	return ok;
@@ -2715,6 +2811,7 @@ static qboolean VR_WeaponCalibrationApplySchemaMode(
 	{
 		const vr_weapon_schema_entry_t *entry = &entries[index];
 		vr_weapon_calibration_slot_t *calibration;
+		qboolean keep_held, keep_muzzle;
 
 		if (!VR_CalibrationEntryHasFields(entry) ||
 			!entry->viewmodel_path[0])
@@ -2729,7 +2826,12 @@ static qboolean VR_WeaponCalibrationApplySchemaMode(
 			VR_ActivateCalibrationSlot(slot, entry->viewmodel_path);
 		}
 		calibration = &vr_weapon_calibration_slots[slot];
-		if (preset_mode && entry->has_held_offset &&
+		/* A preset replaces defaults, never values the player saved. The muzzle
+		 * belongs to the grip it was measured with. */
+		keep_held = preset_mode && calibration->held_from_file;
+		keep_muzzle = preset_mode &&
+			(calibration->held_from_file || calibration->muzzle_from_file);
+		if (preset_mode && !keep_muzzle && entry->has_held_offset &&
 			!entry->has_muzzle_offset)
 		{
 			Cvar_SetValueQuick(&VR_WeaponMuzzleCvar(slot, VR_WMUZZLE_X), 0.0f);
@@ -2763,7 +2865,7 @@ static qboolean VR_WeaponCalibrationApplySchemaMode(
 			calibration->melee.has_ready_frame = true;
 		}
 
-		if (VR_CalibrationEntryHasHeldFields(entry) &&
+		if (!keep_muzzle && VR_CalibrationEntryHasHeldFields(entry) &&
 			!entry->has_muzzle_offset &&
 			(!calibration->has_muzzle_offset ||
 			 calibration->muzzle_seeded_from_held))
@@ -2778,7 +2880,9 @@ static qboolean VR_WeaponCalibrationApplySchemaMode(
 		}
 		if (!preset_mode && VR_CalibrationEntryHasHeldFields(entry))
 			calibration->held_from_file = true;
-		if (entry->has_held_offset)
+		if (!preset_mode && entry->has_muzzle_offset)
+			calibration->muzzle_from_file = true;
+		if (entry->has_held_offset && !keep_held)
 		{
 			Cvar_SetValueQuick(&VR_WeaponOffsetCvar(slot, VR_WOFS_X),
 							   entry->held_offset[0]);
@@ -2787,10 +2891,10 @@ static qboolean VR_WeaponCalibrationApplySchemaMode(
 			Cvar_SetValueQuick(&VR_WeaponOffsetCvar(slot, VR_WOFS_Z),
 							   entry->held_offset[2]);
 		}
-		if (entry->has_held_scale)
+		if (entry->has_held_scale && !keep_held)
 			Cvar_SetValueQuick(&VR_WeaponOffsetCvar(slot, VR_WOFS_SCALE),
 						   entry->held_scale);
-		if (entry->has_muzzle_offset)
+		if (entry->has_muzzle_offset && !keep_muzzle)
 		{
 			Cvar_SetValueQuick(&VR_WeaponMuzzleCvar(slot, VR_WMUZZLE_X),
 						   entry->muzzle_offset[0]);
@@ -4124,6 +4228,7 @@ qboolean VR_WeaponCalibrationReloadGame(void)
 	vr_weapon_schema_entry_t entries[VR_WEAPON_SCHEMA_MAX_ENTRIES];
 	byte *file;
 	size_t count = 0;
+	qboolean own_file;
 	qboolean parsed;
 	qboolean applied;
 
@@ -4138,7 +4243,7 @@ qboolean VR_WeaponCalibrationReloadGame(void)
 		return false;
 	}
 
-	file = COM_LoadFile("vr_weapons.txt", NULL);
+	file = VR_CalibrationLoadFile(&own_file);
 	if (!file)
 		return true;
 
