@@ -20,7 +20,12 @@ struct cluster_light_t
 /* C ABI offsets: inverse VP 0, eye origin 128, eye forward 160, viewport
  * 192, params 208, counts 224, lights 240/stride48, masks 3312/stride8.
  * Each eye mask array spans 131072 bytes; frame slot spans 265456 bytes. */
-layout (std430, set = 4, binding = 2) buffer clustered_lighting_buffer
+#ifdef CLUSTER_LIGHTING_COMPUTE
+#define CLUSTER_BUFFER_ACCESS
+#else
+#define CLUSTER_BUFFER_ACCESS readonly // fragment shaders may not declare writable storage
+#endif
+layout (std430, set = 4, binding = 2) CLUSTER_BUFFER_ACCESS buffer clustered_lighting_buffer
 {
 	mat4 inverse_view_projection[2];
 	vec4 eye_origin[2];

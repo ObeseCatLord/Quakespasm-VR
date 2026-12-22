@@ -1595,12 +1595,15 @@ VkSampleCountFlags VID_GraphicsAASampleMask (void)
 	ZEROED_STRUCT (VkImageFormatProperties, image_format_properties);
 	const VkResult result = vkGetPhysicalDeviceImageFormatProperties (
 		vulkan_physical_device, vulkan_globals.color_format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
-		VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
-			VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT,
-		0, &image_format_properties);
+		VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, 0, &image_format_properties);
 	if (result != VK_SUCCESS)
 		return VK_SAMPLE_COUNT_1_BIT;
-	VkSampleCountFlags mask = image_format_properties.sampleCounts | VK_SAMPLE_COUNT_1_BIT;
+	VkSampleCountFlags mask = image_format_properties.sampleCounts;
+	if (vkGetPhysicalDeviceImageFormatProperties (
+			vulkan_physical_device, vulkan_globals.depth_format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+			VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT, 0, &image_format_properties) != VK_SUCCESS)
+		return VK_SAMPLE_COUNT_1_BIT;
+	mask = (mask & image_format_properties.sampleCounts) | VK_SAMPLE_COUNT_1_BIT;
 	// Keep the menu and allocator's Intel workaround under one owner.
 	if (vulkan_globals.device_properties.vendorID == 0x8086)
 		mask &= ~VK_SAMPLE_COUNT_16_BIT;
@@ -2403,7 +2406,7 @@ static void GL_InitDevice (void)
 		CHAIN_PNEXT (device_create_info_next, fragment_shading_rate_features);
 	}
 #endif
-#if defined(VK_KHR_present_wait)
+#if defined(VK_KHR_present_wait2)
 	if (vulkan_globals.present_wait)
 	{
 		CHAIN_PNEXT (device_create_info_next, present_id_features);
@@ -4336,10 +4339,6 @@ static void GL_CreateRenderResources (void)
 	if (sv.active && cls.signon < 1) // server has loaded the map but client hasn't called R_NewMap yet - wait until next frame
 		return;
 
-	/* An SSAO pipeline failure only disables SSAO for one set of render
-	 * resources. Clear it before the SSAO images, render passes and pipelines
-	 * are chosen so every recreation (vid_restart included) tries again. */
-	vulkan_globals.ssao_broken = false;
 	if (!vulkan_globals.stereo_active && !GL_CreateSwapChain (false))
 	{
 		render_resources_created = false;
@@ -4362,7 +4361,7 @@ static void GL_CreateRenderResources (void)
 	if (vid.render_width != vid.width || vid.render_height != vid.height)
 		GL_CreateUIColorBuffer ();
 	GL_CreateDepthBuffer ();
-	if (R_SSAOEnabled ())
+	if (R_SSAOEnabled () && R_SSAOSupported ())
 		R_CreateSSAO (depth_buffer);
 	if (vulkan_globals.openxr_fragment_shading_rate_active && !GL_CreateFragmentShadingRateImage ())
 		vulkan_globals.openxr_fragment_shading_rate_active = false;
@@ -6682,6 +6681,8 @@ static void VID_Restart_f (void)
 {
 	if (vid_locked || !vid_changed)
 		return;
+	/* Automatic restarts keep a failed SSAO off; an explicit one tries again. */
+	vulkan_globals.ssao_broken = false;
 	VID_Restart (true);
 }
 
@@ -6978,7 +6979,7 @@ static void VID_Menu_RebuildRateList (void)
 				break;
 		}
 
-		if (j == vid_menu_numrates)
+		if (j == vid_menu_numrates && j < MAX_RATES_LIST)
 		{
 			vid_menu_rates[j] = r;
 			vid_menu_numrates++;
@@ -6988,7 +6989,8 @@ static void VID_Menu_RebuildRateList (void)
 	// if there are no valid fullscreen refreshrates for this width/height, just pick one
 	if (vid_menu_numrates == 0)
 	{
-		Cvar_SetValue ("vid_refreshrate", modelist[0].refreshrate);
+		if (nummodes > 0)
+			Cvar_SetValue ("vid_refreshrate", modelist[0].refreshrate);
 		return;
 	}
 
@@ -7443,6 +7445,13 @@ void SCR_ScreenShot_f (void)
 {
 	// The previous frame may still be reading or clearing the screenshot request.
 	GL_SynchronizeEndRenderingTask ();
+
+	/* Readback uses the desktop swapchain image, which stereo never draws to. */
+	if (vulkan_globals.stereo_active)
+	{
+		Con_Printf ("Screenshots are not available in VR; use the headset's own capture\n");
+		return;
+	}
 
 	if ((vulkan_globals.swap_chain_format != VK_FORMAT_B8G8R8A8_UNORM) && (vulkan_globals.swap_chain_format != VK_FORMAT_B8G8R8A8_SRGB) &&
 		(vulkan_globals.swap_chain_format != VK_FORMAT_R8G8B8A8_UNORM) && (vulkan_globals.swap_chain_format != VK_FORMAT_R8G8B8A8_SRGB))

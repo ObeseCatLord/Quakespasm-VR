@@ -70,9 +70,16 @@ static void R_SSAOVRResolutionChanged (cvar_t *var)
 		vid.restart_next_frame = true;
 }
 
+static void R_SSAOChanged (cvar_t *var)
+{
+	// Choosing a quality again retries pipelines that failed earlier.
+	vulkan_globals.ssao_broken = false;
+}
+
 void R_InitSSAO (void)
 {
 	Cvar_RegisterVariable (&r_ssao);
+	Cvar_SetCallback (&r_ssao, R_SSAOChanged);
 	Cvar_RegisterVariable (&r_ssao_radius);
 	Cvar_RegisterVariable (&r_ssao_strength);
 	Cvar_RegisterVariable (&r_ssao_vr_half);
