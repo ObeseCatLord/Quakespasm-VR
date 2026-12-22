@@ -3426,6 +3426,7 @@ static void Host_Loadgame_f (void)
 		{
 			Mem_Free (start);
 			start = NULL;
+			SCR_EndLoadingPlaque ();
 			Con_Printf ("ERROR: inherited multiplayer save header is malformed or truncated.\n");
 			return;
 		}
@@ -3433,6 +3434,7 @@ static void Host_Loadgame_f (void)
 		{
 			Mem_Free (start);
 			start = NULL;
+			SCR_EndLoadingPlaque ();
 			Con_Printf ("ERROR: savegame was made with maxplayers %i; current maxplayers is %i. Set maxplayers %i before loading.\n",
 				preflight.saved_maxclients, svs.maxclients, preflight.saved_maxclients);
 			return;
@@ -3447,6 +3449,7 @@ static void Host_Loadgame_f (void)
 		{
 			Mem_Free (start);
 			start = NULL;
+			SCR_EndLoadingPlaque ();
 			Con_Printf ("ERROR: inherited multiplayer save header is malformed or truncated.\n");
 			return;
 		}
@@ -3455,6 +3458,7 @@ static void Host_Loadgame_f (void)
 	{
 		Mem_Free (start);
 		start = NULL;
+		SCR_EndLoadingPlaque ();
 		if (dialect == SAVEGAME_DIALECT_AMBIGUOUS)
 			Con_Printf ("ERROR: ambiguous version 6 savegame header.\n");
 		else

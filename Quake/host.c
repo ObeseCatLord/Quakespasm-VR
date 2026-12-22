@@ -524,13 +524,19 @@ static void Host_WritePostConfiguration (void)
 		}
 	}
 	fclose (profile);
-	if ((size_t)q_snprintf (temp_path, sizeof (temp_path), "%s.tmp", path) >= sizeof (temp_path))
+	// Exclusive creation leaves an existing file/symlink/hardlink untouched. One
+	// left by an interrupted save must not block later ones: try other names.
+	f = NULL;
+	for (int attempt = 0; !f && attempt < 16; ++attempt)
 	{
-		Con_Warning ("Postcfg write path is too long\n");
-		return;
+		if ((size_t)(attempt ? q_snprintf (temp_path, sizeof (temp_path), "%s.%d.tmp", path, attempt) :
+							   q_snprintf (temp_path, sizeof (temp_path), "%s.tmp", path)) >= sizeof (temp_path))
+		{
+			Con_Warning ("Postcfg write path is too long\n");
+			return;
+		}
+		f = Sys_fopen (temp_path, "wx");
 	}
-	// Exclusive creation leaves an existing file/symlink/hardlink untouched.
-	f = Sys_fopen (temp_path, "wx");
 	if (!f)
 	{
 		Con_Warning ("Couldn't write postcfg %s\n", path);

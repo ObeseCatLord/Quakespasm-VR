@@ -5800,7 +5800,7 @@ static void M_Keys_DrawBindingDetails (cb_context_t *cbx, const char *command)
 	qboolean first = true;
 	for (int key = 0; key < MAX_KEYS; ++key)
 	{
-		if (!keybindings[key] || strcmp (keybindings[key], command))
+		if (!keybindings[key] || strcmp (M_KeyBindingCommand (keybindings[key]), command))
 			continue;
 		q_strlcat (details, first ? "" : ", ", sizeof (details));
 		q_strlcat (details, Key_KeynumToString (key), sizeof (details));
@@ -8498,6 +8498,9 @@ static void M_LanConfig_Char (int key);
 static void M_LanConfig_Connect (void)
 {
 	validate_LanConfig ();
+	/* A port typed with the address has just moved to the port field. */
+	if (atoi (lan_config_portname) > 0)
+		net_hostport = lan_config_port = atoi (lan_config_portname);
 	m_return_state = m_state;
 	m_return_onerror = true;
 	IN_Activate ();
@@ -9347,6 +9350,7 @@ void M_Init (void)
 void M_NewGame (void)
 {
 	m_main_cursor = 0;
+	startepisode = startlevel = 0; // the mission packs have shorter lists
 	if (m_state == m_maps || m_state == m_skill) // the map list is about to be rebuilt
 		m_state = m_main;
 }

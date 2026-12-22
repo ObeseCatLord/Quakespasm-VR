@@ -136,13 +136,16 @@ int main (int argc, char *argv[])
 	else
 		while (1)
 		{
+			/* The headset paces frames itself, and the desktop window's state says
+			 * nothing about whether it is being worn. */
+			const qboolean may_sleep = !vulkan_globals.stereo_active;
 			/* If we have no input focus at all, sleep a bit */
-			if ((!listening && !VID_HasMouseOrInputFocus ()) || cl.paused)
+			if (may_sleep && ((!listening && !VID_HasMouseOrInputFocus ()) || cl.paused))
 			{
 				SDL_Delay (16);
 			}
 			/* If we're minimised, sleep a bit more */
-			if (!listening && VID_IsMinimized ())
+			if (may_sleep && !listening && VID_IsMinimized ())
 				SDL_Delay (32);
 			newtime = Sys_DoubleTime ();
 			time = newtime - oldtime;
