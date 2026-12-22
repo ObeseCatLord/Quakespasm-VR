@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
-"""Publisher manifest merge proofs; no network, rclone or builds."""
+"""Publisher manifest merge proofs; no network, real rclone or builds."""
 import ast
+import hashlib
+import json
+import os
 from pathlib import Path
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
 
 
@@ -77,6 +83,30 @@ class ManifestMerge(unittest.TestCase):
         extras = H['parse_manifest'](row(7, 'tool/any/t', 't') + row(8, 'tool/x64/t', 't', 'linux-x64'))
         with self.assertRaisesRegex(RuntimeError, 'for linux-x64'):
             H['check_destinations'](extras, self.build)
+
+
+class LiveManifestRead(unittest.TestCase):
+    def test_failed_read_stops_before_any_change(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            stage = root / 'stage'
+            (stage / 'builds/r').mkdir(parents=True)
+            (stage / 'builds/r/run').write_text('x')
+            (stage / 'manifest.tsv').write_text('')
+            files = {name: hashlib.sha256((stage / name).read_bytes()).hexdigest()
+                     for name in ('builds/r/run', 'manifest.tsv')}
+            (stage / 'release.json').write_text(json.dumps({'revision': 'r', 'files': files}))
+            (root / 'bin').mkdir()
+            fake = root / 'bin/rclone'
+            fake.write_text('#!/bin/sh\necho "$1" >> "%s/calls"\necho "connection reset" >&2\nexit 1\n' % root)
+            fake.chmod(0o755)
+            env = dict(os.environ, PATH='%s:%s' % (root / 'bin', os.environ['PATH']))
+            result = subprocess.run([sys.executable, str(PUBLISHER), 'publish', '--stage', str(stage), '--content-only',
+                                     '--remote', 'r:b/latest', '--public', 'https://example.invalid/latest'],
+                                    capture_output=True, text=True, env=env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('Cannot read the live manifest', result.stderr)
+            self.assertEqual((root / 'calls').read_text(), 'cat\n')
 
 
 if __name__ == '__main__':

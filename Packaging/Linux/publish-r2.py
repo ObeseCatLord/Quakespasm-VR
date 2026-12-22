@@ -270,6 +270,10 @@ def publish(args):
     prefix = 'builds/' + revision
     # The channel's other rows (shared content), never a build.
     live = subprocess.run(['rclone', 'cat', args.remote.rstrip('/') + '/manifest.tsv'], capture_output=True, text=True)
+    # The other rows are carried over from it and everything it lists but this
+    # release does not is deleted, so a failed read must never pass for empty.
+    require(live.returncode == 0 or args.first_publish,
+            'Cannot read the live manifest (use --first-publish for a new channel): ' + live.stderr.strip()[-300:])
     live_rows = parse_manifest(live.stdout) if live.returncode == 0 else []
     # Objects already live under the same source and hash were verified when
     # they were published; only new or changed ones are read back below.
@@ -364,6 +368,7 @@ p.add_argument('--remote', required=True, help='rclone path of the channel, endi
 p.add_argument('--public', required=True, help='public HTTPS URL of the same channel')
 p.add_argument('--extras', type=Path, help='non-build manifest rows (default: keep the live ones)')
 p.add_argument('--extras-root', type=Path, help='new extra files to upload, laid out at their source paths')
+p.add_argument('--first-publish', action='store_true', help='the channel has no manifest yet')
 p.add_argument('--check', action='store_true')
 p.add_argument('--content-only', action='store_true',
                help='the staged build is already live: skip re-verifying it, publish only the extras')
