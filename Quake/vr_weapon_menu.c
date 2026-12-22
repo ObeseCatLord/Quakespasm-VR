@@ -437,7 +437,8 @@ static char vr_weapon_menu_mapname[sizeof (cl.mapname)];
 /* ------------------------------------------------------------------------
  * Desktop wheel. Its look and behaviour follow the 2021 rerelease's weapon
  * wheel, and the tunables keep that wheel's cvar names and defaults: a ring
- * at ww_screen_frac_x/y of the screen, ww_size virtual pixels tall, that
+ * at ww_center_x/y of the screen (the middle by default; the rerelease puts
+ * its wheel to the right), ww_size virtual pixels tall, that
  * fades in while its icons fly in from 2.5 to 1.35 arrow radii; the selected
  * icon lifts off its drop shadow, unavailable ones are shaded, an arrow in
  * the hub points at the selection, and the hub shows its ammo. In single
@@ -445,8 +446,10 @@ static char vr_weapon_menu_mapname[sizeof (cl.mapname)];
  * ------------------------------------------------------------------------ */
 cvar_t ww_timer_speed = {"ww_timer_speed", "3.0", CVAR_ARCHIVE};
 cvar_t ww_size = {"ww_size", "640.0", CVAR_ARCHIVE};
-cvar_t ww_screen_frac_x = {"ww_screen_frac_x", "0.76", CVAR_ARCHIVE};
-cvar_t ww_screen_frac_y = {"ww_screen_frac_y", "0.5", CVAR_ARCHIVE};
+/* Not the rerelease's ww_screen_frac_x/y: existing configs hold its archived
+ * off-centre default. */
+cvar_t ww_center_x = {"ww_center_x", "0.5", CVAR_ARCHIVE};
+cvar_t ww_center_y = {"ww_center_y", "0.5", CVAR_ARCHIVE};
 cvar_t ww_arrow_offset = {"ww_arrow_offset", "102.0", CVAR_ARCHIVE};
 cvar_t ww_ammo_size = {"ww_ammo_size", "24.0", CVAR_ARCHIVE};
 cvar_t ww_underpic_nudge_amount = {"ww_underpic_nudge_amount", "4.0", CVAR_ARCHIVE};
@@ -519,8 +522,8 @@ static vr_ww_geometry_t VR_WeaponMenu_DesktopGeometry (void)
 	const float w = (float)q_max (glwidth, 1), h = (float)q_max (glheight, 1);
 	float half;
 	g.s = q_min (w, h) / size;
-	g.cx = VR_WeaponMenu_WWValue (&ww_screen_frac_x, 0.76f, 0.0f, 1.0f) * w;
-	g.cy = VR_WeaponMenu_WWValue (&ww_screen_frac_y, 0.5f, 0.0f, 1.0f) * h;
+	g.cx = VR_WeaponMenu_WWValue (&ww_center_x, 0.5f, 0.0f, 1.0f) * w;
+	g.cy = VR_WeaponMenu_WWValue (&ww_center_y, 0.5f, 0.0f, 1.0f) * h;
 	half = (vr_ww_two_rings ? VR_WW_RING2_OUTER : VR_WW_RING_OUTER) * g.s;
 	if (w > 2.0f * half)
 		g.cx = CLAMP (half, g.cx, w - half);
@@ -3669,7 +3672,8 @@ static void VR_WeaponMenu_PrepareFrame (const vr_weapon_menu_catalog_t *catalog,
 		VR_WeaponMenu_Layout (vr_weapon_menu_frame.visible,
 			vr_weapon_menu_frame.count, radius, scale);
 		if (!vr_weapon_menu_open_vr)
-			layout_radius = VR_WW_RING_OUTER * VR_WeaponMenu_DesktopGeometry ().s;
+			layout_radius = (vr_ww_two_rings ? VR_WW_RING2_OUTER : VR_WW_RING_OUTER) *
+				VR_WeaponMenu_DesktopGeometry ().s;
 	}
 	for (int i = 0; i < vr_weapon_menu_frame.count; ++i)
 	{
@@ -4778,8 +4782,8 @@ void VR_WeaponMenu_InitDesktop (void)
 {
 	Cvar_RegisterVariable (&ww_timer_speed);
 	Cvar_RegisterVariable (&ww_size);
-	Cvar_RegisterVariable (&ww_screen_frac_x);
-	Cvar_RegisterVariable (&ww_screen_frac_y);
+	Cvar_RegisterVariable (&ww_center_x);
+	Cvar_RegisterVariable (&ww_center_y);
 	Cvar_RegisterVariable (&ww_arrow_offset);
 	Cvar_RegisterVariable (&ww_ammo_size);
 	Cvar_RegisterVariable (&ww_underpic_nudge_amount);
