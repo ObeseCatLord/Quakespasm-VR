@@ -4980,7 +4980,7 @@ static void check_tris_size (size_t numtris)
 }
 
 static void Mod_CacheStockAxeEdge (qmodel_t *mod, byte *mod_base,
-	qfilesize_t source_size, aliashdr_t *pheader)
+	qfilesize_t source_size, uint32_t source_crc32, aliashdr_t *pheader)
 {
 	static const float expected_scale[3] = {
 		0.2244189084f, 0.2454846501f, 0.2942478061f
@@ -4989,14 +4989,11 @@ static void Mod_CacheStockAxeEdge (qmodel_t *mod, byte *mod_base,
 	const int base_vertex = 83;
 	const int tip_vertex = 82;
 	stockaxe_edge_t edge;
-	uint32_t source_crc32;
 	qboolean connected = false;
 
 	if (strcmp (mod->name, "progs/v_axe.mdl") || source_size != 57908)
 		return;
 
-	source_crc32 = (uint32_t)mz_crc32 (MZ_CRC32_INIT, mod_base,
-		(size_t)source_size);
 	if (source_crc32 != 0x2aa03605u ||
 		ReadLongUnaligned (mod_base + offsetof (mdl_t, ident)) != IDPOLYHEADER ||
 		ReadLongUnaligned (mod_base + offsetof (mdl_t, version)) != ALIAS_VERSION ||
@@ -5044,12 +5041,12 @@ static void Mod_CacheStockAxeEdge (qmodel_t *mod, byte *mod_base,
 /* Alkaline and LimJam ship identical v_alkaxe20fps.mdl bytes. In frame 0,
  * vertices 74 and 77 span the adjacent blade triangles 79 and 80. */
 static void Mod_CacheAlkalineAxeEdge (qmodel_t *mod, byte *mod_base,
-	qfilesize_t source_size, const aliashdr_t *pheader)
+	qfilesize_t source_size, uint32_t source_crc32, const aliashdr_t *pheader)
 {
 	stockaxe_edge_t edge;
 
 	if (strcmp (mod->name, "progs/v_alkaxe20fps.mdl") || source_size != 96428 ||
-		(uint32_t)mz_crc32 (MZ_CRC32_INIT, mod_base, (size_t)source_size) != 0x3003ca78u ||
+		source_crc32 != 0x3003ca78u ||
 		ReadLongUnaligned (mod_base + offsetof (mdl_t, ident)) != IDPOLYHEADER ||
 		ReadLongUnaligned (mod_base + offsetof (mdl_t, version)) != ALIAS_VERSION ||
 		pheader->poseverttype != PV_QUAKE1 || pheader->numverts != 205 ||
@@ -5083,13 +5080,13 @@ static void Mod_CacheAlkalineAxeEdge (qmodel_t *mod, byte *mod_base,
 /* Reuse the inherited Copper ready pose and edge112/124; retain only two
  * points before the alias upload discards the CPU pose stream. */
 static void Mod_CacheCopperAxeEdge (qmodel_t *mod, const byte *mod_base,
-	qfilesize_t source_size, const aliashdr_t *pheader)
+	qfilesize_t source_size, uint32_t source_crc32, const aliashdr_t *pheader)
 {
 	stockaxe_edge_t edge;
 
 	if ((strcmp (mod->name, "progs/v_axe.mdl") &&
 		 strcmp (mod->name, "progs/v_axe2.mdl")) || source_size != 70932 ||
-		(uint32_t)mz_crc32 (MZ_CRC32_INIT, mod_base, (size_t)source_size) != 0xf5d8df1bu ||
+		source_crc32 != 0xf5d8df1bu ||
 		ReadLongUnaligned (mod_base + offsetof (mdl_t, ident)) != IDPOLYHEADER ||
 		ReadLongUnaligned (mod_base + offsetof (mdl_t, version)) != ALIAS_VERSION ||
 		pheader->poseverttype != PV_QUAKE1 || pheader->numverts != 155 ||
@@ -5159,15 +5156,14 @@ static void Mod_CacheHrotSickleEdge (qmodel_t *mod, uint32_t crc,
 /* A dominant split has no retained CPU pose stream after upload.
  * Reuse the existing two-point cache while the verified ready pose is live. */
 static void Mod_CacheHeldMeleeEdge (qmodel_t *mod, const byte *mod_base,
-	qfilesize_t source_size, const aliashdr_t *pheader)
+	qfilesize_t source_size, uint32_t source_crc32, const aliashdr_t *pheader)
 {
 	const mod_held_melee_recipe_t *recipe = Mod_HeldMeleeRecipeForName (mod->name);
 	int pose;
 	stockaxe_edge_t edge;
 
 	if (!recipe || source_size < 0 || (size_t)source_size != recipe->generated_size ||
-		(uint32_t)mz_crc32 (MZ_CRC32_INIT, mod_base,
-			(size_t)source_size) != recipe->generated_crc ||
+		source_crc32 != recipe->generated_crc ||
 		pheader->poseverttype != PV_QUAKE1 || pheader->numverts != recipe->vertices ||
 		pheader->numtris != recipe->triangles || pheader->numframes != recipe->frames)
 		return;
@@ -5194,7 +5190,7 @@ static void Mod_CacheHeldMeleeEdge (qmodel_t *mod, const byte *mod_base,
  * original CPU vertices after upload. Coordinates remain compressed MDL units
  * so the shared alias matrix supplies scale, rotation and held calibration. */
 static void Mod_CacheQBJ3BerserkPalms (qmodel_t *mod, const byte *mod_base,
-	qfilesize_t source_size, const aliashdr_t *pheader)
+	qfilesize_t source_size, uint32_t source_crc32, const aliashdr_t *pheader)
 {
 	static const int palms[2][8] = {
 		{499, 497, 498, 496, 501, 490, 424, 446},
@@ -5205,7 +5201,7 @@ static void Mod_CacheQBJ3BerserkPalms (qmodel_t *mod, const byte *mod_base,
 	if (strcmp (mod->name, "progs/v_berserk.mdl") ||
 		q_strcasecmp (COM_SkipPath (com_gamedir), "qbj3") ||
 		source_size != (qfilesize_t)QBJ3_MDL_BERSERK_SOURCE_SIZE ||
-		(uint32_t)mz_crc32 (MZ_CRC32_INIT, mod_base, (size_t)source_size) != 0xc3af3566u ||
+		source_crc32 != 0xc3af3566u ||
 		pheader->poseverttype != PV_QUAKE1 || pheader->numverts != 894 ||
 		pheader->numtris != 1240 || pheader->numframes != 101 ||
 		pheader->numposes != 101)
@@ -5316,7 +5312,10 @@ static void Mod_LoadAliasModel (qmodel_t *mod, void *buffer,
 	//
 	// load the skins
 	//
-	/* Skin flood-fill can modify the source buffer in place. */
+	/* Skin flood-fill can modify the source buffer in place; the pinned
+	 * checksums below are those of the file. */
+	const uint32_t source_crc32 = source_size > 0 ?
+		(uint32_t)mz_crc32 (MZ_CRC32_INIT, mod_base, (size_t)source_size) : 0;
 	const uint32_t hrot_sickle_crc = Mod_VerifyHrotSickleSource (mod, mod_base, source_size);
 	pskintype = mod_base + sizeof (mdl_t);
 	pskintype = Mod_LoadAllSkins (pheader, mod, mod_base, pheader->numskins,
@@ -5370,12 +5369,12 @@ static void Mod_LoadAliasModel (qmodel_t *mod, void *buffer,
 	pheader->numposes = posenum;
 
 	/* Copy only the pinned ready-pose edge while the source pose is live. */
-	Mod_CacheStockAxeEdge (mod, mod_base, source_size, pheader);
-	Mod_CacheAlkalineAxeEdge (mod, mod_base, source_size, pheader);
-	Mod_CacheCopperAxeEdge (mod, mod_base, source_size, pheader);
+	Mod_CacheStockAxeEdge (mod, mod_base, source_size, source_crc32, pheader);
+	Mod_CacheAlkalineAxeEdge (mod, mod_base, source_size, source_crc32, pheader);
+	Mod_CacheCopperAxeEdge (mod, mod_base, source_size, source_crc32, pheader);
 	Mod_CacheHrotSickleEdge (mod, hrot_sickle_crc, pheader);
-	Mod_CacheHeldMeleeEdge (mod, mod_base, source_size, pheader);
-	Mod_CacheQBJ3BerserkPalms (mod, mod_base, source_size, pheader);
+	Mod_CacheHeldMeleeEdge (mod, mod_base, source_size, source_crc32, pheader);
+	Mod_CacheQBJ3BerserkPalms (mod, mod_base, source_size, source_crc32, pheader);
 
 	mod->type = mod_alias;
 
