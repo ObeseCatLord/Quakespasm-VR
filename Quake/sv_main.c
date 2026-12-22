@@ -5766,6 +5766,15 @@ static qboolean SV_MetadataUserinfoUnit (client_t *recipient, int slot,
 		goto impossible;
 	return true;
 impossible:
+	/* The source controls its userinfo, so it must not cost the recipient its
+	 * connection: publish only the name and colours. */
+	SZ_Clear (unit);
+	unit->overflowed = false;
+	length = q_snprintf (command, sizeof (command), "//fui %i \"\"\n", slot);
+	if (length > 0 && length < (int)sizeof (command) &&
+		SV_MetadataWriteCommand (unit, command, full_text) &&
+		SV_MetadataWriteUserinfoCompanions (unit, slot, name, colors))
+		return true;
 	q_snprintf (reason, reason_size, "userinfo slot %i cannot fit a complete metadata envelope", slot);
 	return false;
 }
@@ -5816,6 +5825,10 @@ static int SV_StageSignonMessage (client_t *client, char *reason, size_t reason_
 	const int capacity = client->message.maxsize;
 	const int limit = local ? capacity : q_min (capacity, 32000);
 	int result;
+	/* The baselines, statics and ambients before this stage may fill the whole
+	 * message; let them go out first. */
+	if (!client->message.overflowed && client->message.cursize > limit && client->message.cursize <= capacity)
+		return 0;
 	client->message.maxsize = limit;
 	result = SV_MetadataDrain (client, false, reason, reason_size);
 	client->message.maxsize = capacity;
