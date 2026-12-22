@@ -237,35 +237,63 @@ static void VR_FBT_FilterRebaseOrientation(float orientation[4],
 	delta[0] = cosf(radians * 0.5f);
 	delta[1] = 0.0f;
 	delta[2] = 0.0f;
-	delta[3] = sinf(radians * 0.5f);
+	/* Row-basis quaternions: a positive yaw is a negative z here. */
+	delta[3] = -sinf(radians * 0.5f);
 	VR_FBT_FilterMultiplyQuaternion(orientation, orientation, delta);
 	VR_FBT_FilterNormalizeQuaternion(orientation);
+}
+
+/* Turn and move a retained position from the previous root frame to this one. */
+static void VR_FBT_FilterRebasePosition(float position[3], float yaw_delta,
+	const float old_origin[2], const float new_origin[2])
+{
+	position[0] -= old_origin[0];
+	position[1] -= old_origin[1];
+	VR_FBT_FilterRebaseVector(position, yaw_delta);
+	position[0] += new_origin[0];
+	position[1] += new_origin[1];
 }
 
 static void VR_FBT_FilterRebaseRootFrame(vr_fbt_filter_role_state_t *state,
 	const vr_fbt_filter_input_t *input)
 {
-	float yaw_delta;
+	float old_origin[2] = {0.0f, 0.0f}, new_origin[2] = {0.0f, 0.0f};
+	float yaw_delta = 0.0f;
+	const int yaw_valid = input->root_yaw_valid &&
+		VR_FBT_FilterFiniteFloat(input->root_yaw_degrees);
+	const int origin_valid = input->tracking_origin_valid &&
+		VR_FBT_FilterFiniteVector(input->tracking_origin, 2);
 
-	if (!input->root_yaw_valid ||
-		!VR_FBT_FilterFiniteFloat(input->root_yaw_degrees))
-		return;
-	if (!state->has_root_yaw) {
-		state->root_yaw_degrees = input->root_yaw_degrees;
-		state->has_root_yaw = 1;
-		return;
+	if (yaw_valid && state->has_root_yaw)
+		yaw_delta = state->root_yaw_degrees - input->root_yaw_degrees;
+	if (origin_valid && state->has_tracking_origin) {
+		memcpy(old_origin, state->tracking_origin, sizeof(old_origin));
+		memcpy(new_origin, input->tracking_origin, sizeof(new_origin));
 	}
-	yaw_delta = state->root_yaw_degrees - input->root_yaw_degrees;
+	if (yaw_delta != 0.0f || old_origin[0] != new_origin[0] ||
+		old_origin[1] != new_origin[1]) {
+		VR_FBT_FilterRebasePosition(state->output.position, yaw_delta,
+			old_origin, new_origin);
+		VR_FBT_FilterRebasePosition(state->last_valid_position, yaw_delta,
+			old_origin, new_origin);
+		VR_FBT_FilterRebasePosition(state->planted_position, yaw_delta,
+			old_origin, new_origin);
+	}
 	if (yaw_delta != 0.0f) {
-		VR_FBT_FilterRebaseVector(state->output.position, yaw_delta);
-		VR_FBT_FilterRebaseVector(state->last_valid_position, yaw_delta);
 		VR_FBT_FilterRebaseVector(state->last_valid_linear_velocity, yaw_delta);
 		VR_FBT_FilterRebaseVector(state->last_valid_angular_velocity, yaw_delta);
-		VR_FBT_FilterRebaseVector(state->planted_position, yaw_delta);
 		VR_FBT_FilterRebaseOrientation(state->output.orientation, yaw_delta);
 		VR_FBT_FilterRebaseOrientation(state->last_valid_orientation, yaw_delta);
 	}
-	state->root_yaw_degrees = input->root_yaw_degrees;
+	if (yaw_valid) {
+		state->root_yaw_degrees = input->root_yaw_degrees;
+		state->has_root_yaw = 1;
+	}
+	if (origin_valid) {
+		memcpy(state->tracking_origin, input->tracking_origin,
+			sizeof(state->tracking_origin));
+		state->has_tracking_origin = 1;
+	}
 }
 
 static void VR_FBT_FilterPredict(vr_fbt_filter_role_state_t *state,
@@ -303,6 +331,7 @@ static void VR_FBT_FilterUpdatePlant(vr_fbt_filter_role_state_t *state,
 	int candidate;
 
 	if (!VR_FBT_FilterIsFoot(role) || !input->floor_valid ||
+		!input->linear_velocity_valid ||
 		!VR_FBT_FilterFiniteFloat(input->floor_height) ||
 		!VR_FBT_FilterFiniteVector(input->linear_velocity, 3)) {
 		state->planted = 0;

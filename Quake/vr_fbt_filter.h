@@ -32,8 +32,10 @@ typedef enum {
 } vr_fbt_filter_state_t;
 
 /* Quaternion order is w, x, y, z.  Positions, velocities and orientations
- * are in one root-local frame.  root_yaw_degrees names that frame's world
- * yaw so retained state can be rebased before smoothing the next input.
+ * are in one root-local frame.  root_yaw_degrees is that frame's yaw relative
+ * to the tracking space, and tracking_origin is where the tracking space's
+ * origin lies in it (metres), so retained state stays fixed in the room when
+ * the body turns or follows the head.
  * The floor plane is z = floor_height. */
 typedef struct {
 	uint64_t snapshot_id;
@@ -45,11 +47,14 @@ typedef struct {
 	float position[3];
 	float orientation[4];
 	float linear_velocity[3];
+	int linear_velocity_valid; /* a foot is never planted without it */
 	float angular_velocity[3];
 	int floor_valid;
 	float floor_height;
 	float root_yaw_degrees;
 	int root_yaw_valid;
+	float tracking_origin[2];
+	int tracking_origin_valid;
 } vr_fbt_filter_input_t;
 
 typedef struct {
@@ -82,6 +87,8 @@ typedef struct {
 	int planted;
 	float root_yaw_degrees;
 	int has_root_yaw;
+	float tracking_origin[2];
+	int has_tracking_origin;
 } vr_fbt_filter_role_state_t;
 
 typedef struct {

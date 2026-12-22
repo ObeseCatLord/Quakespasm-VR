@@ -65,6 +65,7 @@ typedef struct {
 	double snapshot_time;
 	float device_to_absolute_tracking[3][4];
 	float velocity[3];
+	int velocity_valid;
 	float angular_velocity[3];
 } vr_fbt_candidate_t;
 
@@ -99,6 +100,7 @@ typedef struct {
 	int has_tracking_history;
 	float device_to_absolute_tracking[3][4];
 	float velocity[3];
+	int velocity_valid;
 	float angular_velocity[3];
 } vr_fbt_role_status_t;
 

@@ -18,6 +18,7 @@ fixtures=(
 	vr_aim_fixture
 	vr_akimbo_crosshair_fixture
 	vr_default_bindings_fixture
+	vr_fbt_fixture
 	vr_foveation_policy_fixture
 	vr_foveation_rate_map_fixture
 	vr_held_offset_scale_fixture

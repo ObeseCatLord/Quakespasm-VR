@@ -120,7 +120,7 @@ static int VR_FBT_StorageBuildPath(const char *relative, char *path,
  * names from being redirected outside the write root by a pre-existing link.
  * The checks are deliberately local to the storage subtree; COM owns the
  * write root itself. */
-static int VR_FBT_StorageEnsureDirectory(const char *path, int create)
+static int VR_FBT_StorageEnsureDirectory(const char *path, int create, int is_root)
 {
 #ifdef _WIN32
 	wchar_t wpath[MAX_OSPATH];
@@ -135,9 +135,12 @@ static int VR_FBT_StorageEnsureDirectory(const char *path, int create)
 	}
 	return attributes != INVALID_FILE_ATTRIBUTES &&
 		(attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 &&
-		(attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
+		(is_root || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0);
 #else
 	struct stat status;
+	/* The user may link the write root itself elsewhere. */
+	if (is_root)
+		return stat(path, &status) == 0 && S_ISDIR(status.st_mode);
 	if (lstat(path, &status) != 0) {
 		if (!create || errno != ENOENT || mkdir(path, 0700) != 0)
 			return 0;
@@ -171,7 +174,7 @@ static int VR_FBT_StoragePrepareParent(const char *path, int create,
 		return 0;
 	memcpy(directory, root, root_length);
 	directory[root_length] = 0;
-	if (!VR_FBT_StorageEnsureDirectory(directory, 0))
+	if (!VR_FBT_StorageEnsureDirectory(directory, 0, 1))
 		return 0;
 	last_separator = strrchr(path, '/');
 	if (!last_separator || last_separator <= path + root_length)
@@ -185,7 +188,7 @@ static int VR_FBT_StoragePrepareParent(const char *path, int create,
 			return 0;
 		memcpy(directory, path, (size_t)(separator - path));
 		directory[separator - path] = 0;
-		if (!VR_FBT_StorageEnsureDirectory(directory, create))
+		if (!VR_FBT_StorageEnsureDirectory(directory, create, 0))
 			return 0;
 		/* A prior attempt may have created this component but failed before its
 		 * parent synced.  Re-sync every write-path component on every attempt. */
@@ -254,6 +257,30 @@ int VR_FBT_StorageGetSelectedPath(char *path, size_t path_capacity,
 		path_capacity, error);
 }
 
+static int VR_FBT_StorageParentMissing(const char *path)
+{
+	char parent[MAX_OSPATH];
+	VR_FBT_StorageParentPath(path, parent, sizeof(parent));
+	if (!parent[0])
+		return 0;
+#ifdef _WIN32
+	{
+		wchar_t wpath[MAX_OSPATH];
+		DWORD code;
+		if (!VR_FBT_StorageUTF8ToWide(parent, wpath, countof(wpath)) ||
+			GetFileAttributesW(wpath) != INVALID_FILE_ATTRIBUTES)
+			return 0;
+		code = GetLastError();
+		return code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND;
+	}
+#else
+	{
+		struct stat status;
+		return lstat(parent, &status) != 0 && errno == ENOENT;
+	}
+#endif
+}
+
 static int VR_FBT_StorageReadText(const char *path, char *text,
 	size_t text_capacity, size_t *text_length, vr_fbt_storage_error_t *error)
 {
@@ -266,7 +293,9 @@ static int VR_FBT_StorageReadText(const char *path, char *text,
 	}
 	if (!VR_FBT_StoragePrepareParent(path, 0, NULL) ||
 		!VR_FBT_StorageFinalPathIsSafe(path)) {
-		VR_FBT_StorageSetError(error, VR_FBT_STORAGE_ERR_PATH);
+		/* The folders appear with the first save. */
+		VR_FBT_StorageSetError(error, VR_FBT_StorageParentMissing(path) ?
+			VR_FBT_STORAGE_ERR_NOT_FOUND : VR_FBT_STORAGE_ERR_PATH);
 		return 0;
 	}
 #ifdef _WIN32

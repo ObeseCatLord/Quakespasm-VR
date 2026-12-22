@@ -331,6 +331,8 @@ struct State {
 	uint32_t trackerVersion;
 	bool htcxSupported, trackersDirty;
 	XrXDevListMNDX xdevList;
+	uint64_t xdevGeneration;
+	XrTime xdevChecked;
 	XrView views[kViews];
 	XrFrameState frameState;
 	XrSessionState sessionState;
@@ -351,7 +353,7 @@ struct State {
 	char systemName[XR_MAX_SYSTEM_NAME_SIZE];
 	State() : loader(0), log(0), xr(), useVulkan(false), legacyVulkan(false), localFloorSupported(false), instance(XR_NULL_HANDLE), system(0), session(XR_NULL_HANDLE),
 		appSpace(XR_NULL_HANDLE), viewSpace(XR_NULL_HANDLE), handSpace(), gazeSpace(XR_NULL_HANDLE), aimSpace(), aimHandGrip(), aimLogPending(), actions(XR_NULL_HANDLE), gazeActions(XR_NULL_HANDLE), action(), gazeAction(XR_NULL_HANDLE), trackerAction(XR_NULL_HANDLE),
-		handPath(), chain(), trackers(), trackerSources(), trackerVersion(0), htcxSupported(false), trackersDirty(false), xdevList(XR_NULL_HANDLE), views(), frameState(),
+		handPath(), chain(), trackers(), trackerSources(), trackerVersion(0), htcxSupported(false), trackersDirty(false), xdevList(XR_NULL_HANDLE), xdevGeneration(0), xdevChecked(0), views(), frameState(),
 		sessionState(XR_SESSION_STATE_IDLE), lastActionSync(XR_SUCCESS), appSpaceType(XR_REFERENCE_SPACE_TYPE_LOCAL), pendingReferenceType(XR_REFERENCE_SPACE_TYPE_LOCAL),
 		pendingReferenceTime(0), blend(XR_ENVIRONMENT_BLEND_MODE_OPAQUE), initialized(false), sessionRunning(false), terminal(false),
 		frameBegun(false), shouldRender(false), stopReason(VRXR_STOP_NONE), discoveredGaze(false), discoveredHtcx(false), discoveredXdev(false), foveationSupported(false), foveationEyeSupported(false), vulkanSwapchainImageFlagsSupported(false), foveationFixedAvailable(false), foveationEyeAvailable(false), foveationOff(XR_NULL_HANDLE), foveationFixed(XR_NULL_HANDLE), foveationEye(XR_NULL_HANDLE), foveationEyePolicy(), gazeSupported(false), gazeEnabled(false), trackerEnabled(false), xdevSupported(false), frameSupported(false), maskSupported(false),
@@ -444,7 +446,8 @@ static void device_from_space(vrxr_device_t *device, XrSpace space, int kind, in
 		(XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT);
 	device->tracked = (location.locationFlags & (XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT)) ==
 		(XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT | XR_SPACE_LOCATION_POSITION_TRACKED_BIT);
-	device->connected = device->valid;
+	// A tracker's space keeps existing while it is occluded; only its pose is lost.
+	device->connected = device->valid || kind == VRXR_DEVICE_TRACKER;
 	if (device->valid) matrix(location.pose, device->matrix);
 	if (velocity.velocityFlags & XR_SPACE_VELOCITY_LINEAR_VALID_BIT) {
 		device->velocity_valid = 1; device->velocity[0]=velocity.linearVelocity.x; device->velocity[1]=velocity.linearVelocity.y; device->velocity[2]=velocity.linearVelocity.z;
@@ -757,9 +760,11 @@ static bool create_htcx_actions() {
 	suggestion.interactionProfile=profile; suggestion.countSuggestedBindings=(uint32_t)bindings.size(); suggestion.suggestedBindings=bindings.data();
 	return ok("xrSuggestInteractionProfileBindings tracker",g.xr.SuggestBindings(g.instance,&suggestion));
 }
+static void refresh_xdev_trackers();
 static void locate_trackers(vrxr_frame_t *frame, bool focused) {
 	if(!g.trackerEnabled) return;
 	if(g.htcxSupported && g.trackersDirty) refresh_htcx_trackers();
+	if(!g.htcxSupported) refresh_xdev_trackers();
 	for(size_t i=0;i<g.trackers.size();++i) {
 		const Tracker &tracker=g.trackers[i]; vrxr_device_t *device=&frame->devices[kTrackerFirst+i];
 		std::memset(device,0,sizeof(*device)); device->kind=VRXR_DEVICE_TRACKER; device->hand=-1;
@@ -770,7 +775,6 @@ static void locate_trackers(vrxr_frame_t *frame, bool focused) {
 			if(!ok("xrGetActionStatePose tracker",g.xr.PoseState(g.session,&info,&state)) || !state.isActive) continue;
 		}
 		device_from_space(device,tracker.space,VRXR_DEVICE_TRACKER,-1);
-		if(g.htcxSupported) device->connected=1; // active binding; pose validity is separate
 		std::memcpy(device->serial,tracker.serial,sizeof(device->serial));
 	}
 }
@@ -1108,6 +1112,7 @@ static void create_xdev_trackers() {
 	if (!g.xdevSupported) return;
 	XrCreateXDevListInfoMNDX info={XR_TYPE_CREATE_XDEV_LIST_INFO_MNDX};
 	if (!ok("xrCreateXDevListMNDX",g.xr.CreateXDevList(g.session,&info,&g.xdevList))) { g.xdevSupported=false; return; }
+	if (g.xr.XDevGeneration) ok("xrGetXDevListGenerationNumberMNDX",g.xr.XDevGeneration(g.xdevList,&g.xdevGeneration));
 	uint32_t count=0;
 	if (!ok("xrEnumerateXDevsMNDX",g.xr.EnumerateXDevs(g.xdevList,0,&count,0))) return;
 	std::vector<XrXDevIdMNDX> ids(count);
@@ -1128,6 +1133,21 @@ static void create_xdev_trackers() {
 		g.trackers.push_back(tracker);
 	}
 	if(skipped) say("OpenXR: skipped ambiguous MNDX device spaces (only names containing 'tracker' are exposed)");
+}
+/* Trackers can be switched on after the session starts: about once a second,
+ * ask whether the runtime's device list changed and list them again. */
+static void refresh_xdev_trackers() {
+	if(!g.xdevSupported || !g.xdevList || !g.xr.XDevGeneration) return;
+	const XrTime now=g.frameState.predictedDisplayTime;
+	if(now>=g.xdevChecked && now-g.xdevChecked<1000000000) return;
+	g.xdevChecked=now;
+	uint64_t generation=0;
+	if(!ok("xrGetXDevListGenerationNumberMNDX",g.xr.XDevGeneration(g.xdevList,&generation))) { g.xr.XDevGeneration=0; return; }
+	if(generation==g.xdevGeneration) return;
+	for(size_t i=0;i<g.trackers.size();++i) if(g.trackers[i].space) g.xr.DestroySpace(g.trackers[i].space);
+	g.trackers.clear();
+	g.xr.DestroyXDevList(g.xdevList); g.xdevList=XR_NULL_HANDLE;
+	create_xdev_trackers();
 }
 static void locate_gaze(vrxr_gaze_t *gaze, bool focused) {
 	std::memset(gaze,0,sizeof(*gaze));
@@ -1344,7 +1364,7 @@ static bool destroy_session_resources() {
 	std::memset(g.views,0,sizeof(g.views));
 	g.frameState=XrFrameState();
 	for(int eye=0;eye<kViews;++eye) g.masks[eye]=VisibilityMesh();
-	g.xdevList=XR_NULL_HANDLE; g.trackersDirty=false;
+	g.xdevList=XR_NULL_HANDLE; g.xdevGeneration=0; g.xdevChecked=0; g.trackersDirty=false;
 	g.initialized=g.sessionRunning=g.frameBegun=g.shouldRender=false;
 	g.sessionState=XR_SESSION_STATE_IDLE;
 	g.appSpaceType=g.pendingReferenceType=XR_REFERENCE_SPACE_TYPE_LOCAL;

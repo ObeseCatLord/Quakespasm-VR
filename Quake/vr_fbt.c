@@ -154,6 +154,7 @@ static void VR_FBT_ClearObservedRoleMetadata(vr_fbt_role_status_t *role)
 	memset(role->device_to_absolute_tracking, 0,
 		sizeof(role->device_to_absolute_tracking));
 	memset(role->velocity, 0, sizeof(role->velocity));
+	role->velocity_valid = 0;
 	memset(role->angular_velocity, 0, sizeof(role->angular_velocity));
 }
 
@@ -170,6 +171,7 @@ static void VR_FBT_ApplyCandidate(vr_fbt_role_status_t *role,
 		candidate->device_to_absolute_tracking,
 		sizeof(role->device_to_absolute_tracking));
 	memcpy(role->velocity, candidate->velocity, sizeof(role->velocity));
+	role->velocity_valid = candidate->velocity_valid;
 	memcpy(role->angular_velocity, candidate->angular_velocity,
 		sizeof(role->angular_velocity));
 

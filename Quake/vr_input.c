@@ -1251,7 +1251,10 @@ static void VR_InputFBTReconcile (const vrxr_frame_t *frame)
 			memcpy (candidate->device_to_absolute_tracking, device->matrix,
 				sizeof (candidate->device_to_absolute_tracking));
 			if (device->velocity_valid && VR_InputFBTVectorFinite (device->velocity))
+			{
 				memcpy (candidate->velocity, device->velocity, sizeof (candidate->velocity));
+				candidate->velocity_valid = true;
+			}
 			if (device->angular_velocity_valid && VR_InputFBTVectorFinite (device->angular_velocity))
 				memcpy (candidate->angular_velocity, device->angular_velocity,
 					sizeof (candidate->angular_velocity));
@@ -3800,8 +3803,21 @@ static qboolean VR_InputFBTBuildFilterInput (const vrxr_frame_t *frame,
 	input->connected = status.connected;
 	input->floor_valid = frame->floor_referenced;
 	input->floor_height = V_VRFloorOffset () / units_per_metre;
-	input->root_yaw_degrees = body_yaw;
-	input->root_yaw_valid = isfinite (body_yaw);
+	/* A snap turn turns the room with the body; only the difference moves
+	 * a tracked foot relative to it. */
+	input->root_yaw_degrees = body_yaw - presentation_yaw;
+	while (input->root_yaw_degrees > 180.0f)
+		input->root_yaw_degrees -= 360.0f;
+	while (input->root_yaw_degrees < -180.0f)
+		input->root_yaw_degrees += 360.0f;
+	input->root_yaw_valid = isfinite (body_yaw) && isfinite (presentation_yaw);
+	if (VR_InputFBTMapPointToRoot (frame, vec3_origin, presentation_yaw, body_yaw,
+		units_per_metre, head_eye_height, mapped))
+	{
+		input->tracking_origin[0] = mapped[0] / units_per_metre;
+		input->tracking_origin[1] = mapped[1] / units_per_metre;
+		input->tracking_origin_valid = 1;
+	}
 	if (!VR_InputFBTRawTransform (&status, &raw) ||
 		!VR_FBT_ProfileApplyCorrection (&raw, &binding->device_to_anatomical,
 			&corrected))
@@ -3849,7 +3865,10 @@ static qboolean VR_InputFBTBuildFilterInput (const vrxr_frame_t *frame,
 			status.velocity, status.angular_velocity, point_offset) &&
 			VR_InputFBTMapTrackingVector (corrected_linear,
 				presentation_yaw, body_yaw, velocity_root))
+		{
 			VectorCopy (velocity_root, input->linear_velocity);
+			input->linear_velocity_valid = status.velocity_valid;
+		}
 	}
 	{
 		vec3_t angular_root;
