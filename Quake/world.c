@@ -1450,6 +1450,35 @@ void SV_CoopSharedResetState (void)
 		sizeof(sv_coop_shared_team_weapon_extra));
 }
 
+/* Bits of a mod's extra inventory field that are timed powerups there: the
+ * mod keeps a "<name>_finished" timer for each. Their effect tests the bit but
+ * their expiry needs the timer, so handing out the bit alone would never end. */
+int SV_CoopTimedPowerupBits (const char *field)
+{
+	static const struct
+	{
+		const char *field;
+		int			bit;
+		const char *timer;
+	} powerups[] = {
+		/* Arcane Dimensions */
+		{"moditems", 131072, "lavashield_finished"},
+		{"moditems", 262144, "airtank_finished"},
+		{"moditems", 524288, "blastbelt_finished"},
+		{"moditems", 2097152, "sharpshoot_finished"},
+		{"moditems", 4194304, "nailpiercer_finished"},
+		/* Scourge of Armagon */
+		{"items2", 2, "wetsuit_finished"},
+		{"items2", 4, "empathy_finished"},
+	};
+	int bits = 0;
+
+	for (int i = 0; i < countof (powerups); ++i)
+		if (!q_strcasecmp (field, powerups[i].field) && ED_FindField (powerups[i].timer))
+			bits |= powerups[i].bit;
+	return bits;
+}
+
 static int SV_CoopSharedItemMask (void)
 {
 	int	mask;
@@ -2649,6 +2678,7 @@ static void SV_CaptureCoopSharedInventory (edict_t *player, sv_coop_shared_inven
 				inventory->extra[i].bits = val->_int & sv_coop_shared_fields[i].mask;
 			else
 				inventory->extra[i].bits = (int)val->_float & sv_coop_shared_fields[i].mask;
+			inventory->extra[i].bits &= ~SV_CoopTimedPowerupBits (sv_coop_shared_fields[i].name);
 		}
 		else
 		{

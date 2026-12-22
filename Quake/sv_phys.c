@@ -1128,6 +1128,9 @@ static void SV_CoopRespawnSaveInventory (edict_t *ent,
 				else
 					inventory->extra_bits[i] = (int)val->_float &
 						coop_respawn_extra_fields[i].mask;
+				/* What survives death is the mod's decision; its timer does. */
+				inventory->extra_bits[i] &= ~SV_CoopTimedPowerupBits (
+					coop_respawn_extra_fields[i].name);
 			}
 			else
 				inventory->extra_value[i] = val->_float;
