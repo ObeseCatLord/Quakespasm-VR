@@ -16,7 +16,7 @@ import subprocess
 
 root = pathlib.Path(__file__).resolve().parents[1]
 p = argparse.ArgumentParser()
-p.add_argument('--assets', type=pathlib.Path, default=pathlib.Path('/home/obesecatlord/Windows/Games/quakespasm_straight'))
+p.add_argument('--assets', type=pathlib.Path, default=pathlib.Path.home() / 'Windows/Games/quakespasm_straight')
 p.add_argument('--graph', type=pathlib.Path, required=True)
 p.add_argument('--native-only', action='store_true')
 a = p.parse_args()

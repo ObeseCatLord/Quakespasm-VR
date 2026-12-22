@@ -8,7 +8,7 @@ No tests/builds/compiler/lint/probes/assets execution until all implementation.
 
 ## Verified environment and evidence
 
-Writable established2.0 checkout `/home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0`.
+Writable established2.0 checkout `the repository root`.
 Readonly primary `../quakespasm-openvr`, pin51b452c018273647dcf94f4628a370267ff8fa91.
 User-owned dirty docs/migration-2.0.md untouched and not acceptance evidence.
 Paused writes only Quake/r_vrik_render.c/h; packaging Luna independently owns

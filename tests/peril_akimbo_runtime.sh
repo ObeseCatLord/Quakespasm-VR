@@ -2,7 +2,7 @@
 # Read-only installed Peril assets; isolated native dedicated process, no XR.
 set -euo pipefail
 root=$(git -C "$(dirname "${BASH_SOURCE[0]}")/.." rev-parse --show-toplevel)
-source=${QSVR_GAME_BASE:-/home/obesecatlord/Windows/Games/quakespasm_straight}
+source=${QSVR_GAME_BASE:-$HOME/Windows/Games/quakespasm_straight}
 binary=${QSVR_BINARY:-$root/build-debug/vkquake}
 script=${1:-$root/tests/peril_akimbo_runtime.gdb}
 game=$(mktemp -d "${TMPDIR:-/tmp}/peril-native-runtime.XXXXXX")

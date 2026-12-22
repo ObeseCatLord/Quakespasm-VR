@@ -10,7 +10,7 @@ Keep inherited vkQuake systems and reuse upstream code through narrow adapters
 where possible. Read-only sibling checkouts can supply behavioral references.
 
 Installed Quake and mod files are in
-`/home/obesecatlord/Windows/Games/quakespasm_straight`. They are external test
+`~/Windows/Games/quakespasm_straight`. They are external test
 assets, not release inputs. Preserve the installed tools, wrappers, mods, saves
 and configs. Back up executable files only when replacing an installed engine.
 

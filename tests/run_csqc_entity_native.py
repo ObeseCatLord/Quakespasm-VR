@@ -12,8 +12,8 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-FASTGAMES = Path("/home/obesecatlord/FastGames")
-DEFAULT_BASE = Path("/home/obesecatlord/Windows/Games/quakespasm_straight")
+FASTGAMES = Path.home() / "FastGames"
+DEFAULT_BASE = Path.home() / "Windows/Games/quakespasm_straight"
 PAYLOAD_SIZE = 56
 
 

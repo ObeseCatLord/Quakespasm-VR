@@ -17,7 +17,7 @@ import tempfile
 from run_csqc_entity_native import native_link_recipe, remove_depfile_args
 
 REPO = Path(__file__).resolve().parents[1]
-DEFAULT_GRAPH = Path("/home/obesecatlord/FastGames/qsvr-selected-final-debug-clang-20261004")
+DEFAULT_GRAPH = Path.home() / "FastGames/qsvr-selected-final-debug-clang-20261004"
 
 
 def compile_recipe(graph, owner, source, output):

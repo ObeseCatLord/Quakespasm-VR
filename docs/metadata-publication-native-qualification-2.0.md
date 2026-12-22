@@ -48,7 +48,7 @@ if that frame-path change is material.
 
 ```sh
 make -f ../tests/negotiation_native.make negotiation-native-fixture \
-  NEGOTIATION_SOURCE=/home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0/tests/metadata_publication_native_fixture.c \
+  NEGOTIATION_SOURCE=tests/metadata_publication_native_fixture.c \
   NEGOTIATION_FIXTURE=/tmp/qsvr-metadata-publication-native-isolated/metadata-fixture \
   DEBUG=1 USE_SDL3=1 \
   NEGOTIATION_EXTRA_LDFLAGS='-Wl,--wrap=R_TranslateNewPlayerSkin -Wl,--wrap=R_CheckEfrags -Wl,--wrap=R_ClearParticles -Wl,--wrap=PScript_ClearParticles -Wl,--wrap=R_NewMap -Wl,--wrap=SCR_EndLoadingPlaque -Wl,--wrap=CL_SignonReply -Wl,--wrap=SV_SendClientMessages -Wl,--wrap=SZ_Write -Wl,--wrap=MSG_WriteByte'

@@ -13,7 +13,7 @@ def main():
     parser.add_argument(
         "--basedir",
         type=Path,
-        default=Path("/home/obesecatlord/Windows/Games/quakespasm_straight"),
+        default=Path.home() / "Windows/Games/quakespasm_straight",
     )
     parser.add_argument("--offers", nargs="+", choices=["qsmi", "predinfo"],
                         default=["qsmi", "predinfo"])

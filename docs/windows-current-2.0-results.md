@@ -81,7 +81,7 @@ verification; it does not establish successful MSVC compilation or linking.
 
 Local initial log/argv: /var/tmp/qsvr-windows-current-7yc2z0hy.
 Main source-coverage checker:
-/home/obesecatlord/FastGames/qsvr-arm-recovery-mgfh0avl/check-windows-coverage.py.
+~/FastGames/qsvr-arm-recovery-mgfh0avl/check-windows-coverage.py.
 Durable Linux rebuild receipt is in the same recovery directory. No shipping
 Windows binary has been accepted from this revision.
 

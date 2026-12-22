@@ -42,7 +42,7 @@ tar -xzf "$archive" -C "$out/source"
 if ! (
     cd "$build_dir"
     set -- --host=x86_64-w64-mingw32 --enable-shared --disable-static --disable-doc --disable-extra-programs --disable-dred --disable-osce
-    CFLAGS='-O2 -g0 -mcrtdll=msvcrt-os' LDFLAGS='-static-libgcc -mcrtdll=msvcrt-os' TMPDIR="$tmp_dir" CCACHE_DISABLE=1 "$source_root/configure" "$@" > "$out/configure.log" 2>&1
+    CFLAGS="-O2 -g0 -mcrtdll=msvcrt-os -ffile-prefix-map=$out/source/=" LDFLAGS='-static-libgcc -mcrtdll=msvcrt-os' TMPDIR="$tmp_dir" CCACHE_DISABLE=1 "$source_root/configure" "$@" > "$out/configure.log" 2>&1
 ); then
     echo "configure failed; see $out/configure.log" >&2
     exit 1
@@ -52,5 +52,7 @@ if ! (cd "$build_dir" && make -j2 libopus.la > "$out/make.log" 2>&1); then
     exit 1
 fi
 cp "$build_dir/.libs/libopus-0.dll" "$products/libopus-0.dll"
+# Compiler support objects carry debug data that names the build directory.
+x86_64-w64-mingw32-strip -g "$products/libopus-0.dll"
 cp "$build_dir/.libs/libopus.dll.a" "$products/libopus.dll.a"
 cp "$source_root/COPYING" "$products/COPYING"

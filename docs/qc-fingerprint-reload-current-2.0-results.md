@@ -24,7 +24,7 @@ follow existing owners; counters alone do not establish enumeration results.
 The initially generated CSQC remains independent of replaced SSQC file bytes.
 
 Private profile and input/compiler/link/runtime/source/binary receipts:
-/home/obesecatlord/FastGames/qsvr-entity-cycle-0g0bfb_t.
+~/FastGames/qsvr-entity-cycle-0g0bfb_t.
 Readonly licensed PAK link, private config/data/program outputs, no UDP/audio/
 Vulkan/OpenXR/window/device/server deployment. Existing generator unchanged;
 without the new runtime option existing entity fixture behavior is unchanged.

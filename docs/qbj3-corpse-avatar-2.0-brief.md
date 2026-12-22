@@ -10,7 +10,7 @@ queued corpses, not new avatar formats, networking or physical melee.
 
 | Fact | Evidence / status |
 | --- | --- |
-| Writable 2.0 checkout | `/home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0`; only this checkout may change. No branch switching/checking, no changes to user-dirty docs/migration-2.0.md. |
+| Writable 2.0 checkout | `the repository root`; only this checkout may change. No branch switching/checking, no changes to user-dirty docs/migration-2.0.md. |
 | Primary reference | Readonly sibling quakespasm-openvr, pinned 51b452c018273647dcf94f4628a370267ff8fa91; `Quake/r_alias.c` 5732–5980. |
 | Supported QBJ3 contract | [verified source] primary strict `player_qbj.mdl`, 143 frames, ordinal0–142; death41–102. |
 | Corpse attribution | [verified source] primary `R_VRIKQBJ3CorpseOwner`: only normal dynamic entities beyond reserved player slots; supported death model/frame; nondefault colormap exactly matches an occupied scoreboard slot's translations. Static entities/arbitrary aliases are excluded. |

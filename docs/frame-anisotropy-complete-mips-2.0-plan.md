@@ -46,7 +46,7 @@ claim.
 
 After implementation, compile the owned production source with the strict
 Clang Meson graph at
-`/home/obesecatlord/FastGames/qsvr-selected-final-debug-clang-20261004`, run
+`~/FastGames/qsvr-selected-final-debug-clang-20261004`, run
 the complete-mip native fixture, and compile/run the real Vulkan anisotropy
 fixture.  The final commit will contain only this plan, the texture-manager
 change, and its owned fixtures/runners.

@@ -6,10 +6,10 @@ consumer observation and visible models now exist; no whole-goal signoff implied
 
 | Environment / evidence | Status |
 | --- | --- |
-| Writable 2.0 workspace | /home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0; main reference read-only; no edits requested |
-| Actual captures | /home/obesecatlord/FastGames/qsvr-alpha-colored-_ef3cp5j/output:16 B/E/W/C images, layers.json passed; natural engine/GDB exit0 |
+| Writable 2.0 workspace | the repository root; main reference read-only; no edits requested |
+| Actual captures | ~/FastGames/qsvr-alpha-colored-_ef3cp5j/output:16 B/E/W/C images, layers.json passed; natural engine/GDB exit0 |
 | Runtime | Isolated Monado25.1 simulated null compositor; game Vulkan/native X11 mirror rendered; no real headset/gaze/benchmark |
-| Binary | /home/obesecatlord/FastGames/qsvr-alpha-host-9x2fw7sl/vkquake-alpha: actual assert-enabled native common graph, cl_parse owner included via tests/stereo_alpha_native_fixture.c,2 private normal commands; shipping package unchanged |
+| Binary | ~/FastGames/qsvr-alpha-host-9x2fw7sl/vkquake-alpha: actual assert-enabled native common graph, cl_parse owner included via tests/stereo_alpha_native_fixture.c,2 private normal commands; shipping package unchanged |
 | Pose/settings | alpha-layers.gdb under capture root: controlled +/-90roll, real water/empty eye leaves, masks1/2; MSAA4,SSAO1,OIT0, gamma/contrast1, palette0,waterwarp0, foveationoff |
 | Inputs | two native Fitz static alias models wet(828,850,-297),dry(844,850,-295),12x1 planes, alpha128(.5) or1(zero); generated assets.json; native precache/parser/PVS/efrags/cull/list/draw reused |
 | Scene frozen | cl.paused and cl.time exact across16captures asserted; changes only normal opacity/wateralpha/mirror commands |

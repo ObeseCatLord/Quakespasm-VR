@@ -108,7 +108,7 @@ UndefinedBehaviorSanitizer, production `common.c`/`sys_sdl.c`, and the existing
 file-read/load wrappers. Executed:
 
 ```sh
-/tmp/vr-ad-calibration-fixture /home/obesecatlord/Windows/Games/quakespasm_straight
+/tmp/vr-ad-calibration-fixture ~/Windows/Games/quakespasm_straight
 ```
 
 Passed all 39 root matrices and effective installed `vr_weapons.txt` loads via

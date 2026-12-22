@@ -8,7 +8,7 @@ prediction enablement or completion of the full liquid/migration goal.
 
 | Fact | Verification / boundary |
 | --- | --- |
-| `2.0` workspace `/home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0`; plan commits `b752b20b`, `821d0b04`, `c5b98405` preceded production edits | Verified commit/source history. User-dirty `docs/migration-2.0.md` is outside all writes. |
+| `2.0` workspace `the repository root`; plan commits `b752b20b`, `821d0b04`, `c5b98405` preceded production edits | Verified commit/source history. User-dirty `docs/migration-2.0.md` is outside all writes. |
 | Pinned stock PreThink at depth 2/3 actually writes z=`100` on press/hold | Verified wrapper around real `PR_ExecuteProgram` in admitted real-map driver. Initial pending shadow displacement mismatch was about 1.94/1.71 units, then 0.08/0.105 on held commands. |
 | QSS-M restores stock PreThink velocity wholesale before engine PMove; this fork retains a narrow residual-preserving adapter | Verified `../QSS-M/Quake/sv_user.c:679` and `Quake/sv_phys.c` water reconciliation. Blanket restoration is rejected because this fork preserves callback/teleport forces. |
 | Stock QC overwrites z after its drag; shared PMove uses the existing later swim assignment | Verified actual trace plus `pmove.c` PM_CheckJump and bunnyfriction ordering. Native coordinates differ intentionally from QSS-M integration; no native-to-selected loose tolerance is acceptance. |

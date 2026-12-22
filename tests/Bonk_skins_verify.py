@@ -54,7 +54,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--graph', type=Path, required=True, help='completed -O0 debug graph containing vkquake')
     parser.add_argument('--work', type=Path, required=True, help='private output parent outside repo and installed assets')
-    parser.add_argument('--assets', type=Path, default=Path('/home/obesecatlord/Windows/Games/quakespasm_straight'))
+    parser.add_argument('--assets', type=Path, default=Path.home() / 'Windows/Games/quakespasm_straight')
     parser.add_argument('--timeout', type=int, default=180, help='bounded total GDB runtime in seconds (1..600)')
     args = parser.parse_args()
     graph, work, assets = (value.resolve() for value in (args.graph, args.work, args.assets))

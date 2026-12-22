@@ -2,7 +2,7 @@
 
 2026-10-02. Frozen F08 subset, no production changes. [Before-code plan](voice-client-send-final-2.0-plan.md) and [verified senior brief](voice-client-send-final-2.0-review-brief.md). Local Astra/xhigh review and main dispositions are complete below; this is not final F08/F10 acceptance.
 
-The existing native builder and consolidated -vad -routing -recovery -budgets -fatal-send -client-send run finish build/run/completion/input-stability0 with all seven markers and normal Host_Shutdown. Assertion-enabled debugoptimized native objects enable SDL3/voice/Opus/codecs/CURL; Steam Audio is disabled. Private receipts: /home/obesecatlord/FastGames/qsvr-voice-client-7a6iijpg. Fresh XDG preferences, linked licensed pak0 used only for reading, dummy audio, dedicated/no UDP/no sound/no Steam API. No GPU/OpenXR, hardware microphone, deployed server or user preferences touched.
+The existing native builder and consolidated -vad -routing -recovery -budgets -fatal-send -client-send run finish build/run/completion/input-stability0 with all seven markers and normal Host_Shutdown. Assertion-enabled debugoptimized native objects enable SDL3/voice/Opus/codecs/CURL; Steam Audio is disabled. Private receipts: ~/FastGames/qsvr-voice-client-7a6iijpg. Fresh XDG preferences, linked licensed pak0 used only for reading, dummy audio, dedicated/no UDP/no sound/no Steam API. No GPU/OpenXR, hardware microphone, deployed server or user preferences touched.
 
 | Boundary | Observed native behavior and limits |
 | --- | --- |

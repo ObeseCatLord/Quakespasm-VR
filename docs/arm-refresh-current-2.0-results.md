@@ -24,7 +24,7 @@ little-endian machine183 (AArch64). Static verifier accepts45ELF files,
 65e1d2ff674ca92e9365303236f5e70a8aed6afdbb11cbd166964ea390786fc9.
 
 Profile/actual argv/logs/terminal status/source/ELF summary:
-/home/obesecatlord/FastGames/qsvr-arm-recovery-mgfh0avl/windows32f7f777.
+~/FastGames/qsvr-arm-recovery-mgfh0avl/windows32f7f777.
 Retrieved artifact: arm-package in that directory. The remote private build
 workspace remains /tmp/vkquake-2.0-arm64.spuIDX; deployed servers are untouched.
 This adds a fresh completed32f7f777 package to the earlier b92f3741 recovery,

@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 REPO = Path(__file__).resolve().parents[1]
-FASTGAMES = Path("/home/obesecatlord/FastGames").resolve()
+FASTGAMES = (Path.home() / "FastGames").resolve()
 DEFAULT_GRAPH = FASTGAMES / "qsvr-protected-native-72o89z1i/native"
 
 

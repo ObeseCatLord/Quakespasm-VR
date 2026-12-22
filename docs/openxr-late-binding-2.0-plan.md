@@ -147,7 +147,7 @@ them. Recommend the smallest end-to-end proof and deletions/simplifications.
 
 | Fact | Environment |
 | --- | --- |
-| Writable worktree | `/home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0`, branch2.0 only. |
+| Writable worktree | `the repository root`, branch2.0 only. |
 | Existing dirt | User's `docs/migration-2.0.md`; untouched. |
 | Host | Linux x86-64, SDL3/Vulkan development files; current Make and dispatch fixtures pass. |
 | Targets | Windows, Linux, Linux ARM64, desktop/VR; Beyond2e/Monado and Steam Frame streaming/standalone. |

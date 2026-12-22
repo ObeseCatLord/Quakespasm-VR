@@ -115,7 +115,7 @@ After main completes its assertion-enabled native object build, from this repo:
 
 ```sh
 python3 tests/run_ad_jumpboots_shared_native.py \
-  --basedir /home/obesecatlord/Windows/Games/quakespasm_straight \
+  --basedir ~/Windows/Games/quakespasm_straight \
   --build-dir /path/to/main-native-debug-graph \
   --artifact-root /tmp/qsvr-ad-jumpboots-results-2026-10-04
 ```
@@ -135,7 +135,7 @@ quake_rooftop_jam_v2 and gibtropolis, each with private writable profiles and
 read-only asset links. No QC is generated, patched or substituted.
 
 The coordinated assertion-enabled graph was subsequently built by main at
-`/home/obesecatlord/FastGames/qsvr-upstream-bonk-final-debug-20261004`.
+`~/FastGames/qsvr-upstream-bonk-final-debug-20261004`.
 Only the fixture object/executable was compiled/linked by this task; no shared
 engine object or binary was rebuilt.
 

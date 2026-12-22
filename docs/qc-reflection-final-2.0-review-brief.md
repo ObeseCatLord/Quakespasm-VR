@@ -14,7 +14,7 @@ Before-code [plan](qc-reflection-final-2.0-plan.md). No new feature inventory.
 | Execution | [verified: exit-status/run logs] strict assertion-enabled compile/host-compile/link/run0 for merge and complete; actual native PASS. Latest passes include two client loads and invalid read. |
 | System boundary | [verified: dedicated path/argv] no rendering/window/OpenXR/audio/mic/input/socket; GPU work stopped. Assets readonly, private writable profiles. |
 
-Workspace /home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0, only2.0 edits.
+Workspace the repository root, only2.0 edits.
 Private roots under /tmp/qsvr-final-qualification-thchgzi8:
 qc-reflection-merge-current and qc-reflection-complete-current. Read sources,
 compile/host-compile/link/run argv, status, logs and section receipts; no execution.

@@ -36,7 +36,7 @@ first-integrated-run; stronger stereo-both-ear/full-capacity/paused-output oracl
 then warranted an affected combined rerun. Senior review added a post-rewind positive-read observation and corrected MP3 source provenance; the final affected combined rerun passes all prior ten checks plus music.
 
 Final private profile (arguments, source/asset/SDK provenance, logs/status):
-/home/obesecatlord/FastGames/qsvr-music-native-a30fajph.
+~/FastGames/qsvr-music-native-a30fajph.
 Build/run/completion/input-stability all0; eleven markers and native normal exit.
 372 dependency/link/runtime inputs including221 objects/1PCH/seven music files
 are byte-stable through execution;27 selected source hashes independently match.

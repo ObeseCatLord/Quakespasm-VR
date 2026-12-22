@@ -26,7 +26,7 @@ Direct Arch-host attempt first exited1 because dpkg-deb is absent; retained as a
 host-tool failure, not an artifact defect. No host package installation.
 
 Private receipts/profile and retrieved arm-package:
-/home/obesecatlord/FastGames/qsvr-arm-recovery-mgfh0avl/arm3204-current-15oszper.
+~/FastGames/qsvr-arm-recovery-mgfh0avl/arm3204-current-15oszper.
 Actual build/verify argv/logs/status, independent archive/ELF checks, 697-file
 comparison and main-reviewed-final-summary.json retained. Remote owned build
 workspace /tmp/vkquake-2.0-arm64.AqIGKM remains. The previous32f7f777 result is

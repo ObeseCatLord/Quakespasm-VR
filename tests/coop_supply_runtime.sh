@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root=$(git -C "$(dirname "${BASH_SOURCE[0]}")/.." rev-parse --show-toplevel)
-assets=${QSVR_SUPPLY_ASSETS:-/home/obesecatlord/Windows/Games/quakespasm_straight}
+assets=${QSVR_SUPPLY_ASSETS:-$HOME/Windows/Games/quakespasm_straight}
 binary=${QSVR_SUPPLY_BINARY:-"$root/build-o0/vkquake"}
 stage=$(mktemp -d "${TMPDIR:-/tmp}/coop-supply.XXXXXX")
 trap 'rm -r -- "$stage"' EXIT

@@ -30,7 +30,7 @@ All13 earlier generated modes remain byte-identical against32f7f777. The new
 command program retains all six original source section prefixes, version/CRC
 and entity width; private SSQC/CSQC outputs match. Actual executed source/binary
 hashes, argv/logs and stage exits are retained at:
-/home/obesecatlord/FastGames/qsvr-commands-current-qm8n2pjf.
+~/FastGames/qsvr-commands-current-qm8n2pjf.
 Pre-senior passing run/receipt hashes are retained separately. Common native
 shipping target remains fresh (ninja reports no work to do).
 

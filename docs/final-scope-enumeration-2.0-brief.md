@@ -32,7 +32,7 @@ scope shrink. Main makes final dispositions and integrates the checklist.
 
 | Fact | Current authoritative evidence |
 | --- | --- |
-| Writable source | `/home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0`, established2.0 checkout. Do not recheck/switch branches. Main/source siblings untouched. |
+| Writable source | `the repository root`, established2.0 checkout. Do not recheck/switch branches. Main/source siblings untouched. |
 | Audited production snapshot | `2b420380` before this documentation-only audit. Working tree has only user-owned dirty `docs/migration-2.0.md`, excluded from reads as current approval/implementation evidence and from edits/staging. |
 | vkQuake ancestry | `git merge-base --is-ancestor 4bc898f29073e8aa41069f0e79e3cb5a9eb73afa HEAD` succeeds. It is a real donor-based migration, not a rename. |
 | Primary behavior | Read-only `../quakespasm-openvr` at pinned `51b452c018273647dcf94f4628a370267ff8fa91`; older inventory anchors1327f795 remain historical, later changes in migration-source-updates.md. |
@@ -40,7 +40,7 @@ scope shrink. Main makes final dispositions and integrates the checklist.
 | Full scope | migration-feature-map.csv has185 unique work rows across14 categories. It includes124 base/product/platform goals,29 network and32 renderer/loading/asset work items, with overlap. Counts aren't independent feature counts or completion percentages. |
 | Interface/history coverage | migration-qc-interface-index.csv512 literal QC registry rows; migration-interface-index.csv1303 literal command/cvar declarations; history540 (MAIN497/XR43) and preservation906 ledgers route surviving inherited work. See final-scope-interface-history-2.0.md for the supplemental screening and limits. These are obligations/evidence inventories, not behavioral proofs. |
 | Existing source receipts | implementation-plans.md and current source checkpoints for renderer/assets/input/menu/gaze/foveation/tracker/custom-avatar/co-op policy+saves/discovery/commands/QC strings/vectors/message reads plus native networking source receipts. Verify actual consumers, not prose alone. |
-| Assets | Read-only game data in `/home/obesecatlord/Windows/Games/quakespasm_straight`, per inherited AGENTS guidance. No deployed assets/settings/saves/server changes. |
+| Assets | Read-only game data in `~/Windows/Games/quakespasm_straight`, per inherited AGENTS guidance. No deployed assets/settings/saves/server changes. |
 | Execution | User forbids tests/builds/compiler/lint/probes/fixtures/game/performance until implementation ends. This review is source-only; final consolidated Linux+isolated ssh Foundry ARM client/software qualification remains required. Windows builds deferred. |
 | Delegation | Coding, when resumed, uses direct gpt-6-luna xhigh. This local senior review selected gpt-6-astra/xhigh. Main verified the effective current reviewer turn_context model=gpt-6-astra and effort=xhigh on2026-10-01, reading only those routing fields; no raw telemetry was exported or modified. No ChatGPT-web models. Verified routing is not goal/parity certification. |
 

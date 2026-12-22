@@ -11,7 +11,7 @@ Host_Shutdown in one -vad -routing -recovery -budgets -fatal-send -client-send
 fatal close, pass together with the new fallback cases on this exact fixture.
 Assertion-enabled debugoptimized SDL3/voice/Opus/codecs/CURL native object graph;
 Steam Audio disabled. Private receipts:
-/home/obesecatlord/FastGames/qsvr-voice-fallback-t3f5znul.
+~/FastGames/qsvr-voice-fallback-t3f5znul.
 
 Each case sends real native producer speech/END through actual client writer,
 server parser/relay, full receiver parser, jitter/Opus decode and native stereo

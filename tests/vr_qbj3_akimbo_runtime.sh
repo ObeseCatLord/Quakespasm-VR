@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root=$(git -C "$(dirname "${BASH_SOURCE[0]}")/.." rev-parse --show-toplevel)
-source=/home/obesecatlord/Windows/Games/quakespasm_straight
+source=$HOME/Windows/Games/quakespasm_straight
 binary="${QSVR_BINARY:-$root/build-debug/vkquake}"
 gdb_script="${1:-$root/tests/vr_qbj3_akimbo_runtime.gdb}"
 game=$(mktemp -d "${TMPDIR:-/tmp}/qbj3-akimbo-runtime.XXXXXX")

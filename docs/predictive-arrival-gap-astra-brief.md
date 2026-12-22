@@ -9,7 +9,7 @@ input, false completion or a parallel physics owner.
 
 | Fact | Status / location |
 | --- | --- |
-| Linux vkQuake worktree, branch `2.0`, baseline `0b1718a3` | Verified previous branch check and clean source at this draft. Root `/home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0`. |
+| Linux vkQuake worktree, branch `2.0`, baseline `0b1718a3` | Verified previous branch check and clean source at this draft. Root `the repository root`. |
 | `docs/migration-2.0.md` has unrelated user edits | Verified status; read only, do not edit/stage. |
 | Stock admitted selected driver passes native transitions and full message/replay checks | Verified preceding implementation logs and `tests/mixed_native_fixture.c`; this does not prove network reliability. |
 | Both receipt and quiet-frame paths fatally reject RUNNING live selected gaps >1s | Verified `sv_user.c` near 1367 and 2020. |

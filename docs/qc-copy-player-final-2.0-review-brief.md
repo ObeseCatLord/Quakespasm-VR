@@ -19,7 +19,7 @@ integration/receipts/docs and any necessary corrections.
 | Generated inputs | [verified: byte comparison] section-preservation.json: original six prefixes/version/CRC retained,9declared QC words/31functions/114statements appended, SSQC/CSQC identical,12previous variants byte-identical. |
 | Main correction / estimate | [verified: source/second pass] Main added pre-allocation source snapshot/unchanged oracle and omitted-copy alpha/interval/retain checks before the passing second run. Original420unique-C estimate increased to437 after keeping native witness/sorted/null-score/palette/positive-control coverage; no new owner/layer. |
 
-Workspace /home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0. Private profile
+Workspace the repository root. Private profile
 /tmp/qsvr-final-qualification-thchgzi8/qc-copy-player-current. Sources are exact
 tests/qc_binding_program.py, tests/qc_binding_native_fixture.c, unchanged actual
 host adapter/native owners. Local review must read actual final source/receipts

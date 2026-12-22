@@ -23,7 +23,7 @@ synthetic mesh, duplicate loader/DSP/protocol/state machine or output-muting gat
 | Replacement / clear / shutdown | Previously observed own-process room-acoustics IDs absent from subsequent named-task set; clear and attached shutdown restore baseline named set. Native joins/detach/context order source-verified. Not actual TID disappearance, exhaustive thread/race/leak or callback-contention proof. |
 | Restoration / integration | Prepared core/profile/cvar/listener/world inputs restored; known dry coefficient1 restored and native capture refreshed. Previous11 checks and following pending voice/fatal/client/server/Host shutdown pass. Not every voice runtime state or live device cadence restored/qualified. |
 
-Final private profile: /home/obesecatlord/FastGames/qsvr-room-native-_1heinas.
+Final private profile: ~/FastGames/qsvr-room-native-_1heinas.
 Build/run/input-stability/completion all0,12 markers, normal native shutdown.
 377 dependency/link/runtime inputs incl221objects/1PCH stable through execution;
 28 selected source hashes independently match. Exe SHA256:

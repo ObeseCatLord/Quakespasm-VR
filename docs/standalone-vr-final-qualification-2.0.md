@@ -24,7 +24,7 @@ these passes do not establish full native gameplay, tracking, menu, FBT or
 paired-weapon integration. No production edits or broader acceptance claim.
 The sections below preserve the initial run and repair history.
 
-Run on 2026-10-01 from `/home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0`, Linux x86_64, GCC 16.2.1, SDL3 3.4.16, Vulkan headers/loader 1.4.357. Initial binaries used `/tmp/qsvr-final-qualification-2.0-DUIuAC`; adapted reruns and direct helper fixtures used `/tmp/qsvr-final-qualification-followup-UQmm1g`. No repository build directory, assets, headset, SSH, benchmark, `make`, production file, or broad input fixture was changed. `tests/README.md` supplied the six adapted recipes; their rerun commands below use the same compiler arguments with the follow-up output prefix.
+Run on 2026-10-01 from `the repository root`, Linux x86_64, GCC 16.2.1, SDL3 3.4.16, Vulkan headers/loader 1.4.357. Initial binaries used `/tmp/qsvr-final-qualification-2.0-DUIuAC`; adapted reruns and direct helper fixtures used `/tmp/qsvr-final-qualification-followup-UQmm1g`. No repository build directory, assets, headset, SSH, benchmark, `make`, production file, or broad input fixture was changed. `tests/README.md` supplied the six adapted recipes; their rerun commands below use the same compiler arguments with the follow-up output prefix.
 
 ## Results
 

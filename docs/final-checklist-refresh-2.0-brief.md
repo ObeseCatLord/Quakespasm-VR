@@ -9,7 +9,7 @@ not manufacture another migration or silently reduce the surviving scope.
 
 | Fact | Evidence and status |
 | --- | --- |
-| Writable checkout | Established 2.0 checkout at `/home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0`. Main and all siblings read-only; no branch check/switch needed. |
+| Writable checkout | Established 2.0 checkout at `the repository root`. Main and all siblings read-only; no branch check/switch needed. |
 | Committed baseline | [verified: git log] `99eea1f0`; canonical `docs/final-checklist-2.0.md` records 18/22 findings source-integrated, four open, and Q01 source-integrated. Counts do not certify behavior or give a completion percentage. |
 | Existing full audit | [verified: read artifacts] `final-scope-enumeration-2.0-worksheet.csv` covers 185 rows; `final-scope-lead-source-review.md`, `final-scope-sidecar-source-review.md`, `final-scope-senior-disposition-2.0.md` and `final-scope-interface-history-2.0.md` contain original source dispositions and supplemental obligations. Frozen S/M/Q/X/R labels describe snapshot `2b420380`, not today's status. |
 | Partial uncommitted implementation | [verified: git diff and source] C07 renderer/HUD changes in r_alias.c, glquake.h, gl_rmain.c and gl_screen.c; C14 extraction in gl_model.c. Workers instructed to stop at safe source point. Treat these as provisional, not integrated or accepted. Source ownership and tests remain paused during this review. |

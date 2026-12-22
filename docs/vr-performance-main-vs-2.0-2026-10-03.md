@@ -80,7 +80,7 @@ Memory values include driver/runtime resident allocations, not just the Quake he
 
 Main: actual Straight `quakespasm-openvr.bin`, SHA-256 `468e62befe631f8c686083369c8d78c5d168c8aef90345ad53318ad4dfd0532e`, ELF build ID `a6dc8ae5f4dbe9374c41503c528e2cd9faf95376`. It was not rebuilt from the reference checkout.
 
-Local complete receipts, per-frame timings, sampled settings, input hashes, profiles and private runner/layer sources: `/home/obesecatlord/FastGames/qsvr-vr-benchmark-vtg9cct7`. `content-hashes.json` identifies the canonical AD PAK/start BSP and Mjolnir BSP/lit. Main code and Straight assets/configs were not modified. Failed early runtime/menu pilots are retained and excluded.
+Local complete receipts, per-frame timings, sampled settings, input hashes, profiles and private runner/layer sources: `~/FastGames/qsvr-vr-benchmark-vtg9cct7`. `content-hashes.json` identifies the canonical AD PAK/start BSP and Mjolnir BSP/lit. Main code and Straight assets/configs were not modified. Failed early runtime/menu pilots are retained and excluded.
 
 Local Astra/xhigh method review caught the cinematic/camera issue and required fresh settled runs. It also required explicit GPU timer scopes, full-process CPU accounting, actual resolution and nonempty stereo receipts. A final result disposition is retained with the local evidence.
 

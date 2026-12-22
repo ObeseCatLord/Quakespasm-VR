@@ -13,7 +13,7 @@ retaining native model/geometry/cache/VM owners. Before-code
 | Current run | [verified: logs/status] Strict assertion-enabled compile/host-compile/surface-compile/link/run0; four actual inline shared-array quad witnesses and completion marker, no UNAVAILABLE. Source/binary provenance current; native target no pending work. |
 | Isolation | [verified: dedicated bootstrap/argv] CPU dedicated, private profiles/read-only licensed pak, no window/Vulkan/OpenXR/audio/mic/input/socket IO. GPU stays stopped. |
 
-Workspace /home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0. Private profile
+Workspace the repository root. Private profile
 /tmp/qsvr-final-qualification-thchgzi8/qc-surfaces-current: actual argv/logs/status,
 section-preservation.json, source-provenance.json and host-freshness.log.
 Read actual source and receipts before critique. READ ONLY; main owns all edits

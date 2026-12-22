@@ -9,11 +9,11 @@ comparisons, while retaining native geometry and missing-layer controls.
 
 | Environment / evidence | Status |
 | --- | --- |
-| Workspace | /home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0, writable2.0 only; main read-only; no writes requested |
-| Actual native captures | /home/obesecatlord/FastGames/qsvr-alpha-present-pee6mzzv/output/layers.json and16PNGs, main-verified-summary.json |
-| Native test host | /home/obesecatlord/FastGames/qsvr-alpha-host-9x2fw7sl/vkquake-alpha, actual assert-enabled common graph with cl_parse owner/test commands; not shipping package |
+| Workspace | the repository root, writable2.0 only; main read-only; no writes requested |
+| Actual native captures | ~/FastGames/qsvr-alpha-present-pee6mzzv/output/layers.json and16PNGs, main-verified-summary.json |
+| Native test host | ~/FastGames/qsvr-alpha-host-9x2fw7sl/vkquake-alpha, actual assert-enabled common graph with cl_parse owner/test commands; not shipping package |
 | Runtime | Isolated Monado25.1 simulated null compositor; actual game Vulkan/native X11mirror; no hardware/gaze/performance/validation-layer pass |
-| Assets | /home/obesecatlord/FastGames/qsvr-alpha-colored-_ef3cp5j/assets.json, native parsed static aliases wet/dry, origins828/844,850,-297/-295;308byte MDL,12x1XZ planes,fullbright colors and .5alpha |
+| Assets | ~/FastGames/qsvr-alpha-colored-_ef3cp5j/assets.json, native parsed static aliases wet/dry, origins828/844,850,-297/-295;308byte MDL,12x1XZ planes,fullbright colors and .5alpha |
 | Quality / stable transfer | Native MSAA4,SSAO1,OIT0,foveationoff, gamma/contrast1,palette0,waterwarp0,v_blend all0,no console; time frozen and native extent320x240 /mirror640x480 |
 | Source reference | gl_rmain.c:2558..2633 common/exceptional alpha dispatch, r_passes.c:233..252 SSAO before transparency; gl_vidsdl.c native successful snapshot/present receipts |
 | Test metadata writer | Luna added90lines test-only normal fixture_alpha_geometry; native world polys/static aliases export, no copied BSP/parser/prod command; main reviewing/building separately, not acceptance yet |

@@ -33,7 +33,7 @@ architecture decision is required.
 
 All paths below are local evidence, not a deployment or published release.
 Build/package root:
-`/home/obesecatlord/FastGames/qsvr-platform-discovery-d5cfff6c-kqnz514s`.
+`~/FastGames/qsvr-platform-discovery-d5cfff6c-kqnz514s`.
 Committed source archive SHA256:
 `1f782e9e6d016a773de5b08eb1a8a5d41b6a931f5691b9a0fb37eb04a8fcc099`.
 

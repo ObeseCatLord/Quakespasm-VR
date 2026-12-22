@@ -16,6 +16,8 @@
     "--disable-osce"
   ],
   "build_command": "make -j2 libopus.la",
+  "strip_command": "x86_64-w64-mingw32-strip -g libopus-0.dll",
+  "path_cleanup": "build directory prefix removed in place from the assertion file names; code and exports unchanged",
   "msvc_import_tool": "lib.exe 14.44.35207 /def:libopus.def /machine:x64 /out:libopus.lib /nologo",
   "dependencies": [
     "KERNEL32.dll",
@@ -25,8 +27,8 @@
   "new_export_count": 80,
   "products": {
     "libopus-0.dll": {
-      "bytes": 786618,
-      "sha256": "6465f52a4e51b34c5e9276964a4e1dab5965aa34997bc336403f179f7470abee"
+      "bytes": 560788,
+      "sha256": "4d0221e2fe176edb7eed787e162f29218452e387ca0de2ff5d1611d0f0530ca5"
     },
     "libopus.def": {
       "bytes": 2261,

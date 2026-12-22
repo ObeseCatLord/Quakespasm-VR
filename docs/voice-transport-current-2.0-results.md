@@ -2,7 +2,7 @@
 
 2026-10-02. Frozen F08 subset; no production edit. [Byte/busy plan](voice-budget-final-2.0-plan.md), [fatal cleanup plan](voice-fatal-send-final-2.0-plan.md), [verified senior brief](voice-transport-final-2.0-review-brief.md). Local Astra/xhigh review is complete with the dispositions below, not final F08/F10 acceptance.
 
-First complete combined -vad -routing -recovery -budgets -fatal-send run: existing native fixture builder0, native run0, completion0 and all six pass markers, normal Host_Shutdown. Current assertion-enabled debugoptimized Meson objects are up to date, SDL3/voice/Opus enabled, Steam Audio disabled. Private receipt root is /home/obesecatlord/FastGames/qsvr-voice-budget-egp46emq: actual compile/link/build/run argv, logs, six-marker exits and current source hashes. Fresh XDG preferences and read-only licensed pak0. No partial patch executed; no GPU/OpenXR/hardware/microphone/deployed server/user preferences touched.
+First complete combined -vad -routing -recovery -budgets -fatal-send run: existing native fixture builder0, native run0, completion0 and all six pass markers, normal Host_Shutdown. Current assertion-enabled debugoptimized Meson objects are up to date, SDL3/voice/Opus enabled, Steam Audio disabled. Private receipt root is ~/FastGames/qsvr-voice-budget-egp46emq: actual compile/link/build/run argv, logs, six-marker exits and current source hashes. Fresh XDG preferences and read-only licensed pak0. No partial patch executed; no GPU/OpenXR/hardware/microphone/deployed server/user preferences touched.
 
 | Boundary | Observed result and exact limits |
 | --- | --- |

@@ -8,7 +8,7 @@ boundary; do not re-review unrelated renderer/foveation/avatar/default features.
 
 | Environment fact | Status / check |
 | --- | --- |
-| Worktree `/home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0`, baseline `81318dc3` | Verified preceding commit/status, branch `2.0`; user migration document dirty, outside write scope. |
+| Worktree `the repository root`, baseline `81318dc3` | Verified preceding commit/status, branch `2.0`; user migration document dirty, outside write scope. |
 | Reused QSS-M generic solver reference | Verified sibling `../QSS-M` at pinned `03a498aa`, `sv_user.c` command loop and `pr_ext.c` PMove builtin. |
 | Stock QC identity and real assets | Verified initial admission and previous native drivers: size340014, CRC0xbf8, hashcf69c3e2. Read-only assets are in quakespasm_straight; `/tmp/qsvr-native-transitions/*` contain symlinks to installed pak0. |
 | Selected wet command owner exists; wet replay is withheld at server and two client fluid gates | Verified source symbols in draft table. |

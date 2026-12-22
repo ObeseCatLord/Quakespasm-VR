@@ -109,7 +109,7 @@ def check(args, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", type=Path, default=Path(os.environ.get("QSVR_GAME_BASE", "/home/obesecatlord/Windows/Games/quakespasm_straight")))
+    parser.add_argument("--base", type=Path, default=Path(os.environ.get("QSVR_GAME_BASE", Path.home() / "Windows/Games/quakespasm_straight")))
     parser.add_argument("--binary", type=Path, default=ROOT / "build-debug/vkquake")
     parser.add_argument("--output-dir", type=Path)
     args = parser.parse_args()

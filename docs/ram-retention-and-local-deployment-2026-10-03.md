@@ -22,9 +22,9 @@ Main independently verified the staging growth/recreation path, dynamic retireme
 
 Replaced only `quakespasm-openvr` (wrapper) and `quakespasm-openvr.bin` (now a symlink to the installed packaged ELF). Existing entry-point names still work; its argument adapter maps `-vr` to `-openxr` while preserving argument boundaries and `-novr` precedence. It resolves the packaged ELF path before execution, keeping library discovery independent of loader behavior for symlink paths.
 
-Backup: `/home/obesecatlord/Windows/Games/quakespasm_straight/executable-backups/20261003-165400`. It contains only `quakespasm-openvr`, `quakespasm-openvr.bin` and `quakespasm-openvr.exe`. The Windows executable was backed up but remains unchanged. Mods, configs, saves, other binaries/libraries and launch scripts were not changed. Other installed tools remain in Straight unchanged and select the preserved `quakespasm-openvr` wrapper, which maps `-vr` through that adapter.
+Backup: `~/Windows/Games/quakespasm_straight/executable-backups/20261003-165400`. It contains only `quakespasm-openvr`, `quakespasm-openvr.bin` and `quakespasm-openvr.exe`. The Windows executable was backed up but remains unchanged. Mods, configs, saves, other binaries/libraries and launch scripts were not changed. Other installed tools remain in Straight unchanged and select the preserved `quakespasm-openvr` wrapper, which maps `-vr` through that adapter.
 
-Runtime dependencies are isolated outside Straight at `/home/obesecatlord/.local/share/quakespasmvr/2.0/d5cfff6c/linux`. Existing exact packaged bin/lib entries were copied and hash/link checked; SDL3, Steam Audio and Vulkan loader resolution is verified from the installed Straight entry point. Native binary SHA256: `3ffd3418f4c4706a1b05a1894ab97de222a6b077de37dd3806e0213976bcf3b2`. Loader and wrapper syntax/argument-preservation checks pass. No user game session was launched and no system runtime/driver settings changed.
+Runtime dependencies are isolated outside Straight at `~/.local/share/quakespasmvr/2.0/d5cfff6c/linux`. Existing exact packaged bin/lib entries were copied and hash/link checked; SDL3, Steam Audio and Vulkan loader resolution is verified from the installed Straight entry point. Native binary SHA256: `3ffd3418f4c4706a1b05a1894ab97de222a6b077de37dd3806e0213976bcf3b2`. Loader and wrapper syntax/argument-preservation checks pass. No user game session was launched and no system runtime/driver settings changed.
 
 To restore a backup, replace the `.bin` symlink with a regular copy of the backed-up `.bin`, rather than copying through the symlink into the installed runtime.
 
@@ -42,4 +42,4 @@ Initial explicit `ld-linux --list` validation through the game-directory symlink
 
 Local Frame deployment and resolved-loader receipts are retained with the other deployment records below.
 
-Local deployment, loader, wrapper, transfer and reviewer receipts: `/home/obesecatlord/FastGames/qsvr-deploy-2.0-mtpuw_db`.
+Local deployment, loader, wrapper, transfer and reviewer receipts: `~/FastGames/qsvr-deploy-2.0-mtpuw_db`.

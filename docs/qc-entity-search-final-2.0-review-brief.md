@@ -13,7 +13,7 @@ search/edict/cache/static-round owners. Before-code
 | Current runs | [verified: all three exit-status/run logs] strict compile/host-compile/link/dedicated run0 and exact PASS; source/binary hashes current, native ninja -n no work. |
 | Isolation | [verified: native dedicated bootstrap/argv] no graphical/window/Vulkan/OpenXR/audio/mic/input/socket IO; private writable profiles/read-only licensed pack. Prepared active client flags are not transport endpoints. |
 
-Workspace /home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0. Read-only
+Workspace the repository root. Read-only
 review owns no files; main owns docs/freshness/normal-mode rerun separately.
 Private profiles beneath /tmp/qsvr-final-qualification-thchgzi8:
 qc-entities-none-current, qc-entities-complete-current, qc-entities-missing-current.

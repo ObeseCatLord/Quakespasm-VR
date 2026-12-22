@@ -44,7 +44,7 @@ added exact far-ear0 and reran. Original passing source/receipts remain under
 first-integrated-run. Broader native-lifetime/provenance review is separate.
 
 Private profile/actual argv/logs/options/dependencies/SDK/assets:
-/home/obesecatlord/FastGames/qsvr-spatial-callback-k5pdo7ld.
+~/FastGames/qsvr-spatial-callback-k5pdo7ld.
 Final361 inputs (221 linked objects,1 PCH, executable/runner/SDK/headers/pak0)
 are byte-stable before/after execution;16 source hashes independently match.
 Executable SHA256:

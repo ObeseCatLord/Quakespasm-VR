@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(git -C "$(dirname "${BASH_SOURCE[0]}")/.." rev-parse --show-toplevel)
-assets=${QSVR_TEST_ASSETS:-/home/obesecatlord/Windows/Games/quakespasm_straight}
+assets=${QSVR_TEST_ASSETS:-$HOME/Windows/Games/quakespasm_straight}
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/alk-program.XXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 cc -std=gnu11 -DUSE_SDL3 -D_GNU_SOURCE -Wall -Wextra -Werror \

@@ -8,7 +8,7 @@ the existing architecture and final scope, not a proposal for new features.
 
 | Fact | Evidence / status |
 | --- | --- |
-| Writable checkout | Established `/home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0`, branch 2.0. Do not recheck/switch branches. |
+| Writable checkout | Established `the repository root`, branch 2.0. Do not recheck/switch branches. |
 | Current committed source | `0f2ed15b`, previous integration receipts in final-checklist-2.0.md. |
 | Pending source | Seven-file C02 patch, 846 added/deleted lines from scoped git diff --numstat. Unaccepted, unstaged, stopped beyond the reviewed BEFORE800 boundary. No worker remains active. |
 | User-owned change | docs/migration-2.0.md is dirty; do not edit or use as current acceptance evidence. |

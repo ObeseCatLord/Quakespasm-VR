@@ -10,7 +10,7 @@ All sources below were read directly; no executable behavior is claimed.
 
 | Fact | Evidence |
 | --- | --- |
-| Writable checkout | Only /home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0, known2.0. Other checkouts/assets readonly; no branch checks/switches. User-dirty docs/migration-2.0.md untouched. |
+| Writable checkout | Only the repository root, known2.0. Other checkouts/assets readonly; no branch checks/switches. User-dirty docs/migration-2.0.md untouched. |
 | Behavioral reference | Primary quakespasm-openvr51b452c018273647dcf94f4628a370267ff8fa91 cl_main.c1595–1734 and view.c836: exact ACK predicted-origin reconciliation, defaultoff/time.10/min.125/max4, VR max1/time.060, linear camera-only decay. Its quarantine/error policy and legacy movement wrapper are not migration targets. |
 | Native replay | Current cl_main.c1750 CL_ComputeReplayPlayerMovement: native/publicPREDINFO or coherent private owner/ACK snapshot, permissions/authority/epochs, command journal sequence checks; existing QSS-M movement/QC solver; committed commands then disposable unsent preview. |
 | Native history | client.h movecmds64 and MOVECMDS_MASK; replay starts at ACK+1 (minimum2), excludes ACK itself. Public missed history resumes at oldest retained command; private requires complete history. |

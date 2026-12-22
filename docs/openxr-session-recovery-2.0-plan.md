@@ -100,7 +100,7 @@ recommendations. Read-only; no edits, builds, tests or nested agents. Do not
 re-review graphics algorithms, network prediction, excluded locomotion or the
 entire185-feature inventory.
 
-Environment: worktree `/home/obesecatlord/Documents/quakespasmvr/quakespasm-2.0`,
+Environment: worktree `the repository root`,
 branch2.0 only. Main owns production/doc/test integration. User's dirty
 `docs/migration-2.0.md` remains untouched. Linux SDL3 Make build and native Vulkan
 dispatch fixtures work. Luna coding route is unavailable; main handles this

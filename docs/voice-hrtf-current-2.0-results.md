@@ -31,7 +31,7 @@ output is launched. Dedicated/noudp/nosound/nosteamapi/dummy capture are asserte
 fresh private preferences and licensed pak reads are isolated from user settings.
 
 Private actual argv/build/run/status/provenance profile:
-/home/obesecatlord/FastGames/qsvr-voice-hrtf-834l1r4p.
+~/FastGames/qsvr-voice-hrtf-834l1r4p.
 Build/run/completion/input-stability all0; ten markers, normal native shutdown.
 363 compiler-dependency/link/runtime inputs are byte-stable during execution,
 including221 linked objects/1PCH/executable/runner/SDK/headers/pak.17 selected
