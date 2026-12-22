@@ -664,15 +664,46 @@ static void CL_AutoReconnectFinish (qboolean failed)
  * so every mod shares them). The join menu offers them for rejoining. */
 cvar_t cl_recent_servers = {"cl_recent_servers", "", CVAR_ARCHIVE};
 
+/* False for a plain name, IPv4 address or bracketed IPv6 address, which can
+ * take a ":port". Broker addresses and bare IPv6 ones cannot. */
+qboolean CL_ServerNameHasPort (const char *name)
+{
+	const size_t length = strlen (name);
+	return strchr (name, '/') || (strchr (name, ':') && name[length - 1] != ']');
+}
+
 static void CL_RememberRecentServer (const char *host)
 {
+	static const char standard_port[] = ":" QS_STRINGIFY (CL_RECENT_SERVER_PORT);
+	const size_t port_length = sizeof (standard_port) - 1;
+	char name[CL_RECENT_SERVER_LENGTH];
+	size_t length;
 	char list[CL_RECENT_SERVERS][CL_RECENT_SERVER_LENGTH];
 	char joined[CL_RECENT_SERVERS * CL_RECENT_SERVER_LENGTH];
 	int	 count, kept = 0;
-	/* Automatic reconnects use the numeric endpoint; keep the name typed. */
+	/* Automatic reconnects use the numeric endpoint; keep the name typed.
+	 * An ordinary connect runs through the same states, marked direct. */
 	if (!host || !*host || !q_strcasecmp (host, "local") || strchr (host, ';') ||
-		strlen (host) >= CL_RECENT_SERVER_LENGTH || cl_autoreconnect.state != cl_autoreconnect_idle)
+		strlen (host) >= sizeof (name) ||
+		(cl_autoreconnect.state != cl_autoreconnect_idle && !cl_autoreconnect.direct))
 		return;
+	/* Entries name their port unless it is the standard one, so that rejoining
+	 * does not depend on the port set at the time. */
+	q_strlcpy (name, host, sizeof (name));
+	length = strlen (name);
+	if (!CL_ServerNameHasPort (name))
+	{
+		if (net_hostport != CL_RECENT_SERVER_PORT &&
+			q_snprintf (name, sizeof (name), "%s:%d", host, net_hostport) >= (int)sizeof (name))
+			return;
+	}
+	else if (length > port_length && !strcmp (name + length - port_length, standard_port))
+	{
+		name[length - port_length] = 0;
+		if (CL_ServerNameHasPort (name))
+			q_strlcpy (name, host, sizeof (name)); /* the end of a bare IPv6 address */
+	}
+	host = name;
 	count = CL_RecentServers (list);
 	q_strlcpy (joined, host, sizeof (joined));
 	for (int i = 0; i < count && kept < CL_RECENT_SERVERS - 1; ++i)

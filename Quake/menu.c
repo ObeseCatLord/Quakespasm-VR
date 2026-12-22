@@ -8419,7 +8419,7 @@ static void M_LanConfig_Draw (cb_context_t *cbx)
 		M_Mouse_UpdateCursor (&lan_config_cursor, basex, 320, y, 8, 2);
 		if (lan_config_cursor == 2)
 			Draw_Character (cbx, basex - 8, y, 12 + ((int)(realtime * 4) & 1));
-		y += 24;
+		y += 20; /* four recent servers must end above line 200 */
 
 		M_Print (cbx, basex, y, "Join game at:");
 		y += 12;
@@ -8587,7 +8587,11 @@ static void M_LanConfig_Key (int key)
 					IN_Activate ();
 					key_dest = key_game;
 					m_state = m_none;
-					Cbuf_AddText (va ("connect \"%s\"\n", recent[index]));
+					/* The Port field above is not about this server. */
+					if (CL_ServerNameHasPort (recent[index]))
+						Cbuf_AddText (va ("connect \"%s\"\n", recent[index]));
+					else
+						Cbuf_AddText (va ("connect \"%s:%d\"\n", recent[index], CL_RECENT_SERVER_PORT));
 				}
 			}
 		}

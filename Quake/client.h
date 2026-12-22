@@ -495,8 +495,10 @@ void CL_Init (void);
 
 void CL_EstablishConnection (const char *host, unsigned int legacy_qsvr);
 #define CL_RECENT_SERVERS 4
+#define CL_RECENT_SERVER_PORT 26000 /* entries without a port use this one */
 #define CL_RECENT_SERVER_LENGTH 64
 /* Servers recently joined, newest first; returns how many. */
+qboolean CL_ServerNameHasPort (const char *name);
 int CL_RecentServers (char out[CL_RECENT_SERVERS][CL_RECENT_SERVER_LENGTH]);
 qboolean CL_MaybeSwitchServerGame (const char *modname);
 const char *CL_FindInstalledServerGame (const char *gamedir);
