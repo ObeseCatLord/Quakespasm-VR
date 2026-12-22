@@ -1374,7 +1374,10 @@ static void CL_EntityLerpUpdated (entity_t *ent, int oldframe, qboolean forcelin
 
 static qboolean CL_UpdateEntityModel (entity_t *ent, int entnum)
 {
-	qmodel_t *model = cl.model_precache[ent->netstate.modelindex];
+	qmodel_t *model;
+	if (ent->netstate.modelindex >= MAX_MODELS)
+		Host_Error ("CL_UpdateEntityModel: bad model index %i", (int)ent->netstate.modelindex);
+	model = cl.model_precache[ent->netstate.modelindex];
 	if (model == ent->model)
 		return false;
 
@@ -2084,10 +2087,11 @@ void CL_ParseLocalSound (void)
 
 	field_mask = MSG_ReadByte ();
 	sound_num = (field_mask & SND_LARGESOUND) ? MSG_ReadShort () : MSG_ReadByte ();
-	if (sound_num >= MAX_SOUNDS)
+	if (sound_num < 0 || sound_num >= MAX_SOUNDS)
 		Host_Error ("CL_ParseLocalSound: %i > MAX_SOUNDS", sound_num);
 
-	S_LocalSound (cl.sound_precache[sound_num]->name);
+	if (cl.sound_precache[sound_num])
+		S_LocalSound (cl.sound_precache[sound_num]->name);
 }
 
 /*
@@ -3248,7 +3252,7 @@ static void CL_ParseParticles (int type)
 
 		ent = CL_EntityNum (entity);
 
-		if (efnum < MAX_PARTICLETYPES && cl.particle_precache[efnum].name)
+		if (efnum >= 0 && efnum < MAX_PARTICLETYPES && cl.particle_precache[efnum].name)
 			PScript_ParticleTrail (org, vel, cl.particle_precache[efnum].index, 1, 0, NULL, &ent->trailstate);
 	}
 	else
@@ -3270,7 +3274,7 @@ static void CL_ParseParticles (int type)
 			vel[2] = MSG_ReadCoord (cl.protocolflags);
 			count = MSG_ReadShort ();
 		}
-		if (efnum < MAX_PARTICLETYPES && cl.particle_precache[efnum].name)
+		if (efnum >= 0 && efnum < MAX_PARTICLETYPES && cl.particle_precache[efnum].name)
 		{
 			PScript_RunParticleEffectState (org, vel, count, cl.particle_precache[efnum].index, NULL);
 		}
@@ -3771,6 +3775,8 @@ void CL_ParseServerMessage (void)
 
 		case svc_setview:
 			i = MSG_ReadShort ();
+			if (i < 0 || i >= cl.max_edicts)
+				Host_Error ("svc_setview: %i is an invalid entity", i);
 			if (i != cl.viewentity)
 				CL_InvalidateMoveSnapshot ();
 			cl.viewentity = i;
@@ -4003,7 +4009,7 @@ void CL_ParseServerMessage (void)
 		// used by the 2021 rerelease
 		case svc_achievement:
 			str = MSG_ReadString ();
-			if (!Steam_SetAchievement (str))
+			if (!cls.demoplayback && !Steam_SetAchievement (str)) // not for watching someone's demo
 				Con_DPrintf ("Couldn't set achievement \"%s\"\n", str);
 			break;
 		case svc_localsound:
