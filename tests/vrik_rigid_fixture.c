@@ -423,7 +423,7 @@ int main (void)
 			{
 				/* Residuals of the drawn body: feet stay planted, knees bend
 				 * forward, and the head keeps the solved head orientation. */
-				float foot = 0.0f, rotation = 0.0f;
+				float foot = 0.0f, rotation = 0.0f, tilt = 0.0f;
 				int knees_back = 0;
 				for (int side = 0; side < 2; ++side)
 				{
@@ -432,14 +432,17 @@ int main (void)
 						generated.joints[upper + 2].bind[11]));
 					knees_back |= source[upper + 1][3] < source[upper][3] - 0.01f ||
 						target[upper + 1][3] < target[upper][3] - 0.01f;
+					/* Bent knees must not tip the feet: both stay level. */
+					tilt = fmaxf (tilt, acosf (fminf (1.0f, fminf (source[upper + 2][10],
+						target[upper + 2][10]))) * 180.0f / (float)M_PI);
 				}
 				for (int row = 0; row < 3; ++row)
 					for (int column = 0; column < 3; ++column)
 						rotation = fmaxf (rotation, fabsf (target[4][row * 4 + column] -
 							source[4][row * 4 + column]));
-				printf ("%-44s feet off floor %.2f, head turn error %.3f%s\n", "",
-					foot, rotation, knees_back ? ", knee bent backward" : "");
-				if (foot > 0.25f || rotation > 0.01f || knees_back)
+				printf ("%-44s feet off floor %.2f, tilted %.0f degrees, head turn error %.3f%s\n", "",
+					foot, tilt, rotation, knees_back ? ", knee bent backward" : "");
+				if (foot > 0.25f || tilt > 2.0f || rotation > 0.01f || knees_back)
 				{
 					printf ("  drawn body residual too large\n");
 					++failures;

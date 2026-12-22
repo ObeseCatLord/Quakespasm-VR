@@ -1279,7 +1279,8 @@ height. The `shape`
 line of `vrik_status` reports the same stance, knee and elbow numbers for
 drawn bodies; `developer 1` plus `vrik_test_pose N` makes a client send fixed
 representative poses (see `Quake/vr_input.c`) so they can be reproduced with a
-simulated headset:
+simulated headset. It also fails when a leg solve leaves a foot tilted more
+than 2 degrees:
 
 ```sh
 cc -std=gnu11 -DUSE_SDL3 -D_GNU_SOURCE -Wall -Wextra -Werror \

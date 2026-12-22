@@ -1083,6 +1083,7 @@ static qboolean R_VRIKCrouchToward (const md5_skeleton_view_t *skeleton,
 {
 	r_vrik_leg_rig_t legs[2];
 	vec3_t feet[2], delta;
+	float footbasis[2][12];
 	float saved[R_VRIK_MAX_JOINTS][12];
 	int side;
 
@@ -1095,10 +1096,14 @@ static qboolean R_VRIKCrouchToward (const md5_skeleton_view_t *skeleton,
 		legs[1].bind_upper_length + legs[1].bind_lower_length));
 	memcpy (saved, palette, skeleton->joint_count * sizeof (palette[0]));
 	for (side = 0; side < 2; side++)
+	{
 		R_VRIKMatrixOrigin (palette[legs[side].foot], feet[side]);
+		memcpy (footbasis[side], palette[legs[side].foot], sizeof (footbasis[side]));
+	}
 	VectorScale (up, -drop, delta);
 	R_VRIKTranslateSubtree (skeleton, palette, hipindex, delta);
 	for (side = 0; side < 2; side++)
+	{
 		/* Knees bend forward over the feet. */
 		if (!R_VRIKSolveLeg (skeleton, palette, &legs[side], feet[side], 1.0f,
 			forward, NULL))
@@ -1106,6 +1111,9 @@ static qboolean R_VRIKCrouchToward (const md5_skeleton_view_t *skeleton,
 			memcpy (palette, saved, skeleton->joint_count * sizeof (palette[0]));
 			return false;
 		}
+		/* The solve turns the foot with the shin; it stays flat as it was. */
+		R_VRIKOrientSubtree (skeleton, palette, legs[side].foot, footbasis[side]);
+	}
 	return true;
 }
 
