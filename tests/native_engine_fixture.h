@@ -5,7 +5,7 @@
 
 int __wrap_Loop_Init (void) { return 0; }
 
-static void Fixture_InitNativeEngine (int argc, char **argv, const char *map,
+__attribute__((unused)) static void Fixture_InitNativeEngine (int argc, char **argv, const char *map,
 	qboolean cooperative)
 {
 	static quakeparms_t parms;

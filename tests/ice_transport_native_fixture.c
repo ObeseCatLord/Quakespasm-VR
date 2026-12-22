@@ -296,7 +296,9 @@ static void Fixture_SendEncryptedBrokerControl (qsocket_t *client)
 		(void) NET_GetMessage (client);
 		Fixture_Pause ();
 	}
-	assert (fixture_broker_parser_calls == parser_calls + 1);
+	/* No broker is configured here, so an anonymous DTLS peer must not be able
+	 * to pose as one. */
+	assert (fixture_broker_parser_calls == parser_calls);
 	/* The adapter deliberately exposes authentication only during the
 	 * decrypted callback, never as a sticky peer property. */
 	assert (!BrokerDTLS_IsAuthenticated ());
@@ -311,19 +313,20 @@ static void Fixture_ServerQueueOverflow (qsocket_t *client)
 	};
 
 	/* Datagram drains its shared socket before the ICE driver's singular
-	 * callback runs. More completed packets than the bounded server FIFO must
-	 * retire the peer through the native lifecycle instead of pre-marking the
-	 * qsocket disconnected or losing an acknowledged reliable prefix. */
-	for (int i = 0; i < 65; i++)
+	 * callback runs. More packets than the bounded server FIFO holds are lost
+	 * before they are acknowledged, and the peer stays connected. */
+	for (int i = 0; i < 400; i++)
 		assert (NET_SendUnreliableMessage (client, &message) == 1);
-	for (int attempt = 0; attempt < 3000 && Fixture_ServerConnection (); attempt++)
+	usleep (100000);
+	for (int attempt = 0; attempt < 1000; attempt++)
 	{
 		(void) NET_GetServerMessage ();
-		Fixture_Pause ();
+		if (attempt >= 500)
+			Fixture_Pause ();
 	}
-	assert (!Fixture_ServerConnection ());
-	NET_Close (client);
-	assert (Fixture_ActiveSocketCount () == 0);
+	assert (Fixture_ServerConnection ());
+	Fixture_Exchange (client);
+	Fixture_ClosePair (client);
 }
 
 static void Fixture_ClientQueueOverflow (char *endpoint, size_t endpoint_size)
@@ -337,12 +340,14 @@ static void Fixture_ClientQueueOverflow (char *endpoint, size_t endpoint_size)
 	};
 
 	assert (server);
-	for (int i = 0; i < 65; i++)
+	for (int i = 0; i < 100; i++)
 		assert (NET_SendUnreliableMessage (server, &message) == 1);
-	/* One native module poll must reject excess completed packets instead of
-	 * returning an earlier successful FIFO entry after setting the error. */
+	/* One poll may see more packets than the client FIFO holds. The rest are
+	 * lost and the connection carries on. */
 	usleep (100000);
-	assert (NET_GetMessage (client) == -1);
+	for (int i = 0; i < 200; i++)
+		assert (NET_GetMessage (client) >= 0);
+	Fixture_Exchange (client);
 	Fixture_ClosePair (client);
 }
 

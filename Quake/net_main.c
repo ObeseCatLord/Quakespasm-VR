@@ -215,6 +215,14 @@ void NET_QSocketSetMSS (qsocket_t *s, int mss)
 	s->pending_max_datagram = CLAMP (512, mss, NET_MAXMESSAGE);
 }
 
+int NET_QSocketGetMTU (const qsocket_t *s)
+{
+	// encryption and the browser transport take up to 100 bytes of each packet
+	if (s && !strcmp (net_drivers[s->driver].name, "ICE"))
+		return DATAGRAM_MTU - 100;
+	return DATAGRAM_MTU;
+}
+
 static void NET_Listen_f (void)
 {
 	if (Cmd_Argc () != 2)

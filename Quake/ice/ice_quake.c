@@ -103,6 +103,7 @@ typedef struct {
 	char gamename[64];		//what we're trying to register as/for with the broker
 	qboolean isserver;
 	qboolean issecure;		//connecting over tls only.
+	qboolean ownbroker;		//the broker was named in the address, so ignore the cvar.
 	qboolean direct;		//direct peer owns its own handshake; no broker is involved.
 
 	//broker connection state
@@ -130,6 +131,24 @@ typedef struct {
 	struct heartbeatctx_s *heartbeatctx;	//for non-broker heartbeats, now we're using this for dtls etc too.
 	struct brokerlookupctx_s *brokerctx;	//threaded broker dns lookup before the non-blocking tcp connect.
 } qice_connection_t;
+
+//cuts any :port off a broker name and returns it. [ipv6]:port keeps its brackets.
+static int QICE_SplitBrokerPort(char *name)
+{
+	char *c = strchr(name, ':');
+	if (*name == '[')
+	{
+		c = strchr(name, ']');
+		if (c)
+			c = (c[1] == ':') ? c+1 : NULL;
+	}
+	else if (c && strchr(c+1, ':'))
+		c = NULL;	//a bare ipv6 address
+	if (!c)
+		return PORT_ICEBROKER;
+	*c = 0;
+	return atoi(c+1);
+}
 
 static struct icestate_s *QICE_SocketIce(const qsocket_t *socket)
 {
@@ -254,7 +273,7 @@ static int DNSLookupThread(void *vctx)
 	ctx->numresults = 0;
 	for (m = 0; m < ctx->nummasters; m++)
 	{
-		k = NET_StringToAdr(ctx->master[m].name, PORT_ICEBROKER, res, sizeof(res));
+		k = NET_StringToAdr(ctx->master[m].name, PORT_ICEBROKER, res, countof(res));
 		ctx->master[m].okay = k>0;
 		for (i = 0; i < k; i++)	//for each new result
 		{
@@ -631,10 +650,10 @@ static qboolean QICE_UpdateBroker(qice_connection_t *b)
 	{
 		const char *roomname = b->gamename;
 		char *url;
-		char *c;
 
 		// Re-read the broker cvar in case it was changed by autoexec.cfg
 		// after the initial QICE_Setup during NET_Init
+		if (!b->ownbroker)
 		{
 			const char *broker = net_ice_broker.string;
 			if (!strncmp(broker, "ws://", 5))
@@ -642,11 +661,7 @@ static qboolean QICE_UpdateBroker(qice_connection_t *b)
 			else if (!strncmp(broker, "wss://", 6))
 				{ broker += 6; b->issecure = true; }
 			q_strlcpy(b->brokername, broker, sizeof(b->brokername));
-			c = strchr(b->brokername, ':');
-			if (c)
-				{ b->brokerport = atoi(c+1); *c = 0; }
-			else
-				b->brokerport = PORT_ICEBROKER;
+			b->brokerport = QICE_SplitBrokerPort(b->brokername);
 		}
 
 		if (!*b->brokername)
@@ -763,19 +778,15 @@ handleerror:
 		b->brokeraddr_valid = false;
 		b->reconnecttimeout = realtime + 30;
 
-		/*for (cl = 0; cl < b->numclients; cl++)
+		//a new connection to the broker numbers its peers from scratch. let go of the
+		//old ones, so that a reused number can't close someone who is still playing.
+		for (cl = 0; cl < b->numclients; cl++)
 		{
 			if (b->clients[cl].ice)
-				iceapi.Close(b->clients[cl].ice, false);
-			if (b->clients[cl].qsock)
-				QICE_SetSocketIce(b->clients[cl].qsock, NULL);	//remove that dead link too.
+				iceapi.Set(b->clients[cl].ice, "brokerless", "1");	//cleans up after itself
 			b->clients[cl].ice = NULL;
+			b->clients[cl].isnew = false;
 		}
-		if (b->ice)
-			iceapi.Close(b->ice, false);
-		if (b->qsock)
-			QICE_SetSocketIce(b->qsock, NULL);	//remove that dead link too.
-		b->ice = NULL;*/
 
 		if (b->error != 1 || !b->isserver)
 			return false;	//permanant error...
@@ -857,9 +868,9 @@ handleerror:
 				if (b->isserver)
 				{
 //					Con_DPrintf("Client connecting: %s\n", data);
-					if (cl < 1024 && cl >= b->numclients)
+					if (cl >= 0 && cl < 1024 && cl >= b->numclients)
 					{	//looks like a new one... but don't waste memory if too many slots were used...
-						void *n = realloc(b->clients, sizeof(b->clients[0])*(cl+1));
+						void *n = Mem_Realloc(b->clients, sizeof(b->clients[0])*(cl+1));
 						if (!n)
 							break;
 						b->clients = n;
@@ -901,7 +912,7 @@ handleerror:
 			json = JSON_Parse(data);
 			if (json)
 				//should probably also verify the type.
-				data = JSON_GetString(json, "sdp", com_token,sizeof(com_token), NULL);
+				data = JSON_GetString(json, "sdp", com_token,sizeof(com_token), "");
 #endif
 			if (b->isserver)
 			{
@@ -915,7 +926,7 @@ handleerror:
 					QICE_SendOffer(b, cl, b->clients[cl].ice, "sdpanswer");
 				}
 				else if (net_ice_debug.value)
-					Con_Printf(S_COLOR_GRAY"[%s]: Got bad offer/answer:\n%s\n", ICE_GetConnName(b->clients[cl].ice), data);
+					Con_Printf(S_COLOR_GRAY"[%s]: Got bad offer/answer:\n%s\n", ICE_GetConnName(NULL), data);
 			}
 			else
 			{
@@ -1040,9 +1051,9 @@ handleerror:
 				if (net_ice_debug.value >= 2)
 					modeflags |= ICEF_VERBOSE_PROBE;
 
-				if (cl < 1024 && cl >= b->numclients)
+				if (cl >= 0 && cl < 1024 && cl >= b->numclients)
 				{
-					void *n = realloc(b->clients, sizeof(b->clients[0])*(cl+1));
+					void *n = Mem_Realloc(b->clients, sizeof(b->clients[0])*(cl+1));
 					if (!n)
 						break;
 					b->clients = n;
@@ -1313,7 +1324,6 @@ static qice_connection_t *QICE_Setup(const char *address, qboolean isserver)
 {	//[rtc://][broker[:port]]/[roomname]
 	qice_connection_t *newcon;
 	const char *path;
-	char *c;
 	int i;
 
 	struct
@@ -1375,6 +1385,7 @@ static qice_connection_t *QICE_Setup(const char *address, qboolean isserver)
 				*newcon->gamename = 0;
 		}
 
+		newcon->ownbroker = !!*newcon->brokername;
 		if (!*newcon->brokername)
 		{	//broker name was omitted. use the default.
 			q_strlcpy(newcon->brokername, net_ice_broker.string, sizeof(newcon->brokername));	//fallback.
@@ -1387,14 +1398,7 @@ static qice_connection_t *QICE_Setup(const char *address, qboolean isserver)
 			newcon->issecure = schemes[i].secure;
 		}
 
-		c = strchr(newcon->brokername, ':');
-		if (c)
-		{
-			newcon->brokerport = atoi(c+1);
-			*c = 0;
-		}
-		else
-			newcon->brokerport = PORT_ICEBROKER;
+		newcon->brokerport = QICE_SplitBrokerPort(newcon->brokername);
 	}
 	else
 	{
@@ -2321,7 +2325,7 @@ static qboolean QICE_SV_CheckPassword(int check)
 }
 
 static qice_connection_t *qice_clientcon;	//evil global pointer passing.
-static sizebuf_t qice_msgqueue[16];	//dumb fifo. this is what you get when you process stuff in bulk. sctp can bundle multiple packets too so we can't exactly avoid the whole bulk thing.
+static sizebuf_t qice_msgqueue[64];	//dumb fifo. this is what you get when you process stuff in bulk. sctp can bundle multiple packets too so we can't exactly avoid the whole bulk thing.
 static int qice_msgqueuetype[countof(qice_msgqueue)];
 static int qice_msgqueuesize;	//number used.
 static int qice_msgqueueofs;	//position.
@@ -2481,8 +2485,9 @@ static qboolean QICE_GotS2CMessage (struct icestate_s *ice, const void *data, si
 	}
 
 	if (qice_msgqueuesize == countof(qice_msgqueue))
-	{
-		QICE_SetClientError(b, "ICE client receive queue overflow");
+	{	//we fell behind. lose it before it gets acknowledged, so the server repeats anything reliable.
+		if ((header & NETFLAG_ACK) && QICE_ProcessMessage(header, ice, b->qsock, data, datasize, &net_message, false) == QICE_MESSAGE_FATAL)
+			QICE_SetClientError(b, "invalid ICE client message");
 		return true;
 	}
 	if (!qice_msgqueue[qice_msgqueuesize].data)
@@ -2933,7 +2938,7 @@ static void(*qice_servercb)(qsocket_t *);	// temporary adapter callback while an
  * ICE can deliver several complete packets in one ProcessModule pass, so keep
  * a bounded FIFO.  On overflow the affected ICE socket is retired instead of
  * silently acknowledging and losing a reliable NetQuake message. */
-#define QICE_SERVER_MESSAGE_QUEUE 64
+#define QICE_SERVER_MESSAGE_QUEUE 256
 typedef struct qice_server_message_s
 {
 	qsocket_t *socket;
@@ -3202,6 +3207,10 @@ static qboolean QICE_GotC2SMessage (struct icestate_s *ice, const void *data, si
 
 	s->lastMessageTime = net_time;
 
+	//no room? lose it before it gets acknowledged, so the client repeats anything reliable.
+	if (qice_servercb == QICE_QueueServerMessage && qice_server_message_count == countof(qice_server_messages) && !(header & NETFLAG_ACK))
+		return true;
+
 	SZ_Clear(&net_message);
 	if (QICE_ProcessMessage(header, ice, s, data, datasize, &net_message, true) == QICE_MESSAGE_FATAL)
 	{
@@ -3242,7 +3251,7 @@ static void NQICE_PollServer(void(*callback)(qsocket_t *))
 				QICE_ResendReliable(s);
 
 			//kick clients that stopped responding — mirrors net_dgrm.c timeout logic
-			if (net_time - s->lastMessageTime > ((!s->ackSequence)?net_connecttimeout.value:net_messagetimeout.value))
+			if (net_time - s->lastMessageTime > ((!s->sendSequence)?net_connecttimeout.value:net_messagetimeout.value))
 			{
 				int i;
 				for (i = 0; i < svs.maxclients; i++)

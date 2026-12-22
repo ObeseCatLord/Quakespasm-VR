@@ -542,7 +542,7 @@ static int SSL_CheckCert(gnutls_session_t session)
 static int SSL_CheckFingerprint(gnutls_session_t session)
 {	//actual certificate doesn't matter so long as it matches the hash we expect.
 	gnutlsstream_t *file = qgnutls_session_get_ptr (session);
-	unsigned int certcount, j;
+	unsigned int certcount;
 	const gnutls_datum_t *const certlist = qgnutls_certificate_get_peers(session, &certcount);
 	if (certlist && certcount)
 	{
@@ -550,8 +550,8 @@ static int SSL_CheckFingerprint(gnutls_session_t session)
 		void *ctx = alloca(file->peerhashfunc->contextsize);
 
 		file->peerhashfunc->init(ctx);
-		for (j = 0; j < certcount; j++)
-			file->peerhashfunc->process(ctx, certlist[j].data, certlist[j].size);
+		//the fingerprint names the peer's own certificate, not any issuers sent along with it.
+		file->peerhashfunc->process(ctx, certlist[0].data, certlist[0].size);
 		file->peerhashfunc->terminate(digest, ctx);
 
 		if (!memcmp(digest, file->peerdigest, file->peerhashfunc->digestsize))

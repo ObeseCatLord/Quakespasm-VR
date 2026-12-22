@@ -450,6 +450,7 @@ static void WS_Flush (websocket_t *f)
 		f->stream = NULL;
 	}
 }
+#define WS_MAX_BACKLOG (1024*1024)
 static void WS_Append (websocket_t *f, unsigned packettype, const unsigned char *data, size_t length)
 {
 	union
@@ -465,6 +466,11 @@ static void WS_Append (websocket_t *f, unsigned packettype, const unsigned char 
 		ctrl |= 0x0080;	// MASK bit: only set when acting as client (RFC 6455)
 	if (!f->stream)
 		return;	//can't do anything anyway...
+	if (f->pendingsize - f->pendingofs > WS_MAX_BACKLOG)
+	{	//the peer stopped reading. don't collect data for it forever.
+		f->err = VFS_ERROR_UNSPECIFIED;
+		return;
+	}
 	if (f->pendingsize < 0 || length > (size_t)INT_MAX || (size_t)f->pendingsize + length + 14 > (size_t)INT_MAX)
 	{
 		f->err = VFS_ERROR_UNSPECIFIED;
@@ -779,13 +785,13 @@ static int WS_ReadBytes (struct icestream_s *file, void *buffer, int bytestoread
 					while(con)
 					{
 						l = HTTP_GetToken(&con);
-						if (!strcmp(l, "Upgrade"))
+						if (!q_strcasecmp(l, "Upgrade"))
 							connnection_upgrade = true;
 					}
 					while(upg)
 					{
 						l = HTTP_GetToken(&upg);
-						if (!strcmp(l, "websocket"))
+						if (!q_strcasecmp(l, "websocket"))
 							upgrade_websocket = true;
 					}
 
@@ -1017,6 +1023,11 @@ static int WS_ReadBytes (struct icestream_s *file, void *buffer, int bytestoread
 			else
 			{
 				paylen = ctrl & 0x7f;
+			}
+			if ((ctrl & 0x0800) && paylen > 125)
+			{
+				f->err = VFS_ERROR_UNSPECIFIED;	//control frames are always small.
+				break;
 			}
 			if (ctrl & 0x80)
 			{
@@ -1362,6 +1373,12 @@ static int TURN_TCP_RecvPacket(struct icesocket_s *s, netadr_t *addr, void *msg_
 			unsigned int psize = 20 + (n->recv.buf[n->recv.offset+2]<<8)+n->recv.buf[n->recv.offset+3];
 			if (psize <= n->recv.avail)
 			{
+				if (psize > msg_maxsize)
+				{	//nothing we asked for is this big. skip it.
+					n->recv.avail -= psize;
+					n->recv.offset += psize;
+					continue;
+				}
 				memcpy(msg_data, n->recv.buf+n->recv.offset, psize);
 				n->recv.avail -= psize;
 				n->recv.offset += psize;
@@ -1421,7 +1438,7 @@ static neterr_t TURN_TCP_SendPacket (struct icesocket_s *s, const netadr_t *addr
 			memmove(n->send.buf, n->send.buf+n->send.offset, n->send.avail);
 			n->send.offset = 0;
 		}
-		memcpy(n->send.buf+n->send.offset, msg_data, msg_size);
+		memcpy(n->send.buf+n->send.offset+n->send.avail, msg_data, msg_size);
 		n->send.avail += (unsigned int)msg_size;
 		err = n->f->WriteBytes(n->f, n->send.buf+n->send.offset, (int)n->send.avail);
 		if (err >= 0)

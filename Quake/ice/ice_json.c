@@ -341,18 +341,18 @@ size_t JSON_ReadBody(json_t *t, char *out, size_t outsize)
 					case 'u':
 						{
 							unsigned int code = 0, low = 0;
-							if (dehex(out[0], &code, 12) &&	//javscript escapes are strictly 16bit...
-								dehex(out[1], &code, 8) &&
-								dehex(out[2], &code, 4) &&
-								dehex(out[3], &code, 0) )
+							if (dehex(in[0], &code, 12) &&	//javscript escapes are strictly 16bit...
+								dehex(in[1], &code, 8) &&
+								dehex(in[2], &code, 4) &&
+								dehex(in[3], &code, 0) )
 							{
 								in += 4;
 								//and as its actually UTF-16 we need to waste more cpu cycles on this insanity when its a high-surrogate.
-								if (code >= 0xd800u && code < 0xdc00u && out[4] == '\\' && out[5] == 'u' &&
-									dehex(out[6], &low, 12) &&
-									dehex(out[7], &low, 8) &&
-									dehex(out[8], &low, 4) &&
-									dehex(out[9], &low, 0) && low >= 0xdc00 && low < 0xde00)
+								if (code >= 0xd800u && code < 0xdc00u && in[4] == '\\' && in[5] == 'u' &&
+									dehex(in[6], &low, 12) &&
+									dehex(in[7], &low, 8) &&
+									dehex(in[8], &low, 4) &&
+									dehex(in[9], &low, 0) && low >= 0xdc00 && low < 0xe000)
 								{
 									in += 6;
 									code = 0x10000 + (code-0xd800)*0x400 + (low-0xdc00);

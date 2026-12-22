@@ -3670,8 +3670,9 @@ void SV_SendServerinfo (client_t *client)
 	}
 	else
 	{ // remote clients must not exceed ip MTUs.
-		if (client->limit_unreliable > DATAGRAM_MTU)
-			client->limit_unreliable = DATAGRAM_MTU;
+		const int mtu = NET_QSocketGetMTU (client->netconnection);
+		if (client->limit_unreliable > (unsigned int)mtu)
+			client->limit_unreliable = mtu;
 	}
 	if (client->limit_entities > 0x8000 && !(client->protocol_pext2 & PEXT2_REPLACEMENTDELTAS))
 		client->limit_entities =

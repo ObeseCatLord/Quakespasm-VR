@@ -180,6 +180,7 @@ struct icestate_s
 
 	qboolean brokerless;	//we lost connection to our broker... clean up on failure status.
 	unsigned int icetimeout;	//time when we consider the connection dead
+	unsigned int lasttick;		//when we last looked at this connection (0 = never)
 	unsigned int icetimeout_ms;	//timeout duration in ms (0 = default 30s)
 	unsigned int keepalive;	//sent periodically...
 	unsigned int retries;	//bumped after each round of connectivity checks. affects future intervals.
@@ -2040,6 +2041,8 @@ static qboolean ICE_Set(struct icestate_s *con, const char *prop, const char *va
 	}
 	else if (!strcmp(prop, "rpwd"))
 	{
+		if (strlen(value) > 256)
+			return false;	//longer than the spec allows
 		free(con->rpwd);
 		con->rpwd = strdup(value);
 	}
@@ -2968,6 +2971,14 @@ void ICE_Tick(void)
 		return;
 	curtime = Sys_Milliseconds();
 
+	//if we were the ones that stalled (loading a map, say) then don't hold it against our peers.
+	for (con = icelist; con; con = con->next)
+	{
+		if (con->lasttick && curtime-con->lasttick > 1000)
+			con->icetimeout += curtime-con->lasttick;
+		con->lasttick = curtime;
+	}
+
 	icedestroyed = false;
 
 	MDNS_SendQueries();
@@ -3617,10 +3628,11 @@ static qboolean ICE_ProcessPacket (struct icemodule_s *module, struct icesocket_
 			}
 			if (data)
 			{
-//				adr.connum = net_from.connum-countof(con->server);	//came via the relay.
-//				net_from = adr;
-				con->module->ReadGamePacket(con, data, datasize);
-				return true;
+				//it may be stun, dtls or sctp, so unwrap it like any other packet.
+				if (adr.type == NA_INVALID)
+					return true;
+				adr.connum = from->connum-countof(con->server);	//came via the relay.
+				return ICE_ProcessPacket(module, net_from_connection, &adr, data, datasize);
 			}
 		}
 #endif

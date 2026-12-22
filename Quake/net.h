@@ -78,6 +78,7 @@ qboolean NET_QSocketIsLoopbackPeer (const struct qsocket_s *a, const struct qsoc
 int			NET_QSocketGetSequenceIn (const struct qsocket_s *sock);
 int			NET_QSocketGetSequenceOut (const struct qsocket_s *sock);
 void		NET_QSocketSetMSS (struct qsocket_s *s, int mss);
+int			NET_QSocketGetMTU (const struct qsocket_s *s); // largest message that fits one packet
 
 qboolean NET_CanSendMessage (struct qsocket_s *sock);
 // Returns true or false if the given qsocket can currently accept a

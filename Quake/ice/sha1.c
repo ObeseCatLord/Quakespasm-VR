@@ -269,6 +269,7 @@ size_t CalcHMAC(const hashfunc_t *hashfunc, unsigned char *digest, size_t maxdig
 		hashfunc->process(ctx, key, keylen);
 		hashfunc->terminate(optkeybuf, ctx);
 		key=optkeybuf;
+		keylen=hashfunc->digestsize;
 	}
 
 	/* Compute INNERHASH from KEY and IN. */
