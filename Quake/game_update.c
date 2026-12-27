@@ -172,12 +172,14 @@ static qboolean Update_Join2 (char *out, size_t size, const char *folder, const 
 	return (size_t)q_snprintf (out, size, "%s/%s", folder, name) < size;
 }
 
+#ifndef _WIN32
 static void Update_Parent (char *path)
 {
 	char *slash = strrchr (path, '/');
 	if (slash)
 		*slash = 0;
 }
+#endif
 
 static qboolean Update_Writable (const char *folder)
 {

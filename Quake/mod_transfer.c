@@ -61,6 +61,10 @@ enum { MT_HELLO = 1, MT_ACK, MT_GET, MT_DATA, MT_ERR, MT_BYE };
 enum { MT_STATUS_OFF, MT_STATUS_READY, MT_STATUS_PREPARING, MT_STATUS_NOTHING };
 enum { MT_ERR_BUSY = 1, MT_ERR_CHANGED, MT_ERR_COOKIE, MT_ERR_STOPPED };
 
+#ifdef _WIN32
+extern int __cdecl rand_s (unsigned int *value);
+#endif
+
 cvar_t sv_allowdownload = {"sv_allowdownload", "1", CVAR_ARCHIVE};
 cvar_t sv_downloadrate = {"sv_downloadrate", "4096", CVAR_ARCHIVE};
 cvar_t cl_allowdownload = {"cl_allowdownload", "1", CVAR_ARCHIVE};
@@ -165,7 +169,6 @@ static void MT_Random (byte *out, size_t size)
 	memset (digest, 0, sizeof (digest));
 #ifdef _WIN32
 	{
-		extern int __cdecl rand_s (unsigned int *value);
 		for (int i = 0; i < 8; ++i)
 		{
 			unsigned int word = 0;
