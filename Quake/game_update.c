@@ -475,9 +475,18 @@ static qboolean Update_Unpack (FILE *archive, const char *folder, update_files_t
 		mz_zip_archive_file_stat member;
 		const char				*path;
 		FILE					*out;
-		ok = !Update_Cancelled () && mz_zip_reader_file_stat (&zip, i, &member) &&
-			(path = Update_InnerPath (member.m_filename)) != NULL;
-		if (!ok || member.m_is_directory || !*path)
+		if (Update_Cancelled () || !mz_zip_reader_file_stat (&zip, i, &member))
+		{
+			ok = false;
+			break;
+		}
+		path = Update_InnerPath (member.m_filename);
+		if (!path)
+		{
+			ok = false;
+			break;
+		}
+		if (member.m_is_directory || !*path)
 			continue;
 		out = Update_CreateFile (folder, path, files);
 		ok = out && mz_zip_reader_extract_to_callback (&zip, i, Update_ZipWrite, out, 0);
