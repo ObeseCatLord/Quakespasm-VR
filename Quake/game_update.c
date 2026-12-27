@@ -72,8 +72,9 @@ typedef struct
 	/* The folder holding the unpacked package. */
 	char root[MAX_OSPATH];
 	/* Set when the game folder only links to a versioned runtime elsewhere:
-	 * the new one goes beside it and the link moves. */
-	char link[MAX_OSPATH], versions[MAX_OSPATH], leaf[MAX_QPATH];
+	 * the new one goes beside it and every link to the old one moves. */
+	int	 num_links;
+	char links[3][MAX_OSPATH], versions[MAX_OSPATH], leaf[MAX_QPATH];
 } update_target_t;
 
 static struct
@@ -205,41 +206,45 @@ static const char *Update_FindTarget (const char *game_folder, update_target_t *
 		return "The game's own location is unknown";
 #ifndef _WIN32
 	{
-		static const char *const links[] = {"quakespasm-openvr.bin", "bin/quakespasm-openvr.bin", "bin/vkquake"};
-		for (size_t i = 0; i < countof (links); ++i)
+		static const char *const names[] = {"quakespasm-openvr.bin", "bin/quakespasm-openvr.bin", "bin/vkquake"};
+		for (size_t i = 0; i < countof (names); ++i)
 		{
 			char		link[MAX_OSPATH], *resolved;
 			struct stat st;
-			qboolean	same;
-			if (!Update_Join2 (link, sizeof (link), game_folder, links[i]) || lstat (link, &st) || !S_ISLNK (st.st_mode))
+			if (!Update_Join2 (link, sizeof (link), game_folder, names[i]) || lstat (link, &st) || !S_ISLNK (st.st_mode))
 				continue;
 			resolved = realpath (link, NULL);
-			same = resolved && !strcmp (resolved, target->root);
+			if (resolved && !strcmp (resolved, target->root))
+				q_strlcpy (target->links[target->num_links++], link, sizeof (target->links[0]));
 			free (resolved);
-			if (!same)
-				continue;
+		}
+		if (target->num_links)
+		{
 			/* <versions>/<version>/<leaf>/bin/<program> */
+			char		versions[MAX_OSPATH];
+			const char *leaf, *version;
 			Update_Parent (target->root);
 			Update_Parent (target->root);
+			leaf = strrchr (target->root, '/');
+			q_strlcpy (versions, target->root, sizeof (versions));
+			Update_Parent (versions);
+			version = strrchr (versions, '/');
+			if (!leaf || !version ||
+				!(strspn (version + 1, "0123456789abcdef") == 40 || (version[1] == 'v' && q_isdigit (version[2]))) ||
+				strlen (leaf + 1) >= sizeof (target->leaf))
+				return "This copy was not installed from a release package";
+			q_strlcpy (target->leaf, leaf + 1, sizeof (target->leaf));
+			Update_Parent (versions);
+			q_strlcpy (target->versions, versions, sizeof (target->versions));
+			for (int i = 0; i < target->num_links; ++i)
 			{
-				char		versions[MAX_OSPATH];
-				const char *leaf = strrchr (target->root, '/'), *version;
-				q_strlcpy (versions, target->root, sizeof (versions));
-				Update_Parent (versions);
-				version = strrchr (versions, '/');
-				if (!leaf || !version ||
-					!(strspn (version + 1, "0123456789abcdef") == 40 || (version[1] == 'v' && q_isdigit (version[2]))) ||
-					strlen (leaf + 1) >= sizeof (target->leaf))
-					return "This copy was not installed from a release package";
-				q_strlcpy (target->leaf, leaf + 1, sizeof (target->leaf));
-				Update_Parent (versions);
-				q_strlcpy (target->versions, versions, sizeof (target->versions));
+				char folder[MAX_OSPATH];
+				q_strlcpy (folder, target->links[i], sizeof (folder));
+				Update_Parent (folder);
+				if (!Update_Writable (folder))
+					return "The game's folder cannot be written to";
 			}
-			q_strlcpy (target->link, link, sizeof (target->link));
-			Update_Parent (link);
-			if (!Update_Writable (link) || !Update_Writable (target->versions))
-				return "The game's folder cannot be written to";
-			return NULL;
+			return Update_Writable (target->versions) ? NULL : "The game's folder cannot be written to";
 		}
 	}
 #endif
@@ -742,15 +747,27 @@ static qboolean Update_Swap (const char *root, const char *fresh, const char *ol
 }
 
 #ifndef _WIN32
-static const char *Update_SwitchLink (const update_target_t *target, const update_release_t *release, const char *fresh)
+static qboolean Update_PointLink (const char *link, const char *program)
 {
-	char version[MAX_OSPATH], runtime[MAX_OSPATH], program[MAX_OSPATH], link[MAX_OSPATH], name[48];
+	char fresh[MAX_OSPATH];
+	if ((size_t)q_snprintf (fresh, sizeof (fresh), "%s.new", link) >= sizeof (fresh))
+		return false;
+	unlink (fresh);
+	if (!symlink (program, fresh) && !rename (fresh, link))
+		return true;
+	unlink (fresh);
+	return false;
+}
+
+static const char *Update_SwitchLinks (const update_target_t *target, const update_release_t *release, const char *fresh)
+{
+	char version[MAX_OSPATH], runtime[MAX_OSPATH], program[MAX_OSPATH], name[48];
+	char previous[countof (target->links)][MAX_OSPATH];
 
 	q_snprintf (name, sizeof (name), "%s%s", release->revision[0] ? "" : "v", release->revision[0] ? release->revision : release->version);
 	if (!Update_Join2 (version, sizeof (version), target->versions, name) ||
 		!Update_Join2 (runtime, sizeof (runtime), version, target->leaf) ||
-		!Update_Join2 (program, sizeof (program), runtime, UPDATE_PROGRAM) ||
-		(size_t)q_snprintf (link, sizeof (link), "%s.new", target->link) >= sizeof (link))
+		!Update_Join2 (program, sizeof (program), runtime, UPDATE_PROGRAM))
 		return "The game folder's path is too long";
 	/* A folder with this name is complete: it only ever appears by renaming. */
 	if (Sys_FileType (program) != FS_ENT_FILE)
@@ -760,10 +777,17 @@ static const char *Update_SwitchLink (const update_target_t *target, const updat
 		if (!Dir_Move (fresh, runtime))
 			return "The new version could not be stored";
 	}
-	unlink (link);
-	if (symlink (program, link) || rename (link, target->link))
+	/* The start script uses only one of the links, so all move or none does. */
+	for (int i = 0; i < target->num_links; ++i)
 	{
-		unlink (link);
+		const ssize_t length = readlink (target->links[i], previous[i], sizeof (previous[i]) - 1);
+		const qboolean known = length > 0 && (size_t)length < sizeof (previous[i]) - 1;
+		if (known)
+			previous[i][length] = 0;
+		if (known && Update_PointLink (target->links[i], program))
+			continue;
+		while (i-- > 0)
+			Update_PointLink (target->links[i], previous[i]);
 		return "The game folder could not be switched to the new version";
 	}
 	return NULL;
@@ -788,7 +812,7 @@ static const char *Update_Apply (const update_release_t *release, char *error, s
 		free (files);
 		return failure ? failure : "Out of memory";
 	}
-	base = target->link[0] ? target->versions : target->root;
+	base = target->num_links ? target->versions : target->root;
 	if (!Update_Join2 (work, sizeof (work), base, UPDATE_FOLDER) || !Update_Join2 (archive, sizeof (archive), work, "package") ||
 		!Update_Join2 (fresh, sizeof (fresh), work, "new") || !Update_Join2 (old, sizeof (old), work, "old") ||
 		!Update_Join2 (program, sizeof (program), fresh, UPDATE_PROGRAM))
@@ -834,8 +858,8 @@ static const char *Update_Apply (const update_release_t *release, char *error, s
 	{
 		Update_SetState (GAME_UPDATE_INSTALLING, "Installing...");
 #ifndef _WIN32
-		if (target->link[0])
-			failure = Update_SwitchLink (target, release, fresh);
+		if (target->num_links)
+			failure = Update_SwitchLinks (target, release, fresh);
 		else
 #endif
 		if (!Update_Swap (target->root, fresh, old, files))
@@ -988,7 +1012,7 @@ void GameUpdate_Init (void)
 		/* What the previous version left behind when it was replaced. */
 		char work[MAX_OSPATH];
 		if (!Update_FindTarget (update.game_folder, &update.target) &&
-			Update_Join2 (work, sizeof (work), update.target.link[0] ? update.target.versions : update.target.root, UPDATE_FOLDER) &&
+			Update_Join2 (work, sizeof (work), update.target.num_links ? update.target.versions : update.target.root, UPDATE_FOLDER) &&
 			Dir_Exists (work))
 			Dir_RemoveTree (work);
 	}
@@ -1078,7 +1102,7 @@ void GameUpdate_Restart (const char *server)
 		/* The start script sets the library path of the version it finds. */
 		char script[MAX_OSPATH];
 		q_snprintf (script, sizeof (script), "%s/quakespasm-openvr",
-			update.target.link[0] ? update.game_folder : update.target.root);
+			update.target.num_links ? update.game_folder : update.target.root);
 		if (Sys_FileType (script) == FS_ENT_FILE && !access (script, X_OK))
 			q_strlcpy (program, script, sizeof (program));
 	}
