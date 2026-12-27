@@ -15,6 +15,7 @@
  */
 #include "quakedef.h"
 #include "addon_catalog.h"
+#include "dir_util.h"
 #include "json.h"
 #include "q_ctype.h"
 
@@ -243,11 +244,6 @@ static qboolean AddonCatalog_IsSafeBaseURL (const char *url, char *out, size_t o
 	while (len && out[len - 1] == '/')
 		out[--len] = 0;
 	return len > 8;
-}
-
-static const char *AddonCatalog_InstallRoot (void)
-{
-	return COM_GetWriteRoot();
 }
 
 /* Upstream's Addons_Dir rules: Q1Tools install dirs may contain dots
@@ -756,224 +752,6 @@ static void AddonCatalog_SetOperationMessage (unsigned int operation_id, const c
 	SDL_UnlockMutex (addon_mutex);
 }
 
-/* Archive member paths: relative, portable components only. */
-static qboolean AddonCatalog_PathComponent (const char *name, size_t len)
-{
-	char stem[16];
-	size_t i = 0, j;
-
-	if (!len || len > 255 || name[len - 1] == '.' || name[len - 1] == ' ')
-		return false;
-#ifdef _WIN32
-	if (!MultiByteToWideChar (CP_UTF8, MB_ERR_INVALID_CHARS, name, (int)len, NULL, 0))
-		return false;
-#endif
-	for (j = 0; j < len; j++)
-		if ((unsigned char)name[j] < 32 || strchr ("\\/:*?\"<>|;", name[j]))
-			return false;
-	while (i < len && i < sizeof (stem) - 1 && name[i] != '.')
-	{
-		stem[i] = name[i];
-		i++;
-	}
-	stem[i] = 0;
-	if (!q_strcasecmp (stem, "con") || !q_strcasecmp (stem, "prn") ||
-		!q_strcasecmp (stem, "aux") || !q_strcasecmp (stem, "nul"))
-		return false;
-	if (i == 4 && (!q_strncasecmp (stem, "com", 3) || !q_strncasecmp (stem, "lpt", 3)) &&
-		stem[3] >= '0' && stem[3] <= '9')
-		return false;
-	return true;
-}
-
-static qboolean AddonCatalog_IsSafeArchivePath (const char *path)
-{
-	const char *p = path;
-	int depth = 0;
-
-	if (!*p || strlen (p) >= MAX_OSPATH)
-		return false;
-	while (*p)
-	{
-		const char *end = strchr (p, '/');
-		size_t len = end ? (size_t)(end - p) : strlen (p);
-		if (++depth > 32 || !AddonCatalog_PathComponent (p, len))
-			return false;
-		p += len;
-		if (*p)
-			p++;
-	}
-	return true;
-}
-
-/* Refuse links/reparse points rather than following them out of the stage. */
-static qboolean AddonCatalog_IsLink (const char *path)
-{
-#ifdef _WIN32
-	wchar_t wide[MAX_OSPATH];
-	DWORD attributes;
-	if (!MultiByteToWideChar (CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, countof (wide)))
-		return true;
-	attributes = GetFileAttributesW (wide);
-	return attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
-#else
-	struct stat st;
-	return lstat (path, &st) || (!S_ISREG (st.st_mode) && !S_ISDIR (st.st_mode));
-#endif
-}
-
-/* Include dangling links and inaccessible paths in the existence check. */
-static qboolean AddonCatalog_Exists (const char *path)
-{
-#ifdef _WIN32
-	wchar_t wide[MAX_OSPATH];
-	DWORD error;
-	if (!MultiByteToWideChar (CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, countof (wide)))
-		return true;
-	if (GetFileAttributesW (wide) != INVALID_FILE_ATTRIBUTES)
-		return true;
-	error = GetLastError ();
-	return error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND;
-#else
-	struct stat st;
-	return lstat (path, &st) == 0 || errno != ENOENT;
-#endif
-}
-
-static qboolean AddonCatalog_Mkdir (const char *path)
-{
-#ifdef _WIN32
-	wchar_t wide[MAX_OSPATH];
-	return MultiByteToWideChar (CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, countof (wide)) &&
-		CreateDirectoryW (wide, NULL);
-#else
-	return mkdir (path, 0777) == 0;
-#endif
-}
-
-static qboolean AddonCatalog_Rmdir (const char *path)
-{
-#ifdef _WIN32
-	wchar_t wide[MAX_OSPATH];
-	return MultiByteToWideChar (CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, countof (wide)) &&
-		RemoveDirectoryW (wide);
-#else
-	return rmdir (path) == 0;
-#endif
-}
-
-/* Publish a complete directory without replacing an existing destination. */
-static qboolean AddonCatalog_MoveDir (const char *from, const char *to)
-{
-#ifdef _WIN32
-	wchar_t source[MAX_OSPATH], destination[MAX_OSPATH];
-#endif
-	if (AddonCatalog_Exists (to))
-		return false;
-#ifdef _WIN32
-	return MultiByteToWideChar (CP_UTF8, MB_ERR_INVALID_CHARS, from, -1, source, countof (source)) &&
-		MultiByteToWideChar (CP_UTF8, MB_ERR_INVALID_CHARS, to, -1, destination, countof (destination)) &&
-		MoveFileExW (source, destination, 0);
-#else
-	return rename (from, to) == 0;
-#endif
-}
-
-/* An unreadable directory must fail rather than look empty. */
-typedef qboolean (*addon_visit_t) (const char *name, const char *path, qboolean directory, void *context);
-static qboolean AddonCatalog_Visit (const char *path, addon_visit_t visit, void *context)
-{
-	qboolean ok = true;
-	char child[MAX_OSPATH];
-	qboolean directory;
-#ifdef _WIN32
-	char pattern[MAX_OSPATH], name[MAX_OSPATH];
-	wchar_t wide[MAX_OSPATH];
-	WIN32_FIND_DATAW data;
-	HANDLE handle;
-
-	if ((size_t)q_snprintf (pattern, sizeof (pattern), "%s/*", path) >= sizeof (pattern) ||
-		!MultiByteToWideChar (CP_UTF8, MB_ERR_INVALID_CHARS, pattern, -1, wide, countof (wide)))
-		return false;
-	handle = FindFirstFileW (wide, &data);
-	if (handle == INVALID_HANDLE_VALUE)
-		return GetLastError () == ERROR_FILE_NOT_FOUND && Sys_FileType (path) == FS_ENT_DIRECTORY;
-	do
-	{
-		if (!WideCharToMultiByte (CP_UTF8, 0, data.cFileName, -1, name, sizeof (name), NULL, NULL))
-		{
-			ok = false;
-			break;
-		}
-		directory = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-#else
-	struct stat st;
-	struct dirent *entry;
-	const char *name;
-	DIR *handle = opendir (path);
-
-	if (!handle)
-		return false;
-	for (;;)
-	{
-		errno = 0;
-		entry = readdir (handle);
-		if (!entry)
-		{
-			ok = errno == 0;
-			break;
-		}
-		name = entry->d_name;
-#endif
-		if (!strcmp (name, ".") || !strcmp (name, ".."))
-			continue;
-		if ((size_t)q_snprintf (child, sizeof (child), "%s/%s", path, name) >= sizeof (child))
-		{
-			ok = false;
-			break;
-		}
-#ifndef _WIN32
-		if (lstat (child, &st))
-		{
-			ok = false;
-			break;
-		}
-		directory = S_ISDIR (st.st_mode);
-#endif
-		if (!visit (name, child, directory, context))
-		{
-			ok = false;
-			break;
-		}
-#ifdef _WIN32
-	} while (FindNextFileW (handle, &data));
-	if (ok)
-		ok = GetLastError () == ERROR_NO_MORE_FILES;
-	FindClose (handle);
-#else
-	}
-	closedir (handle);
-#endif
-	return ok;
-}
-
-static qboolean AddonCatalog_RemoveTree (const char *path);
-static qboolean AddonCatalog_RemoveEntry (const char *name, const char *path, qboolean directory, void *context)
-{
-	(void)name; (void)context;
-	if (AddonCatalog_IsLink (path))
-		return false;
-	return directory ? AddonCatalog_RemoveTree (path) : Sys_remove (path) == 0;
-}
-
-/* Only ever applied to this operation's own staging directory. */
-static qboolean AddonCatalog_RemoveTree (const char *path)
-{
-	return !AddonCatalog_IsLink (path) &&
-		AddonCatalog_Visit (path, AddonCatalog_RemoveEntry, NULL) &&
-		AddonCatalog_Rmdir (path);
-}
-
 /* SHA-256, applied to each part and to the joined archive when supplied. */
 static uint32_t AddonCatalog_Rotate (uint32_t x, int n)
 {
@@ -1143,7 +921,7 @@ static qboolean AddonCatalog_Extract (FILE *file, const char *target, unsigned i
 		if (AddonCatalog_IsCancelled (operation_id) ||
 			!mz_zip_reader_file_stat (&zip, i, &member) ||
 			mz_zip_reader_get_filename (&zip, i, NULL, 0) > sizeof (member.m_filename) ||
-			!AddonCatalog_IsSafeArchivePath (member.m_filename) || member.m_is_encrypted ||
+			!Dir_IsSafeRelativePath (member.m_filename) || member.m_is_encrypted ||
 			((member.m_external_attr >> 16) & 0170000) == 0120000 ||
 			member.m_uncomp_size > ADDON_MAX_EXTRACTED - total)
 			goto done;
@@ -1205,7 +983,7 @@ static int AddonCatalog_FindGameDirIn (const char *path, char *result, size_t si
 	find.size = size;
 	find.depth = depth;
 	find.count = 0;
-	if (!AddonCatalog_Visit (path, AddonCatalog_FindGameDirVisit, &find))
+	if (!Dir_Visit (path, AddonCatalog_FindGameDirVisit, &find))
 		return -1000;
 	return find.count;
 }
@@ -1229,7 +1007,7 @@ static qboolean AddonCatalog_CheckPak (const char *name, const char *path,
 
 	if (directory || q_strncasecmp (name, "pak", 3) || q_strcasecmp (COM_FileGetExtension (name), "pak"))
 		return true;
-	if (AddonCatalog_IsLink (path))
+	if (Dir_IsLink (path))
 		return false;
 	file = Sys_fopen (path, "rb");
 	if (!file)
@@ -1304,7 +1082,7 @@ static int AddonCatalog_InstallZipThread (addon_install_t *job)
 		goto fail;
 	}
 	/* No updates in place: an existing folder is never replaced. */
-	if (AddonCatalog_Exists (destination))
+	if (Dir_Exists (destination))
 	{
 		failure = "Install folder already exists; move it aside before downloading";
 		goto fail;
@@ -1315,7 +1093,7 @@ static int AddonCatalog_InstallZipThread (addon_install_t *job)
 		if ((size_t)q_snprintf (stage, sizeof (stage), "%s/.addon-stage-%llx-%d", job->install_root,
 				(unsigned long long)SDL_GetPerformanceCounter (), i) >= sizeof (stage))
 			break;
-		stage_created = AddonCatalog_Mkdir (stage);
+		stage_created = Dir_Create (stage);
 	}
 	if (!stage_created ||
 		(size_t)q_snprintf (archive, sizeof (archive), "%s/download.zip", stage) >= sizeof (archive) ||
@@ -1367,7 +1145,7 @@ static int AddonCatalog_InstallZipThread (addon_install_t *job)
 	}
 	AddonAtomicSet (&addon_progress, job->entry.size);
 	AddonCatalog_SetOperationMessage (operation_id, "Extracting add-on...");
-	if (fflush (file) || !AddonCatalog_Mkdir (extracted) ||
+	if (fflush (file) || !Dir_Create (extracted) ||
 		!AddonCatalog_Extract (file, extracted, operation_id))
 	{
 		failure = "Could not extract ZIP (invalid paths, data, or insufficient disk space)";
@@ -1381,7 +1159,7 @@ static int AddonCatalog_InstallZipThread (addon_install_t *job)
 		failure = "Archive does not contain a single mod folder";
 		goto fail;
 	}
-	if (!AddonCatalog_Visit (game, AddonCatalog_CheckPak, &job->operation_id) ||
+	if (!Dir_Visit (game, AddonCatalog_CheckPak, &job->operation_id) ||
 		!AddonCatalog_EnginePacksValid (game))
 	{
 		failure = "Invalid or unsupported PAK in download";
@@ -1389,7 +1167,7 @@ static int AddonCatalog_InstallZipThread (addon_install_t *job)
 	}
 	/* The Mods list shows descript.ion's first line as the display name. */
 	if ((size_t)q_snprintf (archive, sizeof (archive), "%s/descript.ion", game) < sizeof (archive) &&
-		!AddonCatalog_Exists (archive))
+		!Dir_Exists (archive))
 	{
 		file = Sys_fopen (archive, "wbx");
 		if (file)
@@ -1412,16 +1190,16 @@ static int AddonCatalog_InstallZipThread (addon_install_t *job)
 	addon_install_committing_operation = operation_id;
 	SDL_UnlockMutex (addon_mutex);
 
-	if (!AddonCatalog_MoveDir (game, destination))
+	if (!Dir_Move (game, destination))
 	{
 		exists = COM_IsPlayableGameDir (destination);
-		AddonCatalog_RemoveTree (stage);
+		Dir_RemoveTree (stage);
 		AddonCatalog_FinishInstallOperation (operation_id, exists ? ADDON_CATALOG_READY : ADDON_CATALOG_ERROR,
 			exists ? "Add-on is already installed" : "Could not finalize add-on install");
 		free (job);
 		return exists ? 0 : 1;
 	}
-	AddonCatalog_RemoveTree (stage);
+	Dir_RemoveTree (stage);
 	AddonCatalog_FinishInstallOperation (operation_id, ADDON_CATALOG_READY,
 		"Add-on installed; select it from Mods");
 	free (job);
@@ -1431,7 +1209,7 @@ fail:
 	if (file)
 		fclose (file);
 	if (stage_created)
-		AddonCatalog_RemoveTree (stage);
+		Dir_RemoveTree (stage);
 	AddonCatalog_FinishOperation (operation_id, ADDON_CATALOG_ERROR, failure,
 		"Add-on download cancelled");
 	free (job);
@@ -1888,11 +1666,10 @@ static qboolean AddonCatalog_StartInstallInternal (int index,
 	}
 	job->entry = *entry;
 	q_strlcpy (job->base_url, addon_base_url, sizeof(job->base_url));
-	if (q_strlcpy (job->install_root, AddonCatalog_InstallRoot(),
-		sizeof(job->install_root)) >= sizeof(job->install_root))
+	if (!COM_GetModsRoot (job->install_root, sizeof (job->install_root)))
 	{
 		free (job);
-		q_strlcpy (addon_message, "Add-on install root is too long", sizeof(addon_message));
+		q_strlcpy (addon_message, "The mods folder could not be created", sizeof(addon_message));
 		SDL_UnlockMutex (addon_mutex);
 		return false;
 	}

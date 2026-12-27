@@ -24,6 +24,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "quakedef.h"
 #include "addon_catalog.h"
+#include "mod_transfer.h"
+#include "game_update.h"
 #include "bgmusic.h"
 #include "steam.h"
 #include "tasks.h"
@@ -828,6 +830,7 @@ void Host_ShutdownServer (qboolean crash)
 		return;
 
 	sv.active = false;
+	ModTransfer_ServerStop ();
 
 	// stop all client sounds immediately
 	if (cls.state == ca_connected)
@@ -1583,6 +1586,7 @@ void Host_Init (void)
 	PR_Init ();
 	Mod_Init ();
 	NET_Init ();
+	ModTransfer_Init ();
 	SV_Init ();
 
 #if defined(DEBUG) || defined(_DEBUG)
@@ -1603,6 +1607,7 @@ void Host_Init (void)
 		Chase_Init ();
 		M_Init ();
 		AddonCatalog_Init ();
+		GameUpdate_Init ();
 		ExtraMaps_Init (); // johnfitz
 		M_CheckMods ();
 		Modlist_Init ();  // johnfitz
@@ -1693,7 +1698,11 @@ void Host_Shutdown (void)
 
 	Host_WriteConfiguration ();
 	if (cls.state != ca_dedicated)
+	{
+		GameUpdate_Shutdown ();
 		AddonCatalog_Shutdown ();
+	}
+	ModTransfer_Shutdown ();
 
 	NET_Shutdown ();
 

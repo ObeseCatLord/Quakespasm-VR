@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include <errno.h>
 #include "quakedef.h"
+#include "mod_transfer.h"
 #include "skyroom_metadata.h"
 #include "pmove.h"
 #include "vr_weapon_calibration.h"
@@ -6679,6 +6680,7 @@ void SV_SpawnServer (const char *server)
 	ED_LoadFromFile (qcvm->worldmodel->entities);
 
 	sv.active = true;
+	ModTransfer_ServerStart ();
 
 	SV_Precache_Model ("progs/player.mdl"); // Spike -- SV_CreateBaseline depends on this model.
 

@@ -350,9 +350,14 @@ void COM_Init (void);
 void COM_InitArgv (int argc, char **argv);
 void COM_InitFilesystem (void);
 void COM_SwitchGame (const char *paths);
+/* As above, with a folder searched before the installed copy of one game. The
+ * next ordinary switch drops it again. */
+void COM_SwitchGameServerFiles (const char *paths, const char *game, const char *folder);
+qboolean COM_ServerFilesMounted (void);
 void COM_WriteSelectedBaseDir (void);
 
 const char *COM_GetWriteRoot (void);
+qboolean COM_GetModsRoot (char *path, size_t size);
 qboolean COM_IsSafeGameDirName (const char *game);
 qboolean COM_IsSafeServerAddress (const char *server);
 qboolean COM_GameDirExists (const char *dir);
@@ -444,7 +449,8 @@ qboolean COM_IsRereleaseModelAsset (const char *filename);
 extern THREAD_LOCAL qfileofs_t com_filesize;
 struct cache_user_s;
 
-#define MAX_BASEDIRS 4
+#define MAX_BASEDIRS 8 /* each content root comes with its mods folder */
+#define COM_MODS_FOLDER "mods"
 extern char				com_basedir[MAX_OSPATH];
 extern char				com_basedirs[MAX_BASEDIRS][MAX_OSPATH]; // all content roots in mount order, write target (userdir) last
 extern int				com_numbasedirs;

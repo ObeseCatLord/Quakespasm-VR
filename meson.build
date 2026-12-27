@@ -265,6 +265,9 @@ endforeach
 srcs = [
     'Quake/bgmusic.c',
     'Quake/addon_catalog.c',
+    'Quake/dir_util.c',
+    'Quake/mod_transfer.c',
+    'Quake/game_update.c',
     'Quake/cd_null.c',
     'Quake/cfgfile.c',
     'Quake/chase.c',

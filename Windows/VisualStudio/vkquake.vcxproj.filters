@@ -937,6 +937,15 @@
     <ClCompile Include="..\..\Quake\addon_catalog.c">
       <Filter>Main</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\Quake\dir_util.c">
+      <Filter>Main</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\Quake\mod_transfer.c">
+      <Filter>Main</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\Quake\game_update.c">
+      <Filter>Main</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\Quake\player_avatar.c">
       <Filter>Main</Filter>
     </ClCompile>

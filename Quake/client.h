@@ -510,6 +510,8 @@ qboolean CL_AutoReconnectPending (void);
 
 typedef enum cl_servermod_phase_e
 {
+	CL_SERVERMOD_VERSION,  /* the server is newer than this game */
+	CL_SERVERMOD_TRANSFER, /* from the server itself; ModTransfer has details */
 	CL_SERVERMOD_CHECKING,
 	CL_SERVERMOD_PROMPT,
 	CL_SERVERMOD_INSTALLING,
@@ -526,11 +528,20 @@ typedef struct cl_servermod_info_s
 	char message[160];
 	int size;
 	qboolean verified;
+	qboolean own_copy; /* joining with the installed files is possible */
+	char server_version[24];
 } cl_servermod_info_t;
 
 qboolean CL_ServerModDownload_Begin (const char *gamedir);
 qboolean CL_ServerModDownload_GetInfo (cl_servermod_info_t *info);
 void CL_ServerModDownload_Accept (void);
+/* Join without the server's files, or despite its newer version. */
+void CL_ServerModDownload_JoinAnyway (void);
+/* The server being joined, for joining it again after an update. */
+const char *CL_JoiningServer (void);
+/* True when a game switch was started to drop a server's files; the command
+ * runs once more afterwards. */
+qboolean CL_LeaveServerFiles (const char *command);
 void CL_ServerModDownload_Cancel (void);
 void CL_ServerModDownload_Frame (void);
 

@@ -21,6 +21,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "quakedef.h"
+#include "mod_transfer.h"
+#include "game_update.h"
 #include "bgmusic.h"
 #include "in_sdl.h"
 #include "r_ssao.h"
@@ -58,6 +60,9 @@ static void M_Menu_Mods_f (void);
 static void M_Menu_Maps_f (void);
 static void M_Menu_Skill_f (void);
 static void M_ServerModDownload_Draw (cb_context_t *cbx);
+static void M_Update_Draw (cb_context_t *cbx);
+static void M_Update_Key (int key);
+static void M_Menu_Update_f (void);
 static void M_ServerModDownload_Key (int key);
 
 static void M_Main_Draw (cb_context_t *cbx);
@@ -2122,6 +2127,8 @@ enum
 	GAME_OPT_CONFIRMQUIT,
 	GAME_OPT_LANGUAGE,
 	GAME_OPT_STEAM,
+	GAME_OPT_MOD_DOWNLOADS,
+	GAME_OPT_MOD_SHARING,
 	GAME_OPTIONS_ITEMS
 };
 
@@ -2326,6 +2333,12 @@ static void M_GameOptions_AdjustSliders (int dir, qboolean mouse)
 	case GAME_OPT_STEAM:
 		if (Cvar_FindVar (steam_integration.name))
 			Cvar_SetValueQuick (&steam_integration, !steam_integration.value);
+		break;
+	case GAME_OPT_MOD_DOWNLOADS:
+		Cvar_SetValueQuick (&cl_allowdownload, !cl_allowdownload.value);
+		break;
+	case GAME_OPT_MOD_SHARING:
+		Cvar_SetValueQuick (&sv_allowdownload, !sv_allowdownload.value);
 		break;
 	}
 	switch (game_options_cursor)
@@ -2585,6 +2598,14 @@ static void M_GameOptions_Draw (cb_context_t *cbx)
 		case GAME_OPT_STEAM:
 			M_Print (cbx, MENU_LABEL_X, y, "Steam Integration");
 			M_DrawCheckbox (cbx, MENU_VALUE_X, y, steam_integration.value);
+			break;
+		case GAME_OPT_MOD_DOWNLOADS:
+			M_Print (cbx, MENU_LABEL_X, y, "Get Server Mods");
+			M_DrawCheckbox (cbx, MENU_VALUE_X, y, cl_allowdownload.value);
+			break;
+		case GAME_OPT_MOD_SHARING:
+			M_Print (cbx, MENU_LABEL_X, y, "Share Hosted Mod");
+			M_DrawCheckbox (cbx, MENU_VALUE_X, y, sv_allowdownload.value);
 			break;
 		}
 	}
@@ -5366,6 +5387,7 @@ enum
 	OPT_VIDEO,
 	OPT_GRAPHICS,
 	OPT_SOUND,
+	OPT_UPDATE,
 	OPT_PADDING,
 	OPT_DEFAULTS,
 	OPTIONS_ITEMS
@@ -5379,16 +5401,30 @@ void M_Menu_Options_f (void)
 	IN_DeactivateForMenu ();
 	key_dest = key_menu;
 	m_state = m_options;
+	if (cl_updatecheck.value)
+		GameUpdate_Check (false);
 }
 
 static void M_Options_Draw (cb_context_t *cbx)
 {
 	qpic_t	 *p;
 	const int top = 40;
+	game_update_info_t update;
 
 	M_DrawTransPic (cbx, 16, 4, Draw_CachePic ("gfx/qplaque.lmp"));
 	p = Draw_CachePic ("gfx/p_option.lmp");
 	M_DrawPic (cbx, (320 - p->width) / 2, 4, p);
+
+	GameUpdate_GetInfo (&update);
+	M_Print (cbx, MENU_LABEL_X, top + CHARACTER_SIZE * OPT_UPDATE, "Game Update");
+	if (update.state == GAME_UPDATE_AVAILABLE)
+		M_PrintWhite (cbx, MENU_VALUE_X, top + CHARACTER_SIZE * OPT_UPDATE, va ("%s available", update.latest));
+	else if (update.state == GAME_UPDATE_DOWNLOADING && update.bytes_total)
+		M_Print (cbx, MENU_VALUE_X, top + CHARACTER_SIZE * OPT_UPDATE, va ("%d%%", (int)(update.bytes_done * 100 / update.bytes_total)));
+	else if (update.state == GAME_UPDATE_READY)
+		M_PrintWhite (cbx, MENU_VALUE_X, top + CHARACTER_SIZE * OPT_UPDATE, "Restart needed");
+	else if (update.state == GAME_UPDATE_CURRENT)
+		M_Print (cbx, MENU_VALUE_X, top + CHARACTER_SIZE * OPT_UPDATE, "Up to date");
 
 	// Draw the items in the order of the enum defined above:
 	M_Print (cbx, MENU_LABEL_X, top + CHARACTER_SIZE * OPT_GAME, "Game");
@@ -5404,7 +5440,7 @@ static void M_Options_Draw (cb_context_t *cbx)
 	M_Mouse_UpdateListCursor (&options_cursor, MENU_LABEL_X, 320, top, CHARACTER_SIZE, OPT_PADDING, 0);
 	M_Mouse_UpdateCursor (&options_cursor, MENU_LABEL_X, 320, top + OPT_DEFAULTS * CHARACTER_SIZE, CHARACTER_SIZE, OPT_DEFAULTS);
 	if (options_cursor == OPT_PADDING)
-		options_cursor = OPT_SOUND;
+		options_cursor = OPT_UPDATE;
 	Draw_Character (cbx, MENU_CURSOR_X, top + options_cursor * CHARACTER_SIZE, 12 + ((int)(realtime * 4) & 1));
 }
 
@@ -5457,6 +5493,9 @@ void M_Options_Key (int k)
 			break;
 		case OPT_SOUND:
 			M_Menu_SoundOptions_f ();
+			break;
+		case OPT_UPDATE:
+			M_Menu_Update_f ();
 			break;
 		}
 		return;
@@ -6291,6 +6330,8 @@ static char mods_catalogue_feedback[160];
 /* Server-requested add-ons require an explicit user decision. */
 static int m_servermod_cursor;
 static qboolean m_servermod_accept_sent;
+static double m_servermod_opened;
+static char m_update_server[MAX_OSPATH]; /* joined again after an update */
 
 static qboolean M_Mods_CatalogueMatches (const addon_catalog_entry_t *item)
 {
@@ -7179,6 +7220,7 @@ void M_Menu_ServerModDownload_f (void)
 	key_dest = key_menu;
 	m_state = m_servermod;
 	m_servermod_cursor = 0;
+	m_servermod_opened = realtime;
 	m_servermod_accept_sent = false;
 	m_entersound = true;
 }
@@ -7190,6 +7232,161 @@ void M_ServerModDownload_Close (void)
 	IN_Activate ();
 	key_dest = key_game;
 	m_state = m_none;
+}
+
+static void M_DrawProgressBar (cb_context_t *cbx, int x, int y, int width, double fraction)
+{
+	const int height = 10;
+	fraction = CLAMP (0.0, fraction, 1.0);
+	Draw_Fill (cbx, x, y, width, height, 6, 1.0f);
+	Draw_Fill (cbx, x + 1, y + 1, width - 2, height - 2, 0, 1.0f);
+	if (fraction > 0)
+		Draw_Fill (cbx, x + 2, y + 2, (float)((width - 4) * fraction), height - 4, 228, 1.0f);
+}
+
+static const char *M_FormatSize (double bytes, char *out, size_t size)
+{
+	if (bytes >= 1024.0 * 1024.0 * 1024.0)
+		q_snprintf (out, size, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0));
+	else if (bytes >= 1024.0 * 1024.0)
+		q_snprintf (out, size, "%.1f MB", bytes / (1024.0 * 1024.0));
+	else
+		q_snprintf (out, size, "%.0f KB", bytes / 1024.0);
+	return out;
+}
+
+static const char *M_FormatTime (double seconds, char *out, size_t size)
+{
+	const int left = (int)CLAMP (1.0, seconds, 359999.0);
+	if (left >= 3600)
+		q_snprintf (out, size, "%d h %02d min left", left / 3600, left / 60 % 60);
+	else if (left >= 60)
+		q_snprintf (out, size, "%d min %02d s left", left / 60, left % 60);
+	else
+		q_snprintf (out, size, "%d s left", left);
+	return out;
+}
+
+/* A list of choices that also works with the laser pointer. */
+static void M_DrawChoices (cb_context_t *cbx, int y, const char *const *labels, int count, int *cursor)
+{
+	*cursor = CLAMP (0, *cursor, count - 1);
+	for (int i = 0; i < count; ++i)
+	{
+		M_Print (cbx, 48, y + i * 12, labels[i]);
+		M_Mouse_UpdateCursor (cursor, 24, 296, y + i * 12, 12, i);
+	}
+	Draw_Character (cbx, 32, y + *cursor * 12, 12 + ((int)(realtime * 4) & 1));
+}
+
+typedef enum
+{
+	SERVERMOD_UPDATE,
+	SERVERMOD_JOIN,
+	SERVERMOD_CANCEL
+} servermod_choice_t;
+
+/* The screens about the server's own files and version. */
+static int M_ServerMod_Choices (const cl_servermod_info_t *info, const char *labels[3], servermod_choice_t choices[3])
+{
+	int count = 0;
+	if (info->phase == CL_SERVERMOD_VERSION)
+	{
+		game_update_info_t update;
+		GameUpdate_GetInfo (&update);
+		if (update.state != GAME_UPDATE_CURRENT)
+		{
+			labels[count] = "Update the game";
+			choices[count++] = SERVERMOD_UPDATE;
+		}
+		labels[count] = "Join anyway";
+		choices[count++] = SERVERMOD_JOIN;
+	}
+	else if (info->own_copy)
+	{
+		labels[count] = "Join with my own files";
+		choices[count++] = SERVERMOD_JOIN;
+	}
+	labels[count] = "Cancel";
+	choices[count++] = SERVERMOD_CANCEL;
+	return count;
+}
+
+static qboolean M_ServerMod_HasChoices (const cl_servermod_info_t *info)
+{
+	return info->phase == CL_SERVERMOD_VERSION || info->phase == CL_SERVERMOD_TRANSFER ||
+		(info->phase == CL_SERVERMOD_ERROR && info->own_copy);
+}
+
+static void M_ServerMod_DrawTransfer (cb_context_t *cbx, const cl_servermod_info_t *info)
+{
+	const char		  *labels[3];
+	servermod_choice_t choices[3];
+	const int		   count = M_ServerMod_Choices (info, labels, choices);
+	char			   done[24], total[24], left[32];
+	int				   y = 36;
+
+	M_DrawTransPic (cbx, 16, 4, Draw_CachePic ("gfx/qplaque.lmp"));
+	M_DrawTextBox (cbx, 8, 24, 36, 18);
+	if (info->phase == CL_SERVERMOD_VERSION)
+	{
+		game_update_info_t update;
+		GameUpdate_GetInfo (&update);
+		M_PrintWhite (cbx, 112, 8, "NEWER SERVER");
+		M_PrintWhite (cbx, 24, y, va ("Server version:  %s", info->server_version));
+		M_PrintWhite (cbx, 24, y + 10, va ("Your version:    %s", QSVR_VERSION));
+		y = M_ServerMod_PrintWrapped (cbx, 24, y + 28,
+			"This server runs a newer version of the game. You can still join, but some things may not work.");
+		if (update.state == GAME_UPDATE_CURRENT)
+			M_ServerMod_PrintWrapped (cbx, 24, y + 8, "No newer release is available yet.");
+		else if (update.state == GAME_UPDATE_AVAILABLE)
+			M_ServerMod_PrintWrapped (cbx, 24, y + 8, va ("Version %s is ready to download.", update.latest));
+	}
+	else if (info->phase == CL_SERVERMOD_ERROR)
+	{
+		M_PrintWhite (cbx, 112, 8, "SERVER MOD");
+		y = M_ServerMod_PrintField (cbx, 24, y, "Mod", info->game);
+		y = M_ServerMod_PrintWrapped (cbx, 24, y + 8, "The server's files could not be fetched:");
+		M_ServerMod_PrintWrapped (cbx, 24, y, info->message);
+	}
+	else
+	{
+		modtransfer_info_t transfer;
+		ModTransfer_GetInfo (&transfer);
+		M_PrintWhite (cbx, 112, 8, "SERVER MOD");
+		if (info->game[0])
+			y = M_ServerMod_PrintField (cbx, 24, y, "Mod", info->game);
+		if (transfer.bytes_total)
+		{
+			const double fraction = (double)transfer.bytes_done / (double)transfer.bytes_total;
+			y = M_ServerMod_PrintWrapped (cbx, 24, y + 4, transfer.installed ?
+				"Your copy differs from the server's. Getting a separate copy for this server; your own files stay as they are." :
+				"You do not have this mod yet. Downloading it from the server.");
+			y += 8;
+			M_DrawProgressBar (cbx, 24, y, 272, fraction);
+			y += 14;
+			M_PrintWhite (cbx, 24, y, va ("%3d%%  %s of %s", (int)(fraction * 100.0),
+				M_FormatSize ((double)transfer.bytes_done, done, sizeof (done)),
+				M_FormatSize ((double)transfer.bytes_total, total, sizeof (total))));
+			y += 10;
+			if (transfer.state == MODTRANSFER_DOWNLOADING && transfer.bytes_per_second > 1)
+			{
+				M_PrintWhite (cbx, 24, y, va ("%s/s, %s", M_FormatSize (transfer.bytes_per_second, done, sizeof (done)),
+					M_FormatTime ((double)(transfer.bytes_total - transfer.bytes_done) / transfer.bytes_per_second, left, sizeof (left))));
+				y += 10;
+				M_Print (cbx, 24, y, va ("%.36s", transfer.file));
+			}
+			else if (transfer.message[0])
+				M_ServerMod_PrintWrapped (cbx, 24, y, transfer.message);
+		}
+		else
+			M_ServerMod_PrintWrapped (cbx, 24, y + 8, transfer.message[0] ? transfer.message : "Please wait...");
+	}
+	M_DrawChoices (cbx, 172 - count * 12, labels, count, &m_servermod_cursor);
+	{
+		const char *line = M_PromptLine ("select", "cancel");
+		M_Print (cbx, (320 - (int)strlen (line) * CHARACTER_SIZE) / 2, 188, line);
+	}
 }
 
 static void M_ServerModDownload_Draw (cb_context_t *cbx)
@@ -7205,6 +7402,11 @@ static void M_ServerModDownload_Draw (cb_context_t *cbx)
 		return;
 	}
 
+	if (M_ServerMod_HasChoices (&info))
+	{
+		M_ServerMod_DrawTransfer (cbx, &info);
+		return;
+	}
 	prompt = info.phase == CL_SERVERMOD_PROMPT && !m_servermod_accept_sent;
 	M_DrawTransPic (cbx, 16, 4, Draw_CachePic ("gfx/qplaque.lmp"));
 	M_PrintWhite (cbx, 112, 8, "SERVER ADD-ON");
@@ -7247,6 +7449,9 @@ static void M_ServerModDownload_Draw (cb_context_t *cbx)
 
 		switch (info.phase)
 		{
+		case CL_SERVERMOD_VERSION:
+		case CL_SERVERMOD_TRANSFER:
+			break;
 		case CL_SERVERMOD_CHECKING:
 			M_PrintWhite (cbx, 24, y, "Checking the add-on catalogue...");
 			y += CHARACTER_SIZE;
@@ -7286,6 +7491,7 @@ static void M_ServerModDownload_Draw (cb_context_t *cbx)
 			q_snprintf (detail, sizeof (detail), "Download: %d%% (%.0f/%.0f bytes)",
 				percent, progress, total);
 			y = M_ServerMod_PrintWrapped (cbx, 24, y, detail);
+			M_DrawProgressBar (cbx, 24, y + 4, 272, progress / total);
 		}
 
 		action_y = 160;
@@ -7307,6 +7513,39 @@ static void M_ServerModDownload_ReturnToMain (void)
 	M_Menu_Main_f ();
 }
 
+static void M_ServerMod_Choose (const cl_servermod_info_t *info)
+{
+	const char		  *labels[3];
+	servermod_choice_t choices[3];
+	const int		   count = M_ServerMod_Choices (info, labels, choices);
+
+	/* The press that started the connection may still be on its way. */
+	if (realtime - m_servermod_opened < 0.4)
+		return;
+	S_LocalSound ("misc/menu2.wav");
+	switch (choices[CLAMP (0, m_servermod_cursor, count - 1)])
+	{
+	case SERVERMOD_UPDATE:
+	{
+		char server[MAX_OSPATH];
+		q_strlcpy (server, CL_JoiningServer (), sizeof (server));
+		CL_ServerModDownload_Cancel ();
+		M_Menu_Update_f ();
+		q_strlcpy (m_update_server, server, sizeof (m_update_server));
+		GameUpdate_Install ();
+		break;
+	}
+	case SERVERMOD_JOIN:
+		m_servermod_cursor = 0;
+		m_servermod_opened = realtime;
+		CL_ServerModDownload_JoinAnyway ();
+		break;
+	case SERVERMOD_CANCEL:
+		M_ServerModDownload_ReturnToMain ();
+		break;
+	}
+}
+
 static void M_ServerModDownload_Key (int key)
 {
 	cl_servermod_info_t info;
@@ -7315,6 +7554,31 @@ static void M_ServerModDownload_Key (int key)
 	{
 		M_Menu_Main_f ();
 		return;
+	}
+	if (M_ServerMod_HasChoices (&info))
+	{
+		const char		  *labels[3];
+		servermod_choice_t choices[3];
+		const int		   count = M_ServerMod_Choices (&info, labels, choices);
+		switch (key)
+		{
+		case K_UPARROW:
+		case K_MWHEELUP:
+			S_LocalSound ("misc/menu1.wav");
+			m_servermod_cursor = (m_servermod_cursor + count - 1) % count;
+			return;
+		case K_DOWNARROW:
+		case K_MWHEELDOWN:
+			S_LocalSound ("misc/menu1.wav");
+			m_servermod_cursor = (m_servermod_cursor + 1) % count;
+			return;
+		case K_MOUSE1:
+		case K_ENTER:
+		case K_KP_ENTER:
+		case K_ABUTTON:
+			M_ServerMod_Choose (&info);
+			return;
+		}
 	}
 
 	switch (key)
@@ -7357,6 +7621,171 @@ static void M_ServerModDownload_Key (int key)
 		else
 			M_ServerModDownload_ReturnToMain ();
 		return;
+	}
+}
+
+//=============================================================================
+/* GAME UPDATE */
+
+typedef enum
+{
+	UPDATE_INSTALL,
+	UPDATE_RESTART,
+	UPDATE_CHECK,
+	UPDATE_PAGE,
+	UPDATE_CANCEL,
+	UPDATE_AUTOMATIC,
+	UPDATE_BACK
+} update_choice_t;
+
+static int m_update_cursor;
+
+static void M_Menu_Update_f (void)
+{
+	M_MenuChanged ();
+	IN_DeactivateForMenu ();
+	key_dest = key_menu;
+	m_state = m_update;
+	m_entersound = true;
+	m_update_cursor = 0;
+	m_update_server[0] = 0;
+	GameUpdate_Check (false);
+}
+
+static int M_Update_Choices (const game_update_info_t *info, const char *labels[5], update_choice_t choices[5])
+{
+	int count = 0;
+#define ADD(choice, label) (labels[count] = (label), choices[count++] = (choice))
+	switch (info->state)
+	{
+	case GAME_UPDATE_AVAILABLE:
+		ADD (UPDATE_INSTALL, "Download and install");
+		break;
+	case GAME_UPDATE_READY:
+		ADD (UPDATE_RESTART, m_update_server[0] ? "Restart and join the server" : "Restart now");
+		break;
+	case GAME_UPDATE_CHECKING:
+	case GAME_UPDATE_DOWNLOADING:
+		ADD (UPDATE_CANCEL, "Cancel");
+		break;
+	case GAME_UPDATE_INSTALLING:
+		break;
+	default:
+		ADD (UPDATE_CHECK, "Check now");
+		break;
+	}
+	if (info->state == GAME_UPDATE_AVAILABLE || info->state == GAME_UPDATE_ERROR)
+		ADD (UPDATE_PAGE, "Open the download page");
+	ADD (UPDATE_AUTOMATIC, cl_updatecheck.value ? "Check automatically: on" : "Check automatically: off");
+	ADD (UPDATE_BACK, info->state == GAME_UPDATE_READY ? "Later" : "Back");
+#undef ADD
+	return count;
+}
+
+static void M_Update_Draw (cb_context_t *cbx)
+{
+	game_update_info_t info;
+	const char		  *labels[5];
+	update_choice_t	   choices[5];
+	char			   done[24], total[24];
+	int				   count, y = 36;
+
+	GameUpdate_GetInfo (&info);
+	count = M_Update_Choices (&info, labels, choices);
+	M_DrawTransPic (cbx, 16, 4, Draw_CachePic ("gfx/qplaque.lmp"));
+	M_PrintWhite (cbx, 116, 8, "GAME UPDATE");
+	M_DrawTextBox (cbx, 8, 24, 36, 18);
+	M_PrintWhite (cbx, 24, y, va ("Installed version:  %s", QSVR_VERSION));
+	M_PrintWhite (cbx, 24, y + 10, va ("Latest release:     %s", info.latest[0] ? info.latest : "unknown"));
+	y += 28;
+	switch (info.state)
+	{
+	case GAME_UPDATE_AVAILABLE:
+		M_ServerMod_PrintWrapped (cbx, 24, y, "A newer version can be installed. Your settings, saves and mods are kept.");
+		break;
+	case GAME_UPDATE_DOWNLOADING:
+		if (info.bytes_total)
+		{
+			const double fraction = (double)info.bytes_done / (double)info.bytes_total;
+			M_PrintWhite (cbx, 24, y, "Downloading from GitHub...");
+			M_DrawProgressBar (cbx, 24, y + 14, 272, fraction);
+			M_PrintWhite (cbx, 24, y + 28, va ("%3d%%  %s of %s", (int)(fraction * 100.0),
+				M_FormatSize ((double)info.bytes_done, done, sizeof (done)), M_FormatSize ((double)info.bytes_total, total, sizeof (total))));
+		}
+		break;
+	case GAME_UPDATE_READY:
+		M_ServerMod_PrintWrapped (cbx, 24, y, va ("Version %s is installed. It is used from the next start of the game.", info.latest));
+		break;
+	default:
+		M_ServerMod_PrintWrapped (cbx, 24, y, info.message);
+		break;
+	}
+	M_DrawChoices (cbx, 172 - count * 12, labels, count, &m_update_cursor);
+	{
+		const char *line = M_PromptLine ("select", "back");
+		M_Print (cbx, (320 - (int)strlen (line) * CHARACTER_SIZE) / 2, 188, line);
+	}
+}
+
+static void M_Update_Key (int key)
+{
+	game_update_info_t info;
+	const char		  *labels[5];
+	update_choice_t	   choices[5];
+	int				   count;
+
+	GameUpdate_GetInfo (&info);
+	count = M_Update_Choices (&info, labels, choices);
+	m_update_cursor = CLAMP (0, m_update_cursor, count - 1);
+	switch (key)
+	{
+	case K_MOUSE2:
+	case K_ESCAPE:
+	case K_BBUTTON:
+		M_Menu_Options_f ();
+		return;
+	case K_UPARROW:
+	case K_MWHEELUP:
+		S_LocalSound ("misc/menu1.wav");
+		m_update_cursor = (m_update_cursor + count - 1) % count;
+		return;
+	case K_DOWNARROW:
+	case K_MWHEELDOWN:
+		S_LocalSound ("misc/menu1.wav");
+		m_update_cursor = (m_update_cursor + 1) % count;
+		return;
+	case K_MOUSE1:
+	case K_ENTER:
+	case K_KP_ENTER:
+	case K_ABUTTON:
+		break;
+	default:
+		return;
+	}
+	S_LocalSound ("misc/menu2.wav");
+	switch (choices[m_update_cursor])
+	{
+	case UPDATE_INSTALL:
+		GameUpdate_Install ();
+		break;
+	case UPDATE_RESTART:
+		Cbuf_AddText (m_update_server[0] ? va ("game_update restart \"%s\"\n", m_update_server) : "game_update restart\n");
+		break;
+	case UPDATE_CHECK:
+		GameUpdate_Check (true);
+		break;
+	case UPDATE_PAGE:
+		GameUpdate_OpenReleasePage ();
+		break;
+	case UPDATE_CANCEL:
+		GameUpdate_Cancel ();
+		break;
+	case UPDATE_AUTOMATIC:
+		Cvar_SetValueQuick (&cl_updatecheck, !cl_updatecheck.value);
+		break;
+	case UPDATE_BACK:
+		M_Menu_Options_f ();
+		break;
 	}
 }
 
@@ -9604,6 +10033,10 @@ void M_Draw (cb_context_t *cbx)
 		M_Mods_Draw (cbx);
 		break;
 
+	case m_update:
+		M_Update_Draw (cbx);
+		break;
+
 	case m_servermod:
 		M_ServerModDownload_Draw (cbx);
 		break;
@@ -9781,6 +10214,10 @@ void M_Keydown (int key, qboolean repeat)
 
 	case m_mods:
 		M_Mods_Key (key);
+		break;
+
+	case m_update:
+		M_Update_Key (key);
 		break;
 
 	case m_servermod:

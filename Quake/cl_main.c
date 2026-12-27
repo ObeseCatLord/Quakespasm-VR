@@ -22,6 +22,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl_main.c  -- client main loop
 
 #include "quakedef.h"
+#include "mod_transfer.h"
+#include "game_update.h"
 #include "addon_catalog.h"
 #include "snd_spatial_world.h"
 #include "bgmusic.h"
@@ -88,6 +90,7 @@ typedef enum
 	cl_autoreconnect_idle,
 	cl_autoreconnect_wait_config,
 	cl_autoreconnect_discovering,
+	cl_autoreconnect_checking, /* asking the server about its mod and version */
 	cl_autoreconnect_connecting,
 	cl_autoreconnect_wait_signon
 } cl_autoreconnect_state_t;
@@ -112,6 +115,19 @@ typedef struct
 } cl_autoreconnect_t;
 
 static cl_autoreconnect_t cl_autoreconnect;
+
+/* What was learnt about the server before connecting, kept while the join
+ * passes through game switches and downloads. */
+#define CL_JOIN_CHECK_TIME 1.2 /* an older server never answers */
+static struct
+{
+	char	 host[MAX_OSPATH];	  /* as typed, for the recent server list */
+	qboolean checked;			  /* the next connection needs no check */
+	qboolean ignore_version;
+	double	 waiting_since;		  /* keeps short waits off the screen */
+	char	 overlay_game[MAX_QPATH];
+	char	 overlay[MAX_OSPATH]; /* the server's own copy of that mod */
+} cl_join;
 static char cl_last_connect_endpoint[MAX_OSPATH];
 static unsigned int cl_last_connect_legacy_qsvr;
 static qboolean cl_last_connect_valid;
@@ -621,6 +637,7 @@ qboolean CL_AutoReconnectPending (void)
 void CL_CancelAutoReconnect (void)
 {
 	NET_DatagramConnectCancel ();
+	ModTransfer_Cancel ();
 	CL_ServerModDownload_Cancel ();
 	cl_autoreconnect.state = cl_autoreconnect_idle;
 	cl_autoreconnect.next_attempt = 0.0;
@@ -682,9 +699,11 @@ static void CL_RememberRecentServer (const char *host)
 	int	 count, kept = 0;
 	/* Automatic reconnects use the numeric endpoint; keep the name typed.
 	 * An ordinary connect runs through the same states, marked direct. */
+	if (cl_join.host[0])
+		host = cl_join.host;
 	if (!host || !*host || !q_strcasecmp (host, "local") || strchr (host, ';') ||
 		strlen (host) >= sizeof (name) ||
-		(cl_autoreconnect.state != cl_autoreconnect_idle && !cl_autoreconnect.direct))
+		(cl_autoreconnect.state != cl_autoreconnect_idle && !cl_autoreconnect.direct && !cl_join.host[0]))
 		return;
 	/* Entries name their port unless it is the standard one, so that rejoining
 	 * does not depend on the port set at the time. */
@@ -759,6 +778,8 @@ static void CL_AttachConnection (const char *host, unsigned int legacy_qsvr,
 	cl_last_connect_valid = false;
 	cl_last_connect_legacy_qsvr = legacy_qsvr;
 	CL_RememberRecentServer (host);
+	cl_join.host[0] = 0;
+	cl_join.checked = false;
 	/* Keep the numeric control endpoint, including its port. Reverse DNS is
 	 * only a display name, and the accepted game socket may use another port. */
 	endpoint = !q_strcasecmp (host, "local") ? "local" :
@@ -772,8 +793,26 @@ static void CL_AttachConnection (const char *host, unsigned int legacy_qsvr,
 	}
 }
 
+static void CL_JoinPaths (const char *modname, char *paths, size_t size)
+{
+	if (!q_strcasecmp (modname, GAMENAME))
+		q_strlcpy (paths, GAMENAME, size);
+	else
+		q_snprintf (paths, size, "%s;%s", GAMENAME, modname);
+}
+
+/* The server's copy only applies to the mod it was made for. */
+static void CL_SwitchToServerGame (const char *modname)
+{
+	char paths[MAX_QPATH + sizeof (GAMENAME) + 2];
+	const qboolean overlay = cl_join.overlay[0] && !q_strcasecmp (modname, cl_join.overlay_game);
+
+	CL_JoinPaths (modname, paths, sizeof (paths));
+	COM_SwitchGameServerFiles (paths, overlay ? modname : "", overlay ? cl_join.overlay : "");
+}
+
 /* Transport selection shares the existing reconnect/signon owner. */
-static qboolean CL_StartRemoteConnection (void)
+static qboolean CL_OpenRemoteConnection (void)
 {
 	qboolean special;
 	struct qsocket_s *netcon = NET_ConnectSpecial (cl_autoreconnect.endpoint, &special);
@@ -793,6 +832,19 @@ static qboolean CL_StartRemoteConnection (void)
 	if (cl_autoreconnect.retry_interval <= 0.0)
 		cl_autoreconnect.deadline = realtime + CL_AUTO_RECONNECT_CONNECT_TIMEOUT;
 	return true;
+}
+
+/* Look at the server's mod and version first: a player then never holds a
+ * place on the server while downloading. Broker addresses have no such port. */
+static qboolean CL_StartRemoteConnection (void)
+{
+	if (!cl_join.checked && !strchr (cl_autoreconnect.endpoint, '/') &&
+		ModTransfer_Start (cl_autoreconnect.endpoint, "", CL_JOIN_CHECK_TIME))
+	{
+		cl_autoreconnect.state = cl_autoreconnect_checking;
+		return true;
+	}
+	return CL_OpenRemoteConnection ();
 }
 
 static qboolean CL_TryEstablishConnection (const char *host, unsigned int legacy_qsvr)
@@ -822,6 +874,7 @@ static qboolean CL_AutoReconnectTimed (void)
 
 static void CL_AutoReconnectRetryTimed (void)
 {
+	cl_join.checked = false;
 	NET_DatagramConnectCancel ();
 	if (cls.state == ca_connected && cls.signon != SIGNONS)
 		CL_Disconnect ();
@@ -839,12 +892,156 @@ static void CL_AutoReconnectTimedOut (void)
 	CL_AutoReconnectFinish (true);
 }
 
+qboolean CL_LeaveServerFiles (const char *command)
+{
+	char paths[MAX_OSPATH], again[MAX_OSPATH];
+
+	if (!COM_ServerFilesMounted ())
+		return false;
+	q_strlcpy (paths, COM_GetGameNames (true), sizeof (paths));
+	q_strlcpy (again, command ? command : "", sizeof (again));
+	Con_Printf ("Returning to your own copy of the mod.\n");
+	COM_SwitchGame (paths);
+	if (again[0])
+	{
+		Cbuf_AddText (again);
+		Cbuf_AddText ("\n");
+	}
+	return true;
+}
+
+const char *CL_JoiningServer (void)
+{
+	return cl_join.host[0] ? cl_join.host :
+		cl_servermod_download.active ? cl_servermod_download.endpoint : cl_autoreconnect.endpoint;
+}
+
+/* The check goes on behind the download screen, which owns the join from here. */
+static void CL_ShowServerTransfer (cl_servermod_phase_t phase, const char *game,
+	const char *endpoint, unsigned int legacy_qsvr)
+{
+	memset (&cl_servermod_download, 0, sizeof (cl_servermod_download));
+	cl_servermod_download.active = true;
+	cl_servermod_download.info.phase = phase;
+	q_strlcpy (cl_servermod_download.info.game, game, sizeof (cl_servermod_download.info.game));
+	q_strlcpy (cl_servermod_download.endpoint, endpoint, sizeof (cl_servermod_download.endpoint));
+	cl_servermod_download.legacy_qsvr = legacy_qsvr;
+	cl_autoreconnect.state = cl_autoreconnect_idle;
+	cl_autoreconnect.direct = false;
+	m_return_onerror = false;
+	SCR_EndLoadingPlaque ();
+	M_Menu_ServerModDownload_f ();
+}
+
+static qboolean CL_ServerIsNewer (const modtransfer_info_t *info)
+{
+	return info->server_version[0] && !cl_join.ignore_version &&
+		GameUpdate_CompareVersions (info->server_version, QSVR_VERSION) > 0;
+}
+
+static void CL_UseTransferResult (const modtransfer_info_t *info)
+{
+	cl_join.overlay[0] = cl_join.overlay_game[0] = 0;
+	if (info->result == MODTRANSFER_SERVER_COPY)
+	{
+		q_strlcpy (cl_join.overlay_game, info->game, sizeof (cl_join.overlay_game));
+		q_strlcpy (cl_join.overlay, info->overlay, sizeof (cl_join.overlay));
+	}
+}
+
+static qboolean CL_StartAutoReconnect (const char *modname,
+	const char *endpoint, unsigned int legacy_qsvr);
+
+static void CL_JoinCheckFrame (void)
+{
+	const qboolean timed = CL_AutoReconnectTimed ();
+	modtransfer_info_t info;
+
+	ModTransfer_GetInfo (&info);
+	if (info.state == MODTRANSFER_CHECKING)
+		return;
+	if (CL_ServerIsNewer (&info))
+	{
+		char version[24];
+		q_strlcpy (version, info.server_version, sizeof (version));
+		Con_Warning ("The server runs Quakespasm VR %s; this is %s.\n", version, QSVR_VERSION);
+		CL_ShowServerTransfer (CL_SERVERMOD_VERSION, info.game, cl_autoreconnect.endpoint, cl_autoreconnect.legacy_qsvr);
+		q_strlcpy (cl_servermod_download.info.server_version, version, sizeof (cl_servermod_download.info.server_version));
+		GameUpdate_Check (false);
+		return;
+	}
+	if (timed && info.game[0] && q_strcasecmp (info.game, cl_autoreconnect.modname) && !COM_GameDirMatches (info.game))
+	{
+		/* The switch it announced has not happened yet. */
+		ModTransfer_Cancel ();
+		CL_AutoReconnectRetryTimed ();
+		return;
+	}
+	if (info.state == MODTRANSFER_WAITING)
+	{
+		if (cl_join.waiting_since <= 0)
+			cl_join.waiting_since = realtime;
+		if (realtime - cl_join.waiting_since < 2.0)
+			return;
+	}
+	if (info.state != MODTRANSFER_FINISHED)
+	{
+		CL_ShowServerTransfer (CL_SERVERMOD_TRANSFER, info.game, cl_autoreconnect.endpoint, cl_autoreconnect.legacy_qsvr);
+		return;
+	}
+	ModTransfer_Cancel ();
+	if (info.result == MODTRANSFER_ERROR)
+		Con_Warning ("Could not compare the mod with the server's: %s\n", info.message);
+	cl_join.checked = true;
+	CL_UseTransferResult (&info);
+	if (info.result == MODTRANSFER_MATCH || info.result == MODTRANSFER_SERVER_COPY)
+	{
+		const qboolean overlay = info.result == MODTRANSFER_SERVER_COPY;
+		if (!COM_GameDirMatches (info.game) || overlay || COM_ServerFilesMounted ())
+		{
+			if (timed)
+			{
+				/* Same files already in use: this only starts the connection. */
+				cl_autoreconnect.state = cl_autoreconnect_wait_config;
+				cl_autoreconnect.switch_pending = true;
+				return;
+			}
+			Modlist_Init ();
+			if (CL_FindInstalledServerGame (info.game))
+			{
+				cl_autoreconnect.state = cl_autoreconnect_idle;
+				cl_autoreconnect.direct = false;
+				if (CL_StartAutoReconnect (CL_FindInstalledServerGame (info.game), cl_autoreconnect.endpoint, cl_autoreconnect.legacy_qsvr))
+					return;
+				CL_AutoReconnectFinish (true);
+				return;
+			}
+		}
+	}
+	if (!CL_OpenRemoteConnection ())
+	{
+		if (timed)
+		{
+			CL_AutoReconnectRetryTimed ();
+			return;
+		}
+		CL_DirectConnectFailure ("Could not start connection");
+		CL_AutoReconnectFinish (true);
+	}
+}
+
 void CL_AutoReconnectFrame (void)
 {
 	qboolean timed;
 
 	if (cl_autoreconnect.state == cl_autoreconnect_idle)
+	{
+		/* Back to the player's own files once the server is left. */
+		if (COM_ServerFilesMounted () && cls.state == ca_disconnected && !sv.active &&
+			!cl_servermod_download.active && !cls.demoplayback && !cmd_text.cursize)
+			CL_LeaveServerFiles (NULL);
 		return;
+	}
 	if (cl_autoreconnect.direct && cls.state == ca_dedicated)
 	{
 		CL_CancelAutoReconnect ();
@@ -878,14 +1075,8 @@ void CL_AutoReconnectFrame (void)
 		}
 		if (timed && cl_autoreconnect.switch_pending)
 		{
-			char paths[MAX_QPATH + sizeof (GAMENAME) + 2];
-
 			cl_autoreconnect.switch_pending = false;
-			if (!q_strcasecmp (cl_autoreconnect.modname, GAMENAME))
-				q_strlcpy (paths, GAMENAME, sizeof (paths));
-			else
-				q_snprintf (paths, sizeof (paths), "%s;%s", GAMENAME, cl_autoreconnect.modname);
-			COM_SwitchGame (paths);
+			CL_SwitchToServerGame (cl_autoreconnect.modname);
 			cl_autoreconnect.next_attempt = q_max (cl_autoreconnect.next_attempt,
 				realtime + 0.25);
 			return;
@@ -957,6 +1148,11 @@ void CL_AutoReconnectFrame (void)
 			return;
 		}
 	}
+	if (cl_autoreconnect.state == cl_autoreconnect_checking)
+	{
+		CL_JoinCheckFrame ();
+		return;
+	}
 	if (cl_autoreconnect.state == cl_autoreconnect_connecting)
 	{
 		net_connect_result_t result;
@@ -1018,8 +1214,6 @@ void CL_AutoReconnectFrame (void)
 static qboolean CL_StartAutoReconnect (const char *modname,
 	const char *endpoint, unsigned int legacy_qsvr)
 {
-	char paths[MAX_QPATH + sizeof (GAMENAME) + 2];
-
 	if (!modname || !*modname || !endpoint || !*endpoint ||
 		(legacy_qsvr && legacy_qsvr != QSVR_PROTOCOL_PINNED) ||
 		cl_autoreconnect.state != cl_autoreconnect_idle)
@@ -1034,16 +1228,12 @@ static qboolean CL_StartAutoReconnect (const char *modname,
 	cl_autoreconnect.retry_interval = 0.0;
 	cl_autoreconnect.switch_pending = false;
 
-	if (!q_strcasecmp (modname, GAMENAME))
-		q_strlcpy (paths, GAMENAME, sizeof (paths));
-	else
-		q_snprintf (paths, sizeof (paths), "%s;%s", GAMENAME, modname);
 	Con_Printf ("Server requires game %s; switching and reconnecting to %s.\n",
 		modname, cl_autoreconnect.endpoint);
 	/* The original connect command may have frozen screen updates for loading.
 	 * A frame-driven reconnect must keep rendering and input responsive. */
 	SCR_EndLoadingPlaque ();
-	COM_SwitchGame (paths);
+	CL_SwitchToServerGame (modname);
 	return true;
 }
 
@@ -1052,7 +1242,7 @@ static void CL_AutoReconnectGame_f (void)
 	const char *game, *server;
 	double delay, retry_interval, timeout;
 	unsigned int legacy_qsvr = 0;
-	qboolean same_game;
+	qboolean same_game, missing;
 
 	if (cmd_source != src_command)
 		return;
@@ -1087,7 +1277,8 @@ static void CL_AutoReconnectGame_f (void)
 		Con_Printf ("Auto reconnect: invalid server address \"%s\"\n", server);
 		return;
 	}
-	if (!COM_GameDirExists (game))
+	missing = !COM_GameDirExists (game);
+	if (missing && !cl_allowdownload.value)
 	{
 		Con_Printf ("Auto reconnect: missing game directory \"%s\"\n", game);
 		return;
@@ -1115,6 +1306,24 @@ static void CL_AutoReconnectGame_f (void)
 		legacy_qsvr = cl_last_connect_legacy_qsvr;
 
 	CL_CancelAutoReconnect ();
+	memset (&cl_join, 0, sizeof (cl_join));
+	cl_join.ignore_version = true; /* already accepted when joining */
+	if (missing)
+	{
+		char endpoint[MAX_OSPATH], name[MAX_QPATH];
+		q_strlcpy (endpoint, server, sizeof (endpoint));
+		q_strlcpy (name, game, sizeof (name));
+		cls.demonum = -1;
+		CL_Disconnect ();
+		SCR_EndLoadingPlaque ();
+		if (!ModTransfer_Start (endpoint, name, timeout))
+		{
+			Con_Printf ("Auto reconnect: missing game directory \"%s\"\n", name);
+			return;
+		}
+		CL_ShowServerTransfer (CL_SERVERMOD_TRANSFER, name, endpoint, legacy_qsvr);
+		return;
+	}
 	cl_autoreconnect.state = cl_autoreconnect_wait_config;
 	q_strlcpy (cl_autoreconnect.endpoint, server, sizeof (cl_autoreconnect.endpoint));
 	q_strlcpy (cl_autoreconnect.modname, game, sizeof (cl_autoreconnect.modname));
@@ -1157,6 +1366,8 @@ qboolean CL_MaybeSwitchServerGame (const char *modname)
 static void CL_ServerModDownload_Error (const char *message)
 {
 	SCR_EndLoadingPlaque ();
+	Modlist_Init ();
+	cl_servermod_download.info.own_copy = CL_FindInstalledServerGame (cl_servermod_download.info.game) != NULL;
 	cl_servermod_download.info.phase = CL_SERVERMOD_ERROR;
 	q_strlcpy (cl_servermod_download.info.message,
 		message && *message ? message : "Add-on operation failed",
@@ -1224,6 +1435,21 @@ qboolean CL_ServerModDownload_Begin (const char *gamedir)
 		return true;
 	}
 
+	/* The server itself is the best source; the check before connecting may
+	 * have been lost on the way. Otherwise try the public catalogue. */
+	if (cl_allowdownload.value && !strchr (cl_last_connect_endpoint, '/'))
+	{
+		char endpoint[MAX_OSPATH], name[MAX_QPATH];
+		q_strlcpy (endpoint, cl_last_connect_endpoint, sizeof (endpoint));
+		q_strlcpy (name, gamedir, sizeof (name));
+		CL_Disconnect ();
+		if (ModTransfer_Start (endpoint, name, 3.0))
+		{
+			CL_ShowServerTransfer (CL_SERVERMOD_TRANSFER, name, endpoint, cl_last_connect_legacy_qsvr);
+			return true;
+		}
+	}
+
 	memset (&cl_servermod_download, 0, sizeof (cl_servermod_download));
 	cl_servermod_download.active = true;
 	cl_servermod_download.info.phase = CL_SERVERMOD_CHECKING;
@@ -1257,9 +1483,100 @@ void CL_ServerModDownload_Cancel (void)
 		return;
 	if (cl_servermod_download.catalogue_operation_id)
 		AddonCatalog_CancelOperation (cl_servermod_download.catalogue_operation_id);
+	ModTransfer_Cancel ();
 	cl_servermod_download.active = false;
 	cl_servermod_download.catalogue_operation_id = 0;
 	M_ServerModDownload_Close ();
+}
+
+/* Connect with the files that are in use now. */
+static void CL_ServerModDownload_Connect (void)
+{
+	char endpoint[MAX_OSPATH];
+	const unsigned int legacy_qsvr = cl_servermod_download.legacy_qsvr;
+
+	q_strlcpy (endpoint, cl_servermod_download.endpoint, sizeof (endpoint));
+	cl_servermod_download.active = false;
+	M_ServerModDownload_Close ();
+	memset (&cl_autoreconnect, 0, sizeof (cl_autoreconnect));
+	cl_autoreconnect.legacy_qsvr = cls.legacy_qsvr = legacy_qsvr;
+	cl_autoreconnect.direct = true;
+	q_strlcpy (cl_autoreconnect.endpoint, endpoint, sizeof (cl_autoreconnect.endpoint));
+	q_strlcpy (cl_autoreconnect.modname, COM_SkipPath (com_gamedir), sizeof (cl_autoreconnect.modname));
+	if (!CL_StartRemoteConnection ())
+		CL_AutoReconnectFinish (true);
+}
+
+void CL_ServerModDownload_JoinAnyway (void)
+{
+	const char *installed;
+
+	if (!cl_servermod_download.active)
+		return;
+	if (cl_servermod_download.info.phase == CL_SERVERMOD_VERSION)
+	{
+		/* The comparison kept going; pick it up where it is. */
+		cl_join.ignore_version = true;
+		cl_servermod_download.info.phase = CL_SERVERMOD_TRANSFER;
+		return;
+	}
+	Modlist_Init ();
+	installed = CL_FindInstalledServerGame (cl_servermod_download.info.game);
+	if (!installed)
+		return;
+	ModTransfer_Cancel ();
+	cl_join.overlay[0] = 0;
+	cl_join.checked = true;
+	CL_ServerModDownload_Resume (installed);
+}
+
+static void CL_ServerModDownload_TransferFrame (void)
+{
+	modtransfer_info_t info;
+
+	ModTransfer_GetInfo (&info);
+	if (info.game[0] && info.state != MODTRANSFER_CHECKING && info.state != MODTRANSFER_WAITING)
+		q_strlcpy (cl_servermod_download.info.game, info.game, sizeof (cl_servermod_download.info.game));
+	cl_servermod_download.info.own_copy = info.installed;
+	if (info.state == MODTRANSFER_NEEDED)
+	{
+		Con_Printf (info.installed ?
+			"The installed %s differs from the server's; fetching the server's files.\n" :
+			"Downloading %s from the server.\n", info.game);
+		ModTransfer_Proceed ();
+	}
+	if (info.state != MODTRANSFER_FINISHED)
+		return;
+	ModTransfer_Cancel ();
+	switch (info.result)
+	{
+	case MODTRANSFER_ERROR:
+		CL_ServerModDownload_Error (info.message);
+		return;
+	case MODTRANSFER_MATCH:
+	case MODTRANSFER_INSTALLED:
+	case MODTRANSFER_SERVER_COPY:
+		CL_UseTransferResult (&info);
+		cl_join.checked = true;
+		CL_ServerModDownload_Resume (info.game);
+		return;
+	default:
+		break;
+	}
+	/* Nothing to be had from the server. */
+	cl_join.checked = true;
+	Modlist_Init ();
+	if (!cl_servermod_download.info.game[0] || !q_strcasecmp (cl_servermod_download.info.game, GAMENAME))
+		CL_ServerModDownload_Connect ();
+	else if (CL_FindInstalledServerGame (cl_servermod_download.info.game))
+		CL_ServerModDownload_Resume (CL_FindInstalledServerGame (cl_servermod_download.info.game));
+	else
+	{
+		cl_servermod_download.info.phase = CL_SERVERMOD_CHECKING;
+		cl_servermod_download.deadline = realtime + CL_SERVERMOD_OPERATION_TIMEOUT;
+		q_strlcpy (cl_servermod_download.info.message, "Checking the add-on catalogue...",
+			sizeof (cl_servermod_download.info.message));
+	}
 }
 
 void CL_ServerModDownload_Accept (void)
@@ -1315,6 +1632,13 @@ void CL_ServerModDownload_Frame (void)
 
 	if (!cl_servermod_download.active)
 		return;
+	if (cl_servermod_download.info.phase == CL_SERVERMOD_VERSION)
+		return;
+	if (cl_servermod_download.info.phase == CL_SERVERMOD_TRANSFER)
+	{
+		CL_ServerModDownload_TransferFrame ();
+		return;
+	}
 	AddonCatalog_Poll ();
 	state = AddonCatalog_State ();
 
@@ -1453,6 +1777,8 @@ void CL_EstablishConnection (const char *host, unsigned int legacy_qsvr)
 	q_strlcpy (endpoint, host ? host : "", sizeof (endpoint));
 	CL_CancelAutoReconnect ();
 	cl_last_connect_valid = false;
+	memset (&cl_join, 0, sizeof (cl_join));
+	q_strlcpy (cl_join.host, endpoint, sizeof (cl_join.host));
 	if (!q_strcasecmp (endpoint, "local"))
 	{
 		if (!CL_TryEstablishConnection (endpoint, legacy_qsvr))

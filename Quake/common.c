@@ -2506,10 +2506,11 @@ done:
 COM_AddBaseDir
 
 Registers a content root; game directories are looked up in all roots,
-with later-added roots taking precedence over earlier ones
+with later-added roots taking precedence over earlier ones. A root's mods
+folder is a root of its own just below it, so mods need not lie beside id1.
 =================
 */
-void COM_AddBaseDir (const char *dir)
+static void COM_AddContentRoot (const char *dir)
 {
 	int i;
 	for (i = 0; i < com_numbasedirs; i++)
@@ -2518,6 +2519,23 @@ void COM_AddBaseDir (const char *dir)
 	if (com_numbasedirs == MAX_BASEDIRS)
 		Sys_Error ("COM_AddBaseDir: too many base directories");
 	q_strlcpy (com_basedirs[com_numbasedirs++], dir, sizeof (com_basedirs[0]));
+}
+
+void COM_AddBaseDir (const char *dir)
+{
+	char mods[MAX_OSPATH];
+
+	if ((size_t)q_snprintf (mods, sizeof (mods), "%s/" COM_MODS_FOLDER, dir) < sizeof (mods))
+		COM_AddContentRoot (mods);
+	COM_AddContentRoot (dir);
+}
+
+/* Whether a root is the mods folder of the one after it. */
+static qboolean COM_IsModsRoot (int root)
+{
+	const size_t length = root + 1 < com_numbasedirs ? strlen (com_basedirs[root + 1]) : 0;
+	return length && !strncmp (com_basedirs[root], com_basedirs[root + 1], length) &&
+		!strcmp (com_basedirs[root] + length, "/" COM_MODS_FOLDER);
 }
 
 searchpath_t *com_searchpaths;
@@ -3322,7 +3340,18 @@ static qboolean COM_FindNumberedPack (const char *directory, int number,
 COM_AddGameDirectory -- johnfitz -- modified based on topaz's tutorial
 =================
 */
-static void COM_AddGameDirectoryRoot (const char *base, const char *dir, unsigned int path_id, qboolean add_embedded)
+/* A server's own copy of a mod, searched before the installed one while playing
+ * on that server. Nothing is ever written to it. */
+static char com_serverfiles_game[MAX_QPATH];
+static char com_serverfiles_wanted[MAX_OSPATH];
+static char com_serverfiles_mounted[MAX_OSPATH];
+
+qboolean COM_ServerFilesMounted (void)
+{
+	return com_serverfiles_mounted[0] != 0;
+}
+
+static void COM_AddGameDirectoryRoot (const char *folder, const char *dir, unsigned int path_id, qboolean add_embedded)
 {
 	int			  i, packhandle;
 	qfilesize_t	  packfilesize;
@@ -3331,7 +3360,7 @@ static void COM_AddGameDirectoryRoot (const char *base, const char *dir, unsigne
 	char		  pakfile[MAX_OSPATH];
 	static byte	 *vkquake_pak_extracted;
 
-	q_strlcpy (com_gamedir, va ("%s/%s", base, dir), sizeof (com_gamedir));
+	q_strlcpy (com_gamedir, folder, sizeof (com_gamedir));
 
 	// add the directory to the search path
 	search = (searchpath_t *)Mem_Alloc (sizeof (searchpath_t));
@@ -3435,12 +3464,33 @@ static void COM_AddGameDirectory (const char *dir)
 		qboolean is_main = !q_strcasecmp (com_basedirs[i], com_basedir);
 		qboolean is_user = (host_parms->userdir != host_parms->basedir) && !q_strcasecmp (com_basedirs[i], host_parms->userdir);
 
+		if (COM_IsModsRoot (i) && !q_strcasecmp (dir, GAMENAME))
+			continue;
+		/* A mod living in the mods folder keeps its saves and settings there,
+		 * unless a folder with its name already exists beside id1. */
+		if (i > 0 && COM_IsModsRoot (i - 1) && q_strcasecmp (dir, GAMENAME))
+		{
+			q_snprintf (path, sizeof (path), "%s/%s", com_basedirs[i - 1], dir);
+			if (Sys_FileType (path) == FS_ENT_DIRECTORY &&
+				Sys_FileType (va ("%s/%s", com_basedirs[i], dir)) != FS_ENT_DIRECTORY)
+				continue;
+		}
 		q_snprintf (path, sizeof (path), "%s/%s", com_basedirs[i], dir);
 		if (is_user)
 			Sys_mkdir (path);
 		else if (!is_main && Sys_FileType (path) != FS_ENT_DIRECTORY)
 			continue;
-		COM_AddGameDirectoryRoot (com_basedirs[i], dir, path_id, is_main);
+		COM_AddGameDirectoryRoot (path, dir, path_id, is_main);
+	}
+	if (com_serverfiles_wanted[0] && !q_strcasecmp (dir, com_serverfiles_game) &&
+		Sys_FileType (com_serverfiles_wanted) == FS_ENT_DIRECTORY)
+	{
+		/* Configs, saves and screenshots still belong to the player's folder. */
+		char own[MAX_OSPATH];
+		q_strlcpy (own, com_gamedir, sizeof (own));
+		COM_AddGameDirectoryRoot (com_serverfiles_wanted, dir, path_id, false);
+		q_strlcpy (com_gamedir, own, sizeof (com_gamedir));
+		q_strlcpy (com_serverfiles_mounted, com_serverfiles_wanted, sizeof (com_serverfiles_mounted));
 	}
 }
 
@@ -3449,6 +3499,7 @@ void COM_ResetGameDirectories (const char *newdirs)
 	char		 *newgamedirs = q_strdup (newdirs);
 	char		 *newpath, *path;
 	searchpath_t *search;
+	com_serverfiles_mounted[0] = 0;
 	// Kill the extra game if it is loaded
 	while (com_searchpaths != com_base_searchpaths)
 	{
@@ -3562,7 +3613,16 @@ qboolean COM_IsSafeServerAddress (const char *server)
 //==============================================================================
 void COM_SwitchGame (const char *paths)
 {
-	if (!q_strcasecmp (paths, COM_GetGameNames (true)))
+	COM_SwitchGameServerFiles (paths, "", "");
+}
+
+void COM_SwitchGameServerFiles (const char *paths, const char *game, const char *folder)
+{
+	const qboolean same_files = !strcmp (folder, com_serverfiles_mounted);
+
+	q_strlcpy (com_serverfiles_game, game, sizeof (com_serverfiles_game));
+	q_strlcpy (com_serverfiles_wanted, folder, sizeof (com_serverfiles_wanted));
+	if (same_files && !q_strcasecmp (paths, COM_GetGameNames (true)))
 	{
 		Con_Printf ("\"game\" is already \"%s\"\n", COM_GetGameNames (true));
 		return;
@@ -3810,6 +3870,15 @@ command history. This is com_basedir in portable mode and userdir otherwise.
 const char *COM_GetWriteRoot (void)
 {
 	return host_parms->userdir == host_parms->basedir ? com_basedir : host_parms->userdir;
+}
+
+/* Where downloaded mods go; creates the folder. */
+qboolean COM_GetModsRoot (char *path, size_t size)
+{
+	if ((size_t)q_snprintf (path, size, "%s/" COM_MODS_FOLDER, COM_GetWriteRoot ()) >= size)
+		return false;
+	Sys_mkdir (path);
+	return Sys_FileType (path) == FS_ENT_DIRECTORY;
 }
 
 qboolean COM_GameDirExists (const char *dir)

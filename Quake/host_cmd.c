@@ -1636,6 +1636,9 @@ static void Host_Map_f (void)
 	if (cmd_source != src_command)
 		return;
 
+	if (cls.state != ca_dedicated && CL_LeaveServerFiles (va ("%s %s", Cmd_Argv (0), Cmd_Args ())))
+		return;
+
 	cls.demonum = -1; // stop demo loop in case this fails
 
 	/* Starting a local game abandons any reconnect a server ordered (save
@@ -3372,6 +3375,8 @@ static void Host_Loadgame_f (void)
 		Con_Printf ("%s <savename> : load a game\n", Cmd_Argv (0));
 		return;
 	}
+	if (cls.state != ca_dedicated && CL_LeaveServerFiles (va ("%s %s", Cmd_Argv (0), Cmd_Args ())))
+		return;
 	Host_SavegameDrain ();
 
 	if (strstr (Cmd_Argv (1), ".."))
@@ -5744,6 +5749,9 @@ static void Host_Startdemos_f (void)
 	for (i = 1; i < c + 1; i++)
 		q_strlcpy (cls.demos[i - 1], Cmd_Argv (i), sizeof (cls.demos[0]));
 
+	/* A game switch on the way to a server runs the mod's start-up script. */
+	if (CL_AutoReconnectPending ())
+		cls.demonum = -1;
 	if (!sv.active && cls.demonum != -1 && !cls.demoplayback)
 	{
 		cls.demonum = 0;

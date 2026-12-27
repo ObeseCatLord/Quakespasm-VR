@@ -32,6 +32,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "net_udp.h"
 #endif
 #include "net_dgrm.h"
+#include "mod_transfer.h"
 
 // these two macros are to make the code more readable
 #define sfunc net_landrivers[sock->landriver]
@@ -1918,6 +1919,7 @@ void Datagram_Listen (qboolean state)
 	qboolean   islistening = false;
 
 	Datagram_ClearQueuedPackets ();
+	ModTransfer_ServerForgetSockets ();
 #ifdef USE_ICE
 	/* Borrowed descriptors must be retired before Listen closes/rebinds them. */
 	NQICE_UnshareGameSockets ();
@@ -2185,6 +2187,8 @@ static void _Datagram_ServerControlPacket (sys_socket_t acceptsock, struct qsock
 		qboolean full;
 		char	 cookie[128];
 
+		if (ModTransfer_ServerPacket ((ptrdiff_t)acceptsock, clientaddr, data, length))
+			return;
 		if (!sv_public.value)
 			return;
 		if (!Datagram_ParseInfoRequest (data + sizeof (int), length - sizeof (int), &full, cookie, sizeof (cookie)))

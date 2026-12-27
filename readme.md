@@ -21,11 +21,28 @@ on VR play, mod compatibility, and multiplayer.
 - VOIP and spatialized audio
 - Windows, Linux, and Steam Frame support
 - Mod downloader/browser
+- Mods download from the server when you join, with a progress bar
+- Updates from the options menu
 
 ## Installation
 
 Download your platform's archive from [Releases](https://github.com/ObeseCatLord/Quakespasm-VR/releases)
 Extract it
+
+### Mods
+
+Put a mod's folder beside `id1`, or in a `mods` folder beside it
+(`mods/<mod>/pak0.pak`). Both work the same everywhere: in the mods menu, with
+`-game <mod>` and on servers. If a mod is in both places, the one beside `id1`
+wins. Mods the game downloads go to `mods`.
+
+### Updating
+
+*Options > Game Update* shows whether GitHub has a newer release, installs it
+and restarts the game. The download is checked against the SHA-256 GitHub lists.
+Settings, saves and mods are kept. It works for a copy unpacked from a release
+archive; otherwise the page links to the download. `cl_updatecheck 0` turns off
+the check made when the options menu opens.
 
 ### Starting in VR
 
@@ -40,6 +57,31 @@ otherwise. The console shows why if it stays on the desktop.
 SteamVR and Meta Link need SteamVR or the Meta app set as the active OpenXR
 runtime in their settings.
 
+
+## Mods from the server
+
+When you join a server, the game compares the server's mod with yours before it
+connects. You take no player slot while downloading.
+
+- A mod you don't have is downloaded to `mods` and then joined.
+- If your copy differs, the server's version is stored separately and used only
+  on that server. Your own files don't change. You can also join with your own.
+- Canceling keeps what has arrived, and the next join continues from there.
+- A server running a newer version of the game shows a warning first, with the
+  choice to update, join anyway or cancel.
+
+Both sides can turn it off, in *Options > Game* or in the console:
+
+| Setting | Default | |
+| --- | --- | --- |
+| `cl_allowdownload` | `1` | Download mods from servers |
+| `sv_allowdownload` | `1` | Offer the running mod to players |
+| `sv_downloadrate` | `4096` | Upload limit in KB/s for all downloads together, `0` for none |
+
+Servers never offer Quake or its mission packs, programs, saves, or the
+`server.cfg` and `autoexec.cfg` files. Players need UDP access to the server's
+normal port only. Older servers and clients still work together with new ones,
+without downloads.
 
 ## Co-op Features
 

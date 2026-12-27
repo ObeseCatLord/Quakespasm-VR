@@ -27,6 +27,15 @@ fixtures=(
 	vr_openxr_math_fixture
 )
 
+# Talks to itself over loopback with real SDL threads, so it needs the library.
+libs=()
+if pkg-config --exists sdl3 2>/dev/null; then
+	fixtures+=(mod_transfer_fixture)
+	read -ra libs < <(pkg-config --libs sdl3)
+else
+	echo "skip mod_transfer_fixture (no SDL3 library)"
+fi
+
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 export HOME="$out" XDG_CONFIG_HOME="$out" SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy
@@ -35,7 +44,7 @@ unset DISPLAY WAYLAND_DISPLAY XR_RUNTIME_JSON
 failed=()
 for name in "${fixtures[@]}"; do
 	if ! gcc -std=gnu11 -DUSE_SDL3 -D_GNU_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections \
-		-IQuake -IWindows/SDL3/include ${VULKAN_INCLUDE:+-I"$VULKAN_INCLUDE"} -O1 -w -o "$out/$name" "tests/$name.c" -lm >"$out/$name.log" 2>&1; then
+		-IQuake -IWindows/SDL3/include ${VULKAN_INCLUDE:+-I"$VULKAN_INCLUDE"} -O1 -w -o "$out/$name" "tests/$name.c" -lm $([[ $name = mod_transfer_fixture ]] && echo "${libs[@]}") >"$out/$name.log" 2>&1; then
 		echo "FAIL (compile) $name"; cat "$out/$name.log"; failed+=("$name"); continue
 	fi
 	if (cd "$out" && timeout 60 "./$name") >"$out/$name.log" 2>&1; then

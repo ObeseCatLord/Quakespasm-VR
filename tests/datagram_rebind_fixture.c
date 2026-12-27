@@ -35,6 +35,12 @@ void SV_DropClient (qboolean crash)
 	host_client->netconnection = NULL;
 }
 void NET_Close (qsocket_t *sock) { sock->disconnected = true; }
+void ModTransfer_ServerForgetSockets (void) {}
+qboolean ModTransfer_ServerPacket (ptrdiff_t socket, const struct qsockaddr *address, const byte *data, unsigned int length)
+{
+	(void)socket; (void)address; (void)data; (void)length;
+	return false;
+}
 
 static int identity (int value) { return value; }
 static struct qsockaddr ipv4 (unsigned int ip, unsigned short port)

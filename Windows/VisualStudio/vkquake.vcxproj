@@ -1363,6 +1363,9 @@ if not "$(SteamAudioSdkDir)"=="" copy /Y "$(SteamAudioSdkDir)\lib\windows-x64\ph
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="..\..\Quake\addon_catalog.c" />
+    <ClCompile Include="..\..\Quake\dir_util.c" />
+    <ClCompile Include="..\..\Quake\mod_transfer.c" />
+    <ClCompile Include="..\..\Quake\game_update.c" />
     <ClCompile Include="..\..\Quake\player_avatar.c">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">NotUsing</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
